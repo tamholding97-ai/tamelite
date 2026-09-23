@@ -1,0 +1,81 @@
+import { ApiError } from "./api-error";
+import { clearToken, getToken } from "./token";
+
+const API_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
+const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "true";
+
+export const UNAUTHORIZED_EVENT = "tamelite:unauthorized";
+
+function getCurrentLocale() {
+  if (typeof document !== "undefined" && document.documentElement.lang) {
+    return document.documentElement.lang;
+  }
+  return "en";
+}
+
+function buildPath(path, query) {
+  if (!query) return path;
+  const params = new URLSearchParams();
+  Object.entries(query).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "") params.set(key, String(value));
+  });
+  const qs = params.toString();
+  return qs ? `${path}?${qs}` : path;
+}
+
+async function send({ method, path, body, locale, token, headers, signal }) {
+  if (USE_MOCKS) {
+    const { mockRequest } = await import("./mock/server");
+    return mockRequest({ method, path, body, locale, token });
+  }
+
+  const res = await fetch(`${API_URL}${path}`, {
+    method,
+    signal,
+    headers: {
+      "Content-Type": "application/json",
+      "Accept-Language": locale,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...headers,
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const payload = await res.json().catch(() => null);
+  return { status: res.status, body: payload };
+}
+
+/**
+ * Single entry point to the Dashboard API.
+ * Resolves with `data` on `{ success: true }`, throws ApiError otherwise.
+ */
+export async function apiFetch(path, { method = "GET", body, query, headers, signal } = {}) {
+  const locale = getCurrentLocale();
+  const token = getToken();
+
+  let response;
+  try {
+    response = await send({ method, path: buildPath(path, query), body, locale, token, headers, signal });
+  } catch (error) {
+    if (error?.name === "AbortError") throw error;
+    throw new ApiError({ code: "NETWORK_ERROR", message: "Could not reach the server", status: 0 });
+  }
+
+  const { status, body: payload } = response;
+
+  if (!payload || typeof payload.success !== "boolean") {
+    throw new ApiError({ code: "INVALID_RESPONSE", message: "Unexpected server response", status });
+  }
+
+  if (!payload.success) {
+    const error = new ApiError({ code: payload.code, message: payload.message, status });
+    if (status === 401) {
+      clearToken();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT, { detail: { code: error.code } }));
+      }
+    }
+    throw error;
+  }
+
+  return payload.data;
+}

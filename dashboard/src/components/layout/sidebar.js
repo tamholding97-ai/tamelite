@@ -1,0 +1,97 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { ChevronLeft, LogOut } from "lucide-react";
+import { Link, usePathname } from "@/i18n/navigation";
+import { useAuth } from "@/features/auth/auth-provider";
+import { cn } from "@/lib/cn";
+import { BrandMark } from "./brand-mark";
+import { NAV_GROUPS } from "./nav-items";
+
+export function Sidebar({ open, collapsed, onToggleCollapse, onNavigate }) {
+  const t = useTranslations("nav");
+  const pathname = usePathname();
+  const { logout, can } = useAuth();
+  // The drawer on small screens always shows full labels
+  const compact = collapsed && !open;
+  const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((item) => can(item.permission)) })).filter(
+    (g) => g.items.length > 0,
+  );
+
+  return (
+    <aside
+      className={cn(
+        "fixed inset-y-0 start-0 z-40 flex w-64 flex-col bg-linear-to-b from-sidebar-from to-sidebar-to text-white transition-[width,translate] duration-200",
+        // Only the mobile drawer slides away; scoping to max-lg keeps rtl: from overriding the desktop position
+        !open && "max-lg:-translate-x-full max-lg:rtl:translate-x-full",
+        compact && "lg:w-20",
+      )}
+    >
+      <div className={cn("flex flex-col px-4 pt-4", compact && "lg:items-center lg:px-2")}>
+        <BrandMark inverted compact={compact} />
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          aria-label={collapsed ? t("expand") : t("collapse")}
+          className="mx-auto mt-3 hidden size-7 place-items-center rounded-full border border-white/15 bg-white/10 text-white/80 transition-colors hover:bg-white/20 lg:grid"
+        >
+          <ChevronLeft className={cn("size-4 transition-transform rtl:rotate-180", collapsed && "rotate-180 rtl:rotate-0")} />
+        </button>
+      </div>
+
+      <nav aria-label={t("label")} className="scrollbar-thin mt-2 flex-1 overflow-y-auto px-2 pb-4">
+        {groups.map(({ group, items }) => (
+          <div key={group} className="mt-3 first:mt-1">
+            {compact ? (
+              <div className="mx-auto my-3 hidden h-px w-8 bg-white/15 lg:block" aria-hidden />
+            ) : null}
+            <p className={cn("px-3 pb-1.5 pt-2 text-[11px] font-bold uppercase tracking-[0.08em] text-white/45", compact && "lg:hidden")}>
+              {t(`groups.${group}`)}
+            </p>
+            <ul className="flex flex-col gap-0.5">
+              {items.map(({ key, href, icon: Icon }) => {
+                const active = pathname === href || pathname.startsWith(`${href}/`);
+                const label = t(`items.${key}`);
+                return (
+                  <li key={key}>
+                    <Link
+                      href={href}
+                      onClick={onNavigate}
+                      title={compact ? label : undefined}
+                      aria-current={active ? "page" : undefined}
+                      className={cn(
+                        "flex h-9 items-center gap-3 rounded-xl px-3 text-[13.5px] font-semibold transition-colors",
+                        active
+                          ? "bg-white/15 text-white ring-1 ring-white/25"
+                          : "text-white/85 hover:bg-white/8 hover:text-white",
+                        compact && "lg:justify-center lg:px-0",
+                      )}
+                    >
+                      <Icon className="size-[17px] shrink-0" aria-hidden />
+                      <span className={cn("truncate", compact && "lg:sr-only")}>{label}</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </nav>
+
+      <div className="border-t border-white/10 px-2 py-3">
+        <button
+          type="button"
+          onClick={logout}
+          title={compact ? t("logOut") : undefined}
+          className={cn(
+            "flex h-9 w-full items-center gap-3 rounded-xl px-3 text-[13.5px] font-semibold text-white/70 transition-colors hover:bg-white/8 hover:text-white",
+            compact && "lg:justify-center lg:px-0",
+          )}
+        >
+          <LogOut className="size-[17px] shrink-0 rtl:rotate-180" aria-hidden />
+          <span className={cn(compact && "lg:sr-only")}>{t("logOut")}</span>
+        </button>
+      </div>
+    </aside>
+  );
+}

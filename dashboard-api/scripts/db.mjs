@@ -1,0 +1,191 @@
+// Database commands for the SQL files in ../database.
+//
+//   node scripts/db.mjs migrate          apply pending migrations (each in its own transaction)
+//   node scripts/db.mjs rollback         undo the most recent migration
+//   node scripts/db.mjs status           list applied / pending migrations
+//   node scripts/db.mjs seed [--demo]    baseline seeds + first admin; --demo adds sample data
+//   node scripts/db.mjs reset            roll back everything, migrate, seed (dev only)
+//
+// Reads DATABASE_URL (and SEED_ADMIN_*) from the environment or dashboard-api/.env.local.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import bcrypt from "bcryptjs";
+import pg from "pg";
+
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const databaseDir = join(root, "..", "database");
+const migrationsDir = join(databaseDir, "migrations");
+const seedsDir = join(databaseDir, "seeds");
+
+for (const file of [".env.local", ".env"]) {
+  const path = join(root, file);
+  if (existsSync(path)) process.loadEnvFile(path);
+}
+
+if (!process.env.DATABASE_URL) {
+  console.error("DATABASE_URL is not set. Copy .env.example to .env.local and fill it in.");
+  process.exit(1);
+}
+
+const client = new pg.Client({
+  connectionString: process.env.DATABASE_URL,
+  ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: true } : undefined,
+});
+
+// Any constant works; it only has to be the same for every run of this script.
+const LOCK_ID = 7_202_609;
+
+const listMigrations = () =>
+  readdirSync(migrationsDir, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && /^\d+_/.test(d.name))
+    .map((d) => d.name)
+    .sort();
+
+const sqlFiles = (dir) =>
+  existsSync(dir)
+    ? readdirSync(dir)
+        .filter((f) => f.endsWith(".sql"))
+        .sort()
+        .map((f) => join(dir, f))
+    : [];
+
+async function ensureTable() {
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      name        TEXT PRIMARY KEY,
+      applied_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`);
+}
+
+async function applied() {
+  const { rows } = await client.query("SELECT name FROM schema_migrations ORDER BY name");
+  return rows.map((r) => r.name);
+}
+
+async function inTransaction(fn) {
+  await client.query("BEGIN");
+  try {
+    await fn();
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  }
+}
+
+async function migrate() {
+  const done = new Set(await applied());
+  const pending = listMigrations().filter((name) => !done.has(name));
+  if (pending.length === 0) return console.log("Database is up to date.");
+  for (const name of pending) {
+    const sql = readFileSync(join(migrationsDir, name, "up.sql"), "utf8");
+    await inTransaction(async () => {
+      await client.query(sql);
+      await client.query("INSERT INTO schema_migrations (name) VALUES ($1)", [name]);
+    });
+    console.log(`  applied  ${name}`);
+  }
+}
+
+async function rollback({ all = false } = {}) {
+  const names = (await applied()).reverse();
+  if (names.length === 0) return console.log("Nothing to roll back.");
+  for (const name of all ? names : names.slice(0, 1)) {
+    const downPath = join(migrationsDir, name, "down.sql");
+    if (!existsSync(downPath)) throw new Error(`${name} has no down.sql`);
+    await inTransaction(async () => {
+      await client.query(readFileSync(downPath, "utf8"));
+      await client.query("DELETE FROM schema_migrations WHERE name = $1", [name]);
+    });
+    console.log(`  rolled back  ${name}`);
+  }
+}
+
+async function status() {
+  const done = new Set(await applied());
+  for (const name of listMigrations()) console.log(`  ${done.has(name) ? "applied" : "pending"}  ${name}`);
+}
+
+async function upsertAdmin({ name, email, password, roleKey }) {
+  const { rows } = await client.query("SELECT id FROM users WHERE lower(email) = lower($1)", [email]);
+  if (rows.length > 0) return false;
+  const hash = await bcrypt.hash(password, 12);
+  await client.query(
+    `INSERT INTO users (name, email, password_hash, status, role_id)
+     VALUES ($1, lower($2), $3, 'active', (SELECT id FROM roles WHERE key = $4))`,
+    [name, email, hash, roleKey],
+  );
+  return true;
+}
+
+async function seed({ demo = false } = {}) {
+  const done = new Set(await applied());
+  if (listMigrations().some((name) => !done.has(name))) throw new Error("Run migrations first (npm run db:migrate).");
+
+  for (const file of sqlFiles(seedsDir)) {
+    await inTransaction(() => client.query(readFileSync(file, "utf8")));
+    console.log(`  seeded  ${file.slice(databaseDir.length + 1)}`);
+  }
+
+  const email = process.env.SEED_ADMIN_EMAIL;
+  const password = process.env.SEED_ADMIN_PASSWORD;
+  if (!email || !password) {
+    console.log("  SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD not set: no admin account created.");
+  } else if (password.length < 8) {
+    throw new Error("SEED_ADMIN_PASSWORD must be at least 8 characters.");
+  } else {
+    const created = await upsertAdmin({ name: process.env.SEED_ADMIN_NAME || "Admin", email, password, roleKey: "super_admin" });
+    console.log(created ? `  created admin  ${email}` : `  admin ${email} already exists (password unchanged)`);
+  }
+
+  if (!demo) return;
+  if (process.env.NODE_ENV === "production") throw new Error("Refusing to load demo data with NODE_ENV=production.");
+  for (const file of sqlFiles(join(seedsDir, "demo"))) {
+    await inTransaction(() => client.query(readFileSync(file, "utf8")));
+    console.log(`  seeded  ${file.slice(databaseDir.length + 1)}`);
+  }
+  // One demo admin per non-admin role, same password as the seeded admin, to try permissions
+  if (password && password.length >= 8) {
+    for (const [roleKey, name] of [["manager", "Omar Haddad"], ["editor", "Sara Nasser"], ["viewer", "Layla Mansour"]]) {
+      const demoEmail = `${name.toLowerCase().replace(" ", ".")}@temelite.com`;
+      if (await upsertAdmin({ name, email: demoEmail, password, roleKey })) console.log(`  created ${roleKey}  ${demoEmail}`);
+    }
+  }
+}
+
+const [command, ...flags] = process.argv.slice(2);
+
+try {
+  await client.connect();
+  await client.query("SELECT pg_advisory_lock($1)", [LOCK_ID]);
+  await ensureTable();
+  switch (command) {
+    case "migrate":
+      await migrate();
+      break;
+    case "rollback":
+      await rollback();
+      break;
+    case "status":
+      await status();
+      break;
+    case "seed":
+      await seed({ demo: flags.includes("--demo") });
+      break;
+    case "reset":
+      if (process.env.NODE_ENV === "production") throw new Error("Refusing to reset with NODE_ENV=production.");
+      await rollback({ all: true });
+      await migrate();
+      await seed({ demo: flags.includes("--demo") });
+      break;
+    default:
+      console.error("Usage: node scripts/db.mjs <migrate|rollback|status|seed [--demo]|reset [--demo]>");
+      process.exitCode = 1;
+  }
+} catch (error) {
+  console.error(`\n${error.message}`);
+  process.exitCode = 1;
+} finally {
+  await client.end().catch(() => {});
+}

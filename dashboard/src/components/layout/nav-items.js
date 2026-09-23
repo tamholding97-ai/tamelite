@@ -1,0 +1,64 @@
+import {
+  Award, Bell, Briefcase, Building2, CreditCard, Crown, DollarSign, KeyRound, LayoutGrid, Link2, LockKeyhole,
+  MapPin, Megaphone, MessageSquare, Percent, Settings, ShieldCheck, Tag, UserCog, Users,
+} from "lucide-react";
+
+// Sidebar structure from the Figma design, plus the Admin group (admins, roles, permissions).
+// `group` -> messages nav.groups.<group>, `key` -> messages nav.items.<key>
+// `permission` -> hidden unless the signed-in user has it (see useAuth().can)
+export const NAV_GROUPS = [
+  {
+    group: "platform",
+    items: [
+      { key: "overview", href: "/dashboard", icon: LayoutGrid },
+      { key: "cardRequests", href: "/card-requests", icon: CreditCard, permission: "cardRequests.view" },
+      { key: "verification", href: "/verification", icon: ShieldCheck },
+      { key: "support", href: "/support", icon: MessageSquare },
+      { key: "notifications", href: "/notifications", icon: Bell },
+    ],
+  },
+  {
+    group: "administration",
+    items: [
+      { key: "categories", href: "/categories", icon: Tag },
+      { key: "partners", href: "/partners", icon: Building2 },
+      { key: "offers", href: "/offers", icon: Percent },
+      { key: "certificates", href: "/certificates", icon: Award },
+    ],
+  },
+  {
+    group: "marketing",
+    items: [{ key: "campaigns", href: "/campaigns", icon: Megaphone }],
+  },
+  {
+    group: "finance",
+    items: [
+      { key: "subscriptionPlans", href: "/subscription-plans", icon: Crown },
+      { key: "payments", href: "/payments", icon: DollarSign },
+    ],
+  },
+  {
+    group: "admin",
+    items: [
+      { key: "admins", href: "/admins", icon: UserCog, permission: "users.view" },
+      { key: "roles", href: "/roles", icon: KeyRound, permission: "roles.view" },
+      { key: "permissions", href: "/permissions", icon: LockKeyhole, permission: "roles.view" },
+    ],
+  },
+  {
+    group: "system",
+    items: [
+      { key: "users", href: "/users", icon: Users },
+      { key: "settings", href: "/settings", icon: Settings, permission: "settings.view" },
+      { key: "integrations", href: "/integrations", icon: Link2 },
+      { key: "employees", href: "/employees", icon: Briefcase },
+      { key: "userTracking", href: "/user-tracking", icon: MapPin },
+    ],
+  },
+];
+
+const ALL_ROUTES = NAV_GROUPS.flatMap((g) => g.items);
+
+export function findRoute(pathname) {
+  return ALL_ROUTES.find((r) => pathname === r.href || pathname.startsWith(`${r.href}/`));
+}

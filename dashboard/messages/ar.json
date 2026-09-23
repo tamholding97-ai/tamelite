@@ -1,0 +1,285 @@
+{
+  "meta": {
+    "title": "أوربان بوينت",
+    "description": "لوحة إدارة أوربان بوينت"
+  },
+  "nav": {
+    "label": "التنقل الرئيسي",
+    "collapse": "طي القائمة",
+    "expand": "توسيع القائمة",
+    "logOut": "تسجيل الخروج",
+    "groups": {
+      "platform": "المنصة",
+      "administration": "الإدارة",
+      "marketing": "التسويق",
+      "finance": "المالية",
+      "admin": "المسؤولون",
+      "system": "النظام"
+    },
+    "items": {
+      "overview": "نظرة عامة",
+      "cardRequests": "طلبات البطاقات",
+      "verification": "التحقق",
+      "support": "الدعم",
+      "notifications": "الإشعارات",
+      "categories": "الفئات",
+      "partners": "الشركاء",
+      "offers": "العروض والخصومات",
+      "certificates": "الشهادات",
+      "campaigns": "الحملات والإشعارات",
+      "subscriptionPlans": "خطط الاشتراك",
+      "payments": "المدفوعات",
+      "users": "المستخدمون",
+      "settings": "الإعدادات العامة",
+      "integrations": "الاتصالات والتكاملات",
+      "employees": "الموظفون",
+      "userTracking": "تتبع المستخدمين",
+      "admins": "المسؤولون",
+      "roles": "الأدوار",
+      "permissions": "الصلاحيات"
+    },
+    "titles": {
+      "overview": "نظرة عامة على المنصة"
+    }
+  },
+  "common": {
+    "loading": "جارٍ التحميل…",
+    "retry": "إعادة المحاولة",
+    "cancel": "إلغاء",
+    "close": "إغلاق",
+    "discard": "تجاهل التغييرات",
+    "saveChanges": "حفظ التغييرات",
+    "actions": "الإجراءات",
+    "previous": "الصفحة السابقة",
+    "next": "الصفحة التالية",
+    "pagination": "عرض {from}–{to} من {total}",
+    "switchLanguage": "EN",
+    "openMenu": "فتح القائمة",
+    "signOut": "تسجيل الخروج",
+    "currency": "{amount} ر.ق",
+    "notifications": "الإشعارات"
+  },
+  "auth": {
+    "title": "تسجيل الدخول",
+    "subtitle": "استخدم بريد المسؤول لتسجيل الدخول.",
+    "email": "البريد الإلكتروني",
+    "password": "كلمة المرور",
+    "signIn": "تسجيل الدخول",
+    "demoHint": "حساب تجريبي:",
+    "brandLine": "الأعضاء والبطاقات والشركاء والمدفوعات في أوربان بوينت من مكان واحد.",
+    "brandSub": "متاحة بالعربية والإنجليزية.",
+    "sessionExpired": "انتهت جلستك. سجّل الدخول مرة أخرى للمتابعة."
+  },
+  "validation": {
+    "required": "هذا الحقل مطلوب.",
+    "email": "أدخل بريدًا إلكترونيًا صحيحًا.",
+    "passwordMin": "يجب ألا تقل كلمة المرور عن {min} أحرف.",
+    "min": "يجب ألا تقل القيمة عن {min}.",
+    "max": "يجب ألا تزيد القيمة على {max}."
+  },
+  "errors": {
+    "UNKNOWN_ERROR": "حدث خطأ ما. حاول مرة أخرى بعد قليل.",
+    "NETWORK_ERROR": "تعذّر الوصول إلى الخادم. تحقّق من الاتصال وحاول مرة أخرى.",
+    "INVALID_RESPONSE": "أرسل الخادم استجابة غير متوقعة.",
+    "INTERNAL_SERVER_ERROR": "حدث خطأ في الخادم. حاول مرة أخرى بعد قليل.",
+    "VALIDATION_ERROR": "بعض الحقول غير صحيحة. راجعها وحاول مرة أخرى.",
+    "INVALID_REQUEST": "هذا الطلب غير مدعوم.",
+    "INVALID_CREDENTIALS": "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+    "ACCOUNT_SUSPENDED": "هذا الحساب موقوف. تواصل مع أحد المسؤولين.",
+    "INVALID_EMAIL": "أدخل بريدًا إلكترونيًا صحيحًا.",
+    "EMAIL_ALREADY_EXISTS": "يوجد مستخدم بهذا البريد الإلكتروني بالفعل.",
+    "USER_NOT_FOUND": "هذا المستخدم لم يعد موجودًا.",
+    "ROLE_NOT_FOUND": "هذا الدور لم يعد موجودًا.",
+    "ACTION_NOT_ALLOWED": "لا يمكنك تنفيذ هذا الإجراء هنا.",
+    "PERMISSION_DENIED": "ليست لديك صلاحية لتنفيذ هذا الإجراء.",
+    "AUTH_REQUIRED": "سجّل الدخول للمتابعة.",
+    "TOKEN_INVALID": "جلستك غير صالحة. سجّل الدخول مرة أخرى.",
+    "TOKEN_EXPIRED": "انتهت جلستك. سجّل الدخول مرة أخرى.",
+    "TOO_MANY_ATTEMPTS": "محاولات تسجيل دخول كثيرة. انتظر بضع دقائق ثم حاول مرة أخرى.",
+    "CARD_REQUEST_NOT_FOUND": "طلب البطاقة هذا لم يعد موجودًا.",
+    "CARD_REQUEST_ALREADY_PENDING": "يوجد طلب بطاقة قيد المراجعة لهذا البريد الإلكتروني.",
+    "CARD_REQUEST_ALREADY_REVIEWED": "تمت مراجعة طلب البطاقة هذا بالفعل.",
+    "MEMBER_NOT_FOUND": "هذا العضو لم يعد موجودًا.",
+    "ROUTE_NOT_FOUND": "هذا الطلب غير مدعوم.",
+    "DATABASE_UNAVAILABLE": "تعذّر على الخادم الوصول إلى قاعدة البيانات. حاول مرة أخرى بعد قليل."
+  },
+  "overview": {
+    "loadFailed": "تعذّر تحميل النظرة العامة",
+    "hero": {
+      "eyebrow": "إدارة أوربان بوينت",
+      "greeting": {
+        "morning": "صباح الخير، {name}",
+        "afternoon": "مساء الخير، {name}",
+        "evening": "مساء الخير، {name}"
+      },
+      "subtitle": "أداء المنصة في لمحة — {period}",
+      "activeMembers": "الأعضاء النشطون",
+      "monthlyRevenue": "الإيراد الشهري"
+    },
+    "kpis": {
+      "thisMonth": "{count} هذا الشهر",
+      "totalUsers": {
+        "label": "إجمالي المستخدمين",
+        "sub": "{pct} مقارنة بالشهر الماضي"
+      },
+      "activatedCards": {
+        "label": "البطاقات المفعّلة",
+        "sub": "نسبة التفعيل {pct}"
+      },
+      "partners": {
+        "label": "التعاونات / الشركاء",
+        "sub": "عروض مشاركة"
+      },
+      "waitingList": {
+        "label": "قائمة الانتظار",
+        "sub": "بانتظار التفعيل",
+        "trend": "{count} تم تحويلهم"
+      },
+      "monthlyRevenue": {
+        "label": "الإيراد الشهري",
+        "trend": "{pct} مقارنة بـ{month}"
+      }
+    },
+    "growth": {
+      "title": "اتجاهات النمو",
+      "users": "المستخدمون",
+      "revenue": "الإيرادات"
+    },
+    "subscriptions": {
+      "title": "الاشتراكات",
+      "subtitle": "توزيع الاشتراكات النشطة",
+      "vip": "VIP",
+      "premium": "بريميوم",
+      "basic": "أساسي"
+    }
+  },
+  "users": {
+    "title": "المسؤولون",
+    "description": "ادعُ المسؤولين، وعيّن أدوارهم، وتحكّم بمن يمكنه تسجيل الدخول إلى لوحة التحكم.",
+    "inviteButton": "دعوة مسؤول",
+    "searchPlaceholder": "ابحث بالاسم أو البريد الإلكتروني",
+    "allRoles": "كل الأدوار",
+    "allStatuses": "كل الحالات",
+    "loadFailed": "تعذّر تحميل المسؤولين",
+    "empty": "لا يوجد مسؤولون بعد",
+    "emptyHint": "ادعُ أول مسؤول للبدء.",
+    "emptyFiltered": "لا يوجد مسؤولون يطابقون هذه الفلاتر",
+    "emptyFilteredHint": "غيّر البحث أو الفلاتر لعرض المزيد من المسؤولين.",
+    "clearFilters": "مسح الفلاتر",
+    "never": "لم يسجّل بعد",
+    "suspend": "إيقاف",
+    "reactivate": "إعادة التفعيل",
+    "suspended": "تم إيقاف {name}",
+    "reactivated": "أصبح {name} نشطًا مرة أخرى",
+    "status": {
+      "active": "نشط",
+      "invited": "مدعو",
+      "suspended": "موقوف"
+    },
+    "fields": {
+      "name": "الاسم",
+      "email": "البريد الإلكتروني",
+      "role": "الدور",
+      "status": "الحالة",
+      "lastLogin": "آخر تسجيل دخول"
+    },
+    "invite": {
+      "title": "دعوة مسؤول",
+      "description": "سيصله بريد إلكتروني برابط لتعيين كلمة المرور.",
+      "chooseRole": "اختر دورًا",
+      "submit": "إرسال الدعوة",
+      "sent": "تم إرسال الدعوة إلى {email}"
+    }
+  },
+  "roles": {
+    "title": "الأدوار",
+    "description": "لكل مسؤول دور واحد، والدور يحدد صلاحياته.",
+    "editPermissions": "تعديل الصلاحيات",
+    "viewPermissions": "عرض الصلاحيات",
+    "loadFailed": "تعذّر تحميل الأدوار",
+    "columns": {
+      "role": "الدور",
+      "users": "المسؤولون",
+      "permissions": "الصلاحيات"
+    }
+  },
+  "permissions": {
+    "title": "الصلاحيات",
+    "description": "اختر ما يمكن لكل دور فعله. تُطبّق التغييرات عند تسجيل المستخدمين للدخول في المرة التالية.",
+    "readOnly": "ما يمكن لكل دور فعله. يمكنك عرضها دون تعديلها.",
+    "loadFailed": "تعذّر تحميل الصلاحيات",
+    "saved": "تم حفظ الصلاحيات",
+    "lockedHint": "المدير العام يملك جميع الصلاحيات دائمًا.",
+    "columns": {
+      "permission": "الصلاحية"
+    },
+    "groups": {
+      "users": "المسؤولون",
+      "roles": "الأدوار",
+      "cardRequests": "طلبات البطاقات",
+      "notifications": "الإشعارات",
+      "settings": "الإعدادات"
+    }
+  },
+  "settings": {
+    "title": "الإعدادات",
+    "description": "بيانات المؤسسة والإعدادات الافتراضية للجميع.",
+    "general": "عام",
+    "loadFailed": "تعذّر تحميل الإعدادات",
+    "saved": "تم حفظ الإعدادات",
+    "fields": {
+      "organizationName": "اسم المؤسسة",
+      "supportEmail": "بريد الدعم",
+      "defaultLocale": "اللغة الافتراضية",
+      "sessionTimeout": "مدة الجلسة (بالدقائق)"
+    },
+    "hints": {
+      "defaultLocale": "تُستخدم للمستخدمين الجدد والرسائل الصادرة.",
+      "sessionTimeout": "بين ١٥ و١٤٤٠ دقيقة."
+    }
+  },
+  "notFound": {
+    "title": "الصفحة غير موجودة",
+    "description": "قد يكون الرابط قديمًا أو مكتوبًا بشكل خاطئ.",
+    "back": "الانتقال إلى النظرة العامة"
+  },
+  "forbidden": {
+    "title": "ليست لديك صلاحية للوصول إلى هذه الصفحة",
+    "description": "اطلب من مسؤول لديه صلاحية إدارة الأدوار منح دورك حق الوصول."
+  },
+  "brand": {
+    "name": "أوربان بوينت",
+    "tagline": "لوحة الإدارة"
+  },
+  "cardRequests": {
+    "title": "طلبات البطاقات",
+    "recentTitle": "أحدث طلبات البطاقات",
+    "description": "راجع طلبات بطاقات العضوية وحالتها.",
+    "viewAll": "عرض الكل",
+    "all": "الكل",
+    "filterLabel": "التصفية حسب الحالة",
+    "loadFailed": "تعذّر تحميل طلبات البطاقات",
+    "empty": "لا توجد طلبات بطاقات هنا",
+    "emptyHint": "تظهر الطلبات الجديدة هنا عند تقديم الأعضاء.",
+    "columns": {
+      "name": "الاسم",
+      "cardType": "نوع البطاقة",
+      "date": "التاريخ",
+      "status": "الحالة"
+    },
+    "types": {
+      "vip": "VIP",
+      "premium": "بريميوم",
+      "basic": "أساسي"
+    },
+    "status": {
+      "pending": "قيد المراجعة",
+      "approved": "مقبول",
+      "rejected": "مرفوض"
+    }
+  },
+  "comingSoon": {
+    "title": "قسم {section} غير متاح بعد",
+    "description": "هذا القسم هو التالي في خطة البناء."
+  }
+}

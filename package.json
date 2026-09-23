@@ -1,0 +1,21 @@
+{
+  "name": "temelite",
+  "private": true,
+  "workspaces": ["dashboard", "dashboard-api"],
+  "scripts": {
+    "dev:dashboard": "npm run dev -w dashboard",
+    "build:dashboard": "npm run build -w dashboard",
+    "lint:dashboard": "npm run lint -w dashboard",
+    "dev:api": "npm run dev -w dashboard-api",
+    "build:api": "npm run build -w dashboard-api",
+    "typecheck:api": "npm run typecheck -w dashboard-api",
+    "db:migrate": "npm run db:migrate -w dashboard-api",
+    "db:rollback": "npm run db:rollback -w dashboard-api",
+    "db:status": "npm run db:status -w dashboard-api",
+    "db:seed": "npm run db:seed -w dashboard-api",
+    "db:seed:demo": "npm run db:seed:demo -w dashboard-api",
+    "db:up": "docker compose up -d postgres",
+    "db:down": "docker compose down"
+  },
+  "engines": { "node": ">=20.9.0" }
+}

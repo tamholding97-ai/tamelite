@@ -1,0 +1,285 @@
+{
+  "meta": {
+    "title": "Urban Point",
+    "description": "Urban Point admin dashboard"
+  },
+  "nav": {
+    "label": "Main navigation",
+    "collapse": "Collapse sidebar",
+    "expand": "Expand sidebar",
+    "logOut": "Log Out",
+    "groups": {
+      "platform": "Platform",
+      "administration": "Administration",
+      "marketing": "Marketing",
+      "finance": "Finance",
+      "admin": "Admin",
+      "system": "System"
+    },
+    "items": {
+      "overview": "Overview",
+      "cardRequests": "Card Requests",
+      "verification": "Verification",
+      "support": "Support",
+      "notifications": "Notifications",
+      "categories": "Categories",
+      "partners": "Partners",
+      "offers": "Offers & Discounts",
+      "certificates": "Certificates",
+      "campaigns": "Campaigns & Notifications",
+      "subscriptionPlans": "Subscription Plans",
+      "payments": "Payments",
+      "users": "Users",
+      "settings": "General Settings",
+      "integrations": "Connections & Integrations",
+      "employees": "Employees",
+      "userTracking": "User Tracking",
+      "admins": "Admins",
+      "roles": "Roles",
+      "permissions": "Permissions"
+    },
+    "titles": {
+      "overview": "Platform Overview"
+    }
+  },
+  "common": {
+    "loading": "Loading…",
+    "retry": "Try again",
+    "cancel": "Cancel",
+    "close": "Close",
+    "discard": "Discard changes",
+    "saveChanges": "Save changes",
+    "actions": "Actions",
+    "previous": "Previous page",
+    "next": "Next page",
+    "pagination": "Showing {from}–{to} of {total}",
+    "switchLanguage": "عربي",
+    "openMenu": "Open menu",
+    "signOut": "Sign out",
+    "currency": "{amount} QAR",
+    "notifications": "Notifications"
+  },
+  "auth": {
+    "title": "Sign in",
+    "subtitle": "Use your admin email to sign in.",
+    "email": "Email",
+    "password": "Password",
+    "signIn": "Sign in",
+    "demoHint": "Demo account:",
+    "brandLine": "Members, cards, partners and payments for Urban Point in one place.",
+    "brandSub": "Available in English and Arabic.",
+    "sessionExpired": "Your session ended. Sign in again to continue."
+  },
+  "validation": {
+    "required": "This field is required.",
+    "email": "Enter a valid email address.",
+    "passwordMin": "Password must be at least {min} characters.",
+    "min": "Must be at least {min}.",
+    "max": "Must be {max} or less."
+  },
+  "errors": {
+    "UNKNOWN_ERROR": "Something went wrong. Try again in a moment.",
+    "NETWORK_ERROR": "Can't reach the server. Check your connection and try again.",
+    "INVALID_RESPONSE": "The server sent an unexpected response.",
+    "INTERNAL_SERVER_ERROR": "The server hit an error. Try again in a moment.",
+    "VALIDATION_ERROR": "Some fields are invalid. Check them and try again.",
+    "INVALID_REQUEST": "This request isn't supported.",
+    "INVALID_CREDENTIALS": "Email or password is incorrect.",
+    "ACCOUNT_SUSPENDED": "This account is suspended. Contact an administrator.",
+    "INVALID_EMAIL": "Enter a valid email address.",
+    "EMAIL_ALREADY_EXISTS": "A user with this email already exists.",
+    "USER_NOT_FOUND": "This user no longer exists.",
+    "ROLE_NOT_FOUND": "This role no longer exists.",
+    "ACTION_NOT_ALLOWED": "You can't do that here.",
+    "PERMISSION_DENIED": "You don't have permission to do that.",
+    "AUTH_REQUIRED": "Sign in to continue.",
+    "TOKEN_INVALID": "Your session isn't valid. Sign in again.",
+    "TOKEN_EXPIRED": "Your session ended. Sign in again.",
+    "TOO_MANY_ATTEMPTS": "Too many sign-in attempts. Wait a few minutes and try again.",
+    "CARD_REQUEST_NOT_FOUND": "This card request no longer exists.",
+    "CARD_REQUEST_ALREADY_PENDING": "This email already has a pending card request.",
+    "CARD_REQUEST_ALREADY_REVIEWED": "This card request has already been reviewed.",
+    "MEMBER_NOT_FOUND": "This member no longer exists.",
+    "ROUTE_NOT_FOUND": "This request isn’t supported.",
+    "DATABASE_UNAVAILABLE": "The server can’t reach its database. Try again in a moment."
+  },
+  "overview": {
+    "loadFailed": "Overview didn't load",
+    "hero": {
+      "eyebrow": "Urban Point admin",
+      "greeting": {
+        "morning": "Good morning, {name}",
+        "afternoon": "Good afternoon, {name}",
+        "evening": "Good evening, {name}"
+      },
+      "subtitle": "Platform performance at a glance — {period}",
+      "activeMembers": "Active Members",
+      "monthlyRevenue": "Monthly Revenue"
+    },
+    "kpis": {
+      "thisMonth": "{count} this month",
+      "totalUsers": {
+        "label": "Total users",
+        "sub": "{pct} vs last month"
+      },
+      "activatedCards": {
+        "label": "Activated cards",
+        "sub": "{pct} activation rate"
+      },
+      "partners": {
+        "label": "Collabs / Partners",
+        "sub": "Participating offers"
+      },
+      "waitingList": {
+        "label": "Waiting list",
+        "sub": "Pending activation",
+        "trend": "{count} converted"
+      },
+      "monthlyRevenue": {
+        "label": "Monthly revenue",
+        "trend": "{pct} vs {month}"
+      }
+    },
+    "growth": {
+      "title": "Growth Trends",
+      "users": "Users",
+      "revenue": "Revenue"
+    },
+    "subscriptions": {
+      "title": "Subscriptions",
+      "subtitle": "Active breakdown",
+      "vip": "VIP",
+      "premium": "Premium",
+      "basic": "Basic"
+    }
+  },
+  "users": {
+    "title": "Admins",
+    "description": "Invite admins, assign their roles and control who can sign in to the dashboard.",
+    "inviteButton": "Invite admin",
+    "searchPlaceholder": "Search by name or email",
+    "allRoles": "All roles",
+    "allStatuses": "All statuses",
+    "loadFailed": "Admins didn't load",
+    "empty": "No admins yet",
+    "emptyHint": "Invite the first admin to get started.",
+    "emptyFiltered": "No admins match these filters",
+    "emptyFilteredHint": "Change the search or filters to see more admins.",
+    "clearFilters": "Clear filters",
+    "never": "Never",
+    "suspend": "Suspend",
+    "reactivate": "Reactivate",
+    "suspended": "{name} is suspended",
+    "reactivated": "{name} is active again",
+    "status": {
+      "active": "Active",
+      "invited": "Invited",
+      "suspended": "Suspended"
+    },
+    "fields": {
+      "name": "Name",
+      "email": "Email",
+      "role": "Role",
+      "status": "Status",
+      "lastLogin": "Last sign-in"
+    },
+    "invite": {
+      "title": "Invite admin",
+      "description": "They'll get an email with a link to set their password.",
+      "chooseRole": "Choose a role",
+      "submit": "Send invite",
+      "sent": "Invite sent to {email}"
+    }
+  },
+  "roles": {
+    "title": "Roles",
+    "description": "Each admin has one role. A role decides which permissions they get.",
+    "editPermissions": "Edit permissions",
+    "viewPermissions": "View permissions",
+    "loadFailed": "Roles didn't load",
+    "columns": {
+      "role": "Role",
+      "users": "Admins",
+      "permissions": "Permissions"
+    }
+  },
+  "permissions": {
+    "title": "Permissions",
+    "description": "Choose what each role can do. Changes apply the next time users sign in.",
+    "readOnly": "What each role can do. You can view these but not change them.",
+    "loadFailed": "Permissions didn't load",
+    "saved": "Permissions saved",
+    "lockedHint": "Super admin always has every permission.",
+    "columns": {
+      "permission": "Permission"
+    },
+    "groups": {
+      "users": "Admins",
+      "roles": "Roles",
+      "cardRequests": "Card requests",
+      "notifications": "Notifications",
+      "settings": "Settings"
+    }
+  },
+  "settings": {
+    "title": "Settings",
+    "description": "Organization details and defaults for everyone.",
+    "general": "General",
+    "loadFailed": "Settings didn't load",
+    "saved": "Settings saved",
+    "fields": {
+      "organizationName": "Organization name",
+      "supportEmail": "Support email",
+      "defaultLocale": "Default language",
+      "sessionTimeout": "Session length (minutes)"
+    },
+    "hints": {
+      "defaultLocale": "Used for new users and outgoing emails.",
+      "sessionTimeout": "Between 15 and 1440 minutes."
+    }
+  },
+  "notFound": {
+    "title": "Page not found",
+    "description": "The link may be old or mistyped.",
+    "back": "Go to overview"
+  },
+  "forbidden": {
+    "title": "You don't have access to this page",
+    "description": "Ask an admin with permission to manage roles to give your role access."
+  },
+  "brand": {
+    "name": "Urban Point",
+    "tagline": "Admin Dashboard"
+  },
+  "cardRequests": {
+    "title": "Card Requests",
+    "recentTitle": "Recent Card Requests",
+    "description": "Review membership card requests and their status.",
+    "viewAll": "View All",
+    "all": "All",
+    "filterLabel": "Filter by status",
+    "loadFailed": "Card requests didn't load",
+    "empty": "No card requests here",
+    "emptyHint": "New requests show up here as members apply.",
+    "columns": {
+      "name": "Name",
+      "cardType": "Card Type",
+      "date": "Date",
+      "status": "Status"
+    },
+    "types": {
+      "vip": "VIP",
+      "premium": "Premium",
+      "basic": "Basic"
+    },
+    "status": {
+      "pending": "Pending",
+      "approved": "Approved",
+      "rejected": "Rejected"
+    }
+  },
+  "comingSoon": {
+    "title": "{section} isn't available yet",
+    "description": "This section is next in line to be built."
+  }
+}

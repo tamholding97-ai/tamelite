@@ -1,0 +1,71 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens taken from the Urban Point Figma design.
+ * Components only reference these names, so palette changes happen here.
+ */
+@theme inline {
+  --color-ink: #1b2a35;            /* primary text */
+  --color-muted: #6b7178;          /* secondary text */
+  --color-paper: #f2e9da;          /* warm app background */
+  --color-topbar: #fdfaf4;         /* header strip */
+  --color-surface: #fffdf9;        /* panels */
+  --color-line: #ece2d1;           /* borders, dividers */
+
+  --color-brand: #11718c;          /* teal: actions, chart, active states */
+  --color-brand-strong: #0c5a70;
+  --color-brand-soft: #e2f0f3;
+  --color-brand-bright: #1598b6;   /* hero gradient end */
+
+  --color-sidebar-from: #0f5669;
+  --color-sidebar-to: #0a3b4b;
+
+  --color-gold: #d68a10;           /* amber accent: logo, premium, revenue */
+  --color-gold-bright: #f5b52e;
+  --color-gold-soft: #fbefd7;
+
+  --color-danger: #df4636;
+  --color-danger-soft: #fdebe8;
+  --color-success: #1f9254;
+  --color-success-soft: #e3f5ea;
+  --color-warning: #b86d05;
+  --color-warning-soft: #fdf1d9;
+
+  --font-sans: var(--font-nunito), var(--font-tajawal), ui-sans-serif, system-ui, sans-serif;
+  --font-arabic: var(--font-tajawal), var(--font-nunito), ui-sans-serif, system-ui, sans-serif;
+
+  --radius-panel: 16px;
+  --radius-control: 10px;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    @apply bg-paper text-ink font-sans text-[14px] leading-6;
+  }
+  html[lang="ar"] body {
+    font-family: var(--font-arabic);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer utilities {
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(255 255 255 / 0.25) transparent;
+  }
+}
