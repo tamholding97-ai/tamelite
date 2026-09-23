@@ -4,7 +4,7 @@ Backend for the **Dashboard** app. Built with Next.js (API routes only — no UI
 
 ## Getting started
 
-You need PostgreSQL 14+ (`npm run db:up` from the repo root starts one in Docker, or install it locally and create a `temelite` database).
+You need PostgreSQL 14+ (`npm run db:up` from the repo root starts one in Docker, or install it locally and create a `tamelite` database).
 
 ```bash
 cd dashboard-api

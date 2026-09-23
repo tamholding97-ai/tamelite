@@ -5,7 +5,7 @@ services:
     environment:
       POSTGRES_USER: temelite
       POSTGRES_PASSWORD: temelite
-      POSTGRES_DB: temelite
+      POSTGRES_DB: tamelite
     ports:
       - "5432:5432"
     volumes:
