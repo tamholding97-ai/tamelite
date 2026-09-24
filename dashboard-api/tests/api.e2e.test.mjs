@@ -1,4 +1,5 @@
-// End-to-end tests against a running Dashboard API and a database seeded with `npm run db:seed:demo`.
+// End-to-end tests against a running Dashboard API and a database seeded with `npm run db:seed`
+// (a Super Admin and an Admin account, see SEED_* in .env.example).
 //
 //   API_URL=http://localhost:4000 TEST_PASSWORD=<SEED_ADMIN_PASSWORD> npm test
 //
@@ -8,9 +9,8 @@ import { before, describe, test } from "node:test";
 
 const API_URL = (process.env.API_URL || "http://localhost:4000").replace(/\/$/, "");
 const PASSWORD = process.env.TEST_PASSWORD || "password123";
-const ADMIN = process.env.TEST_ADMIN_EMAIL || "admin@temelite.com";
-const EDITOR = "sara.nasser@temelite.com";
-const VIEWER = "layla.mansour@temelite.com";
+const SUPER = process.env.TEST_SUPER_ADMIN_EMAIL || "superadmin@tamelite.com";
+const LIMITED = process.env.TEST_ADMIN_EMAIL || "admin@tamelite.com"; // "admin" role: no roles.manage / settings.manage
 
 async function call(method, path, { token, body, lang = "en" } = {}) {
   const res = await fetch(`${API_URL}${path}`, {
@@ -31,6 +31,10 @@ async function login(email) {
   return res.body.data.accessToken;
 }
 
+// Mobile numbers are unique per member / pending request, so each test run needs fresh ones
+let phoneCounter = 0;
+const uniquePhoneDigits = () => `${String(Date.now()).slice(-6)}${String(phoneCounter++ % 100).padStart(2, "0")}`;
+
 const expectError = (res, status, code) => {
   assert.equal(res.status, status, JSON.stringify(res.body));
   assert.deepEqual(Object.keys(res.body).sort(), ["code", "message", "success"]);
@@ -38,19 +42,19 @@ const expectError = (res, status, code) => {
   assert.equal(res.body.code, code);
 };
 
-let admin, editor, viewer;
+let admin, limited;
 
 before(async () => {
-  [admin, editor, viewer] = await Promise.all([login(ADMIN), login(EDITOR), login(VIEWER)]);
+  [admin, limited] = await Promise.all([login(SUPER), login(LIMITED)]);
 });
 
 describe("auth", () => {
   test("wrong password is a 400 INVALID_CREDENTIALS", async () => {
-    expectError(await call("POST", "/api/v1/auth/login", { body: { email: ADMIN, password: "nope-nope" } }), 400, "INVALID_CREDENTIALS");
+    expectError(await call("POST", "/api/v1/auth/login", { body: { email: SUPER, password: "nope-nope" } }), 400, "INVALID_CREDENTIALS");
   });
 
   test("unknown email looks the same as a wrong password", async () => {
-    expectError(await call("POST", "/api/v1/auth/login", { body: { email: "ghost@temelite.com", password: "x" } }), 400, "INVALID_CREDENTIALS");
+    expectError(await call("POST", "/api/v1/auth/login", { body: { email: "ghost@tamelite.com", password: "x" } }), 400, "INVALID_CREDENTIALS");
   });
 
   test("bad input is VALIDATION_ERROR, malformed JSON is INVALID_REQUEST", async () => {
@@ -61,12 +65,12 @@ describe("auth", () => {
   test("me returns role and permissions, localized", async () => {
     const en = await call("GET", "/api/v1/auth/me", { token: admin });
     assert.equal(en.status, 200);
-    assert.equal(en.body.data.email, ADMIN);
+    assert.equal(en.body.data.email, SUPER);
     assert.equal(en.body.data.role.key, "super_admin");
     assert.ok(en.body.data.permissions.includes("roles.manage"));
     assert.equal(en.body.data.password_hash, undefined);
     const ar = await call("GET", "/api/v1/auth/me", { token: admin, lang: "ar" });
-    assert.equal(ar.body.data.role.name, "مسؤول");
+    assert.equal(ar.body.data.role.name, "المسؤول العام");
   });
 
   test("missing, invalid and tampered tokens are 401", async () => {
@@ -78,18 +82,10 @@ describe("auth", () => {
 });
 
 describe("permissions are enforced by the API", () => {
-  test("viewer can list admins but not invite one", async () => {
-    assert.equal((await call("GET", "/api/v1/users", { token: viewer })).status, 200);
-    expectError(
-      await call("POST", "/api/v1/users", { token: viewer, body: { name: "X Y", email: "x@y.com", roleId: "x" } }),
-      400,
-      "PERMISSION_DENIED",
-    );
-  });
-
-  test("editor cannot see roles or change settings", async () => {
-    expectError(await call("GET", "/api/v1/roles", { token: editor }), 400, "PERMISSION_DENIED");
-    expectError(await call("PUT", "/api/v1/settings", { token: editor, body: {} }), 400, "PERMISSION_DENIED");
+  test("admin role can view roles but not change permissions or settings", async () => {
+    assert.equal((await call("GET", "/api/v1/roles", { token: limited })).status, 200);
+    expectError(await call("PUT", "/api/v1/permissions", { token: limited, body: { matrix: {} } }), 400, "PERMISSION_DENIED");
+    expectError(await call("PUT", "/api/v1/settings", { token: limited, body: {} }), 400, "PERMISSION_DENIED");
   });
 });
 
@@ -104,8 +100,8 @@ describe("users (admins)", () => {
 
   test("invite, duplicate email, and role checks", async () => {
     const roles = (await call("GET", "/api/v1/roles", { token: admin })).body.data;
-    const viewerRole = roles.find((r) => r.key === "viewer");
-    const email = `invitee.${Date.now()}@temelite.com`;
+    const viewerRole = roles.find((r) => r.key === "admin");
+    const email = `invitee.${Date.now()}@tamelite.com`;
     const created = await call("POST", "/api/v1/users", { token: admin, body: { name: "New Admin", email, roleId: viewerRole.id } });
     assert.equal(created.status, 201, JSON.stringify(created.body));
     assert.equal(created.body.data.status, "invited");
@@ -130,13 +126,13 @@ describe("users (admins)", () => {
   });
 
   test("suspending an admin blocks their session and login; reactivating restores it", async () => {
-    const list = (await call("GET", `/api/v1/users?search=${encodeURIComponent(VIEWER)}`, { token: admin })).body.data;
+    const list = (await call("GET", `/api/v1/users?search=${encodeURIComponent(LIMITED)}`, { token: admin })).body.data;
     const target = list.items[0];
     assert.equal((await call("PATCH", `/api/v1/users/${target.id}`, { token: admin, body: { status: "suspended" } })).status, 200);
-    expectError(await call("GET", "/api/v1/auth/me", { token: viewer }), 401, "ACCOUNT_SUSPENDED");
-    expectError(await call("POST", "/api/v1/auth/login", { body: { email: VIEWER, password: PASSWORD } }), 400, "ACCOUNT_SUSPENDED");
+    expectError(await call("GET", "/api/v1/auth/me", { token: limited }), 401, "ACCOUNT_SUSPENDED");
+    expectError(await call("POST", "/api/v1/auth/login", { body: { email: LIMITED, password: PASSWORD } }), 400, "ACCOUNT_SUSPENDED");
     assert.equal((await call("PATCH", `/api/v1/users/${target.id}`, { token: admin, body: { status: "active" } })).status, 200);
-    assert.equal((await call("GET", "/api/v1/auth/me", { token: viewer })).status, 200);
+    assert.equal((await call("GET", "/api/v1/auth/me", { token: limited })).status, 200);
   });
 
   test("unknown user id is USER_NOT_FOUND", async () => {
@@ -157,14 +153,14 @@ describe("roles and permissions", () => {
     const { data } = (await call("GET", "/api/v1/permissions", { token: admin })).body;
     const roles = data.roles;
     const superAdmin = roles.find((r) => r.key === "super_admin");
-    const editorRole = roles.find((r) => r.key === "editor");
+    const editorRole = roles.find((r) => r.key === "admin");
     const original = data.matrix[editorRole.id];
 
     const saved = await call("PUT", "/api/v1/permissions", { token: admin, body: { matrix: { ...data.matrix, [editorRole.id]: ["users.view"] } } });
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
     assert.deepEqual(saved.body.data.matrix[editorRole.id], ["users.view"]);
-    // Takes effect on the editor's very next request
-    expectError(await call("GET", "/api/v1/card-requests", { token: editor }), 400, "PERMISSION_DENIED");
+    // Takes effect on that role's very next request
+    expectError(await call("GET", "/api/v1/card-requests", { token: limited }), 400, "PERMISSION_DENIED");
 
     expectError(
       await call("PUT", "/api/v1/permissions", { token: admin, body: { matrix: { [superAdmin.id]: ["users.view"] } } }),
@@ -192,24 +188,210 @@ describe("settings", () => {
 });
 
 describe("card requests", () => {
-  test("add, fetch, approve once", async () => {
+  test("admin adds a request; only the super admin can approve; approval registers the member", async () => {
     const email = `card.${Date.now()}@example.com`;
-    const created = await call("POST", "/api/v1/card-requests", { token: admin, body: { name: "Card Person", email, cardType: "vip", phone: "+974 5555 1234" } });
+    const digits = uniquePhoneDigits();
+    const body = { name: "Card Person", email, phone: `+974 ${digits.slice(0, 4)} ${digits.slice(4)}`, cardType: "vip", membershipPeriod: "1_month" };
+    const created = await call("POST", "/api/v1/card-requests", { token: limited, body });
     assert.equal(created.status, 201, JSON.stringify(created.body));
     assert.equal(created.body.data.status, "pending");
+    assert.equal(created.body.data.cardTypeName, "VIP");
+    assert.ok(created.body.data.requestedBy);
     const id = created.body.data.id;
 
-    expectError(await call("POST", "/api/v1/card-requests", { token: admin, body: { name: "Card Person", email, cardType: "basic" } }), 400, "CARD_REQUEST_ALREADY_PENDING");
-    expectError(await call("POST", "/api/v1/card-requests", { token: admin, body: { name: "Card Person", email: "x@y.com", cardType: "gold" } }), 400, "VALIDATION_ERROR");
+    assert.equal(created.body.data.phone, `+974${digits}`); // stored without spaces
+    expectError(await call("POST", "/api/v1/card-requests", { token: limited, body: { ...body, cardType: "free" } }), 400, "CARD_REQUEST_ALREADY_PENDING");
+    // Same number written differently is still the same number
+    expectError(
+      await call("POST", "/api/v1/card-requests", { token: limited, body: { ...body, email: `other.${email}`, phone: `+974-${digits}` } }),
+      400,
+      "CARD_REQUEST_PHONE_PENDING",
+    );
+    expectError(await call("POST", "/api/v1/card-requests", { token: limited, body: { ...body, email: "x@y.com", cardType: "gold" } }), 400, "CARD_TYPE_NOT_FOUND");
+    expectError(await call("POST", "/api/v1/card-requests", { token: limited, body: { ...body, email: "x@y.com", phone: undefined } }), 400, "VALIDATION_ERROR");
 
     assert.equal((await call("GET", `/api/v1/card-requests/${id}`, { token: admin })).body.data.email, email);
-    expectError(await call("PATCH", `/api/v1/card-requests/${id}`, { token: viewer, body: { status: "approved" } }), 400, "PERMISSION_DENIED");
+    expectError(await call("PATCH", `/api/v1/card-requests/${id}`, { token: limited, body: { status: "approved" } }), 400, "PERMISSION_DENIED");
 
     const approved = await call("PATCH", `/api/v1/card-requests/${id}`, { token: admin, body: { status: "approved" } });
-    assert.equal(approved.status, 200);
+    assert.equal(approved.status, 200, JSON.stringify(approved.body));
     assert.equal(approved.body.data.status, "approved");
-    assert.ok(approved.body.data.reviewedBy);
+    assert.equal(approved.body.data.member.isNew, true);
+    assert.match(approved.body.data.temporaryPassword, /^[A-Za-z2-9]{12}$/);
+    // Emailed to the member when SMTP is set up; otherwise says why not (never fails the approval)
+    const delivery = approved.body.data.emailDelivery;
+    assert.ok(delivery.sent === true || ["not_configured", "failed"].includes(delivery.error), JSON.stringify(delivery));
+    if (process.env.EXPECT_EMAIL_SENT === "true") assert.equal(delivery.sent, true);
+    assert.equal(approved.body.data.memberId, approved.body.data.member.id);
     expectError(await call("PATCH", `/api/v1/card-requests/${id}`, { token: admin, body: { status: "rejected" } }), 400, "CARD_REQUEST_ALREADY_REVIEWED");
+
+    // The new member is listed, marked as added by an admin, with a temporary password to change
+    const members = await call("GET", `/api/v1/members?search=${encodeURIComponent(email)}`, { token: limited });
+    assert.equal(members.status, 200);
+    assert.equal(members.body.data.total, 1);
+    const member = members.body.data.items[0];
+    assert.equal(member.source, "admin_request");
+    assert.equal(member.status, "active");
+    assert.equal(member.cardType, "vip");
+    assert.equal(member.mustChangePassword, true);
+    assert.equal(member.password_hash, undefined);
+
+    // Searching by the number as typed finds them
+    const byPhone = await call("GET", `/api/v1/members?search=${encodeURIComponent(`${digits.slice(0, 4)} ${digits.slice(4)}`)}`, { token: admin });
+    assert.ok(byPhone.body.data.items.some((m) => m.id === member.id));
+
+    // Once registered, the email and the mobile number can't be used for another registration
+    expectError(await call("POST", "/api/v1/card-requests", { token: limited, body: { ...body, email: email.toUpperCase(), cardType: "premium" } }), 400, "MEMBER_EMAIL_EXISTS");
+    expectError(await call("POST", "/api/v1/card-requests", { token: limited, body: { ...body, email: `new.${email}` } }), 400, "MEMBER_PHONE_EXISTS");
+  });
+
+  test("rejecting creates no member", async () => {
+    const email = `reject.${Date.now()}@example.com`;
+    const created = await call("POST", "/api/v1/card-requests", { token: limited, body: { name: "No Card", email, phone: `+974${uniquePhoneDigits()}`, cardType: "free", membershipPeriod: "1_month" } });
+    const rejected = await call("PATCH", `/api/v1/card-requests/${created.body.data.id}`, { token: admin, body: { status: "rejected" } });
+    assert.equal(rejected.body.data.status, "rejected");
+    assert.equal(rejected.body.data.member, null);
+    assert.equal(rejected.body.data.emailDelivery, null);
+    assert.equal((await call("GET", `/api/v1/members?search=${encodeURIComponent(email)}`, { token: admin })).body.data.total, 0);
+  });
+
+  test("only the super admin edits and deletes; approved requests are kept", async () => {
+    const stamp = Date.now();
+    const add = (email) =>
+      call("POST", "/api/v1/card-requests", { token: limited, body: { name: "Edit Me", email, phone: `+974${uniquePhoneDigits()}`, cardType: "free", membershipPeriod: "1_month" } });
+    const first = (await add(`edit.${stamp}@example.com`)).body.data;
+    const second = (await add(`edit2.${stamp}@example.com`)).body.data;
+    const url = `/api/v1/card-requests/${first.id}`;
+    const changes = { name: "Edited Name", email: `edited.${stamp}@example.com`, phone: `+974 ${uniquePhoneDigits()}`, cardType: "premium", membershipPeriod: "1_month" };
+
+    // The admin role can add requests but not edit or delete them
+    expectError(await call("PUT", url, { token: limited, body: changes }), 400, "PERMISSION_DENIED");
+    expectError(await call("DELETE", url, { token: limited }), 400, "PERMISSION_DENIED");
+
+    const edited = await call("PUT", url, { token: admin, body: changes });
+    assert.equal(edited.status, 200, JSON.stringify(edited.body));
+    assert.equal(edited.body.data.name, "Edited Name");
+    assert.equal(edited.body.data.email, changes.email);
+    assert.equal(edited.body.data.phone, changes.phone.replace(/\s/g, ""));
+    assert.equal(edited.body.data.cardType, "premium");
+    assert.equal(edited.body.data.status, "pending");
+    // Saving without changes is fine; taking another pending request's email or phone is not
+    assert.equal((await call("PUT", url, { token: admin, body: changes })).status, 200);
+    expectError(await call("PUT", url, { token: admin, body: { ...changes, email: second.email } }), 400, "CARD_REQUEST_ALREADY_PENDING");
+    expectError(await call("PUT", url, { token: admin, body: { ...changes, phone: second.phone } }), 400, "CARD_REQUEST_PHONE_PENDING");
+    expectError(await call("PUT", url, { token: admin, body: { ...changes, cardType: "gold" } }), 400, "CARD_TYPE_NOT_FOUND");
+
+    // Approved: can't be edited or deleted
+    assert.equal((await call("PATCH", url, { token: admin, body: { status: "approved" } })).status, 200);
+    expectError(await call("PUT", url, { token: admin, body: changes }), 400, "CARD_REQUEST_NOT_EDITABLE");
+    expectError(await call("DELETE", url, { token: admin }), 400, "CARD_REQUEST_NOT_DELETABLE");
+    // ...and its member's email can't be moved onto another request
+    expectError(
+      await call("PUT", `/api/v1/card-requests/${second.id}`, { token: admin, body: { ...changes, phone: second.phone } }),
+      400,
+      "MEMBER_EMAIL_EXISTS",
+    );
+
+    // Pending and rejected requests can be deleted: only marked, the record stays
+    const deleted = await call("DELETE", `/api/v1/card-requests/${second.id}`, { token: admin });
+    assert.equal(deleted.status, 200, JSON.stringify(deleted.body));
+    assert.equal(deleted.body.data.status, "deleted");
+    assert.ok(deleted.body.data.deletedAt);
+    assert.ok(deleted.body.data.deletedBy?.name);
+    const kept = await call("GET", `/api/v1/card-requests/${second.id}`, { token: admin });
+    assert.equal(kept.body.data.status, "deleted");
+    assert.equal(kept.body.data.email, second.email);
+    expectError(await call("DELETE", `/api/v1/card-requests/${second.id}`, { token: admin }), 400, "CARD_REQUEST_DELETED");
+    expectError(await call("PATCH", `/api/v1/card-requests/${second.id}`, { token: admin, body: { status: "approved" } }), 400, "CARD_REQUEST_DELETED");
+    expectError(await call("PUT", `/api/v1/card-requests/${second.id}`, { token: admin, body: changes }), 400, "CARD_REQUEST_DELETED");
+
+    // Hidden from the normal list; listed under status=deleted, for managers only
+    const all = (await call("GET", "/api/v1/card-requests?limit=100", { token: admin })).body.data.items;
+    assert.ok(all.every((r) => r.status !== "deleted"));
+    const deletedList = await call("GET", "/api/v1/card-requests?status=deleted&limit=100", { token: admin });
+    assert.ok(deletedList.body.data.items.some((r) => r.id === second.id));
+    expectError(await call("GET", "/api/v1/card-requests?status=deleted", { token: limited }), 400, "PERMISSION_DENIED");
+
+    // A deleted request no longer holds its email / phone
+    const again = await add(second.email);
+    assert.equal(again.status, 201, JSON.stringify(again.body));
+
+    const third = (await add(`edit3.${stamp}@example.com`)).body.data;
+    await call("PATCH", `/api/v1/card-requests/${third.id}`, { token: admin, body: { status: "rejected" } });
+    assert.equal((await call("DELETE", `/api/v1/card-requests/${third.id}`, { token: admin })).status, 200);
+  });
+
+  test("name, email and phone rules; separate filters for each field", async () => {
+    const base = { name: "Rule Check", email: `rules.${Date.now()}@example.com`, phone: `+974${uniquePhoneDigits()}`, cardType: "free", membershipPeriod: "1_month" };
+    const add = (body) => call("POST", "/api/v1/card-requests", { token: limited, body });
+    expectError(await add({ ...base, name: "x".repeat(101) }), 400, "VALIDATION_ERROR");
+    expectError(await add({ ...base, name: "x" }), 400, "VALIDATION_ERROR");
+    expectError(await add({ ...base, email: "rules@nowhere" }), 400, "INVALID_EMAIL");
+    expectError(await add({ ...base, phone: "12345" }), 400, "VALIDATION_ERROR");
+    expectError(await add({ ...base, phone: "+974 5555 12a4" }), 400, "VALIDATION_ERROR");
+    expectError(await add({ ...base, phone: "+1234567890123456" }), 400, "VALIDATION_ERROR");
+    const ok100 = await add({ ...base, name: `A${"b".repeat(99)}` });
+    assert.equal(ok100.status, 201, JSON.stringify(ok100.body));
+    const id = ok100.body.data.id;
+
+    const q = (qs) => call("GET", `/api/v1/card-requests?limit=100&${qs}`, { token: admin }).then((r) => r.body.data.items.map((x) => x.id));
+    const day = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+    assert.ok((await q(`email=${encodeURIComponent(base.email)}`)).includes(id));
+    assert.ok((await q(`phone=${encodeURIComponent(base.phone.slice(4))}`)).includes(id));
+    assert.ok((await q(`name=abbb&email=${encodeURIComponent(base.email)}`)).includes(id));
+    assert.deepEqual(await q(`email=${encodeURIComponent(base.email)}&name=zzzz-nobody`), []);
+    assert.ok((await q(`email=${encodeURIComponent(base.email)}&dateFrom=${day(-1)}&dateTo=${day(1)}`)).includes(id));
+    assert.deepEqual(await q(`email=${encodeURIComponent(base.email)}&dateFrom=2999-01-01`), []);
+  });
+
+  test("page sizes up to 100 are accepted", async () => {
+    for (const path of ["/api/v1/members?pageSize=100", "/api/v1/users?pageSize=100", "/api/v1/card-requests?limit=100&offset=0"]) {
+      const res = await call("GET", path, { token: admin });
+      assert.equal(res.status, 200, `${path}: ${JSON.stringify(res.body)}`);
+    }
+    expectError(await call("GET", "/api/v1/members?pageSize=101", { token: admin }), 400, "VALIDATION_ERROR");
+  });
+
+  test("search and sorting; oldest first by default", async () => {
+    const list = async (qs) => {
+      const res = await call("GET", `/api/v1/card-requests?limit=100&${qs}`, { token: admin });
+      assert.equal(res.status, 200, `${qs}: ${JSON.stringify(res.body)}`);
+      return res.body.data.items;
+    };
+    const isSorted = (values, dir) => values.every((v, i) => i === 0 || (dir === "asc" ? values[i - 1] <= v : values[i - 1] >= v));
+
+    const byDefault = await list("");
+    assert.ok(isSorted(byDefault.map((r) => r.requestedAt), "asc"), "default is date ascending");
+    assert.ok(isSorted((await list("sortBy=requestedAt&sortDir=desc")).map((r) => r.requestedAt), "desc"));
+    // Names use the database's collation (which may ignore spaces), so check first letters and that
+    // descending is exactly ascending reversed
+    // With more than 100 requests, the first page ascending is the last page descending, reversed
+    const nameAsc = await list("sortBy=name&sortDir=asc");
+    const total = (await call("GET", "/api/v1/card-requests?limit=1", { token: admin })).body.data.total;
+    const nameDesc = await list(`sortBy=name&sortDir=desc&offset=${Math.max(0, total - nameAsc.length)}`);
+    assert.ok(isSorted(nameAsc.map((r) => r.name[0].toLowerCase()), "asc"), "names ascending");
+    assert.deepEqual(nameDesc.map((r) => r.id), nameAsc.map((r) => r.id).reverse());
+    for (const dir of ["asc", "desc"]) {
+      const order = { pending: 1, approved: 2, rejected: 3 };
+      assert.ok(isSorted((await list(`sortBy=status&sortDir=${dir}`)).map((r) => order[r.status]), dir), `status ${dir}`);
+    }
+    const types = (await call("GET", "/api/v1/card-types?includeInactive=true", { token: admin })).body.data;
+    const tier = Object.fromEntries(types.map((ct) => [ct.key, ct.sortOrder]));
+    assert.ok(isSorted((await list("sortBy=cardType&sortDir=asc")).map((r) => tier[r.cardType]), "asc"), "card type by tier");
+    expectError(await call("GET", "/api/v1/card-requests?sortBy=password", { token: admin }), 400, "VALIDATION_ERROR");
+
+    // Search by name, email, or phone as typed
+    const digits = uniquePhoneDigits();
+    const stamp = Date.now().toString(36);
+    const email = `findme.${stamp}@example.com`;
+    // Unique per run: earlier runs leave their requests behind
+    await call("POST", "/api/v1/card-requests", { token: limited, body: { name: `Zyxwv${stamp} Findable`, email, phone: `+974${digits}`, cardType: "free", membershipPeriod: "1_month" } });
+    for (const q of [`zyxwv${stamp} find`, email.toUpperCase(), `${digits.slice(0, 4)} ${digits.slice(4)}`]) {
+      const found = await list(`search=${encodeURIComponent(q)}`);
+      assert.equal(found.length, 1, `search "${q}"`);
+      assert.equal(found[0].email, email);
+    }
+    assert.equal((await list(`search=${encodeURIComponent(`zyxwv${stamp}`)}&cardType=vip`)).length, 0);
   });
 
   test("list filters by status", async () => {
@@ -220,14 +402,271 @@ describe("card requests", () => {
   });
 });
 
+describe("members", () => {
+  // Registers a member through the normal flow: admin adds a request, super admin approves it
+  async function registerMember(label, membershipPeriod = "1_month") {
+    const email = `${label}.${Date.now()}@example.com`;
+    const phone = `+974${uniquePhoneDigits()}`;
+    const req = await call("POST", "/api/v1/card-requests", { token: limited, body: { name: "Member Person", email, phone, cardType: "free", membershipPeriod } });
+    const approved = await call("PATCH", `/api/v1/card-requests/${req.body.data.id}`, { token: admin, body: { status: "approved" } });
+    return { id: approved.body.data.member.id, requestId: req.body.data.id, email, phone };
+  }
+
+  test("only the super admin edits members; email and phone stay unique", async () => {
+    const a = await registerMember("edit-a");
+    const b = await registerMember("edit-b");
+    const url = `/api/v1/members/${a.id}`;
+    const changes = { name: "Renamed Member", email: `renamed.${a.email}`, phone: `+974 ${uniquePhoneDigits()}`, cardType: "vip" };
+
+    expectError(await call("PUT", url, { token: limited, body: changes }), 400, "PERMISSION_DENIED");
+
+    const edited = await call("PUT", url, { token: admin, body: changes });
+    assert.equal(edited.status, 200, JSON.stringify(edited.body));
+    assert.equal(edited.body.data.name, "Renamed Member");
+    assert.equal(edited.body.data.email, changes.email);
+    assert.equal(edited.body.data.phone, changes.phone.replace(/\s/g, ""));
+    assert.equal(edited.body.data.cardType, "vip");
+    assert.equal(edited.body.data.status, "active"); // editing never changes the status
+    assert.equal((await call("GET", url, { token: admin })).body.data.email, changes.email);
+
+    expectError(await call("PUT", url, { token: admin, body: { ...changes, email: b.email.toUpperCase() } }), 400, "MEMBER_EMAIL_EXISTS");
+    expectError(await call("PUT", url, { token: admin, body: { ...changes, phone: b.phone } }), 400, "MEMBER_PHONE_EXISTS");
+    expectError(await call("PUT", url, { token: admin, body: { ...changes, cardType: "gold" } }), 400, "CARD_TYPE_NOT_FOUND");
+    expectError(await call("PUT", url, { token: admin, body: { ...changes, name: "x".repeat(101) } }), 400, "VALIDATION_ERROR");
+    expectError(await call("PUT", url, { token: admin, body: { ...changes, email: "not-an-email" } }), 400, "INVALID_EMAIL");
+    expectError(await call("PUT", url, { token: admin, body: { ...changes, phone: "12345" } }), 400, "VALIDATION_ERROR");
+    // Phone and card type can be cleared
+    const cleared = await call("PUT", url, { token: admin, body: { ...changes, phone: "", cardType: "" } });
+    assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
+    assert.equal(cleared.body.data.phone, null);
+    assert.equal(cleared.body.data.cardType, null);
+  });
+
+  test("suspend and reactivate only change the status, and only the super admin can", async () => {
+    const m = await registerMember("suspend");
+    const url = `/api/v1/members/${m.id}`;
+
+    expectError(await call("PATCH", url, { token: limited, body: { status: "suspended" } }), 400, "PERMISSION_DENIED");
+    const suspended = await call("PATCH", url, { token: admin, body: { status: "suspended" } });
+    assert.equal(suspended.status, 200, JSON.stringify(suspended.body));
+    assert.equal(suspended.body.data.status, "suspended");
+    assert.ok(suspended.body.data.statusChangedAt);
+    assert.ok(suspended.body.data.statusChangedBy?.name);
+    assert.equal(suspended.body.data.email, m.email); // data untouched
+    // Suspended members are still listed
+    assert.equal((await call("GET", `/api/v1/members?email=${encodeURIComponent(m.email)}`, { token: admin })).body.data.total, 1);
+
+    const back = await call("PATCH", url, { token: admin, body: { status: "active" } });
+    assert.equal(back.body.data.status, "active");
+    expectError(await call("PATCH", url, { token: admin, body: { status: "waiting" } }), 400, "VALIDATION_ERROR");
+  });
+
+  test("deactivating only marks the member, frees their email and phone, and can be undone", async () => {
+    const m = await registerMember("deact");
+    const url = `/api/v1/members/${m.id}`;
+
+    expectError(await call("PATCH", url, { token: limited, body: { status: "deactivated" } }), 400, "PERMISSION_DENIED");
+    const deactivated = await call("PATCH", url, { token: admin, body: { status: "deactivated" } });
+    assert.equal(deactivated.status, 200, JSON.stringify(deactivated.body));
+    assert.equal(deactivated.body.data.status, "deactivated");
+    assert.equal(deactivated.body.data.email, m.email);
+
+    // Still in the database, hidden from the normal list
+    assert.equal((await call("GET", url, { token: admin })).body.data.status, "deactivated");
+    const byEmail = `/api/v1/members?email=${encodeURIComponent(m.email)}`;
+    assert.equal((await call("GET", byEmail, { token: admin })).body.data.total, 0);
+    assert.equal((await call("GET", `${byEmail}&status=deactivated`, { token: admin })).body.data.total, 1);
+    expectError(await call("GET", "/api/v1/members?status=deactivated", { token: limited }), 400, "PERMISSION_DENIED");
+
+    expectError(await call("PATCH", url, { token: admin, body: { status: "suspended" } }), 400, "MEMBER_DEACTIVATED");
+    expectError(await call("PUT", url, { token: admin, body: { name: "X Y", email: m.email, phone: m.phone, cardType: "free" } }), 400, "MEMBER_DEACTIVATED");
+
+    // Reactivating works while nobody else has taken their email / phone
+    assert.equal((await call("PATCH", url, { token: admin, body: { status: "active" } })).body.data.status, "active");
+    await call("PATCH", url, { token: admin, body: { status: "deactivated" } });
+
+    // The same person can register again; then the old record can't be reactivated
+    const req = await call("POST", "/api/v1/card-requests", { token: limited, body: { name: "Back Again", email: m.email, phone: m.phone, cardType: "free", membershipPeriod: "1_month" } });
+    assert.equal(req.status, 201, JSON.stringify(req.body));
+    const approved = await call("PATCH", `/api/v1/card-requests/${req.body.data.id}`, { token: admin, body: { status: "approved" } });
+    assert.equal(approved.status, 200, JSON.stringify(approved.body));
+    assert.notEqual(approved.body.data.member.id, m.id);
+    expectError(await call("PATCH", url, { token: admin, body: { status: "active" } }), 400, "MEMBER_EMAIL_EXISTS");
+  });
+
+  test("separate filters for each field", async () => {
+    const m = await registerMember("filterme");
+    const day = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+    const q = (qs) => call("GET", `/api/v1/members?pageSize=100&${qs}`, { token: admin }).then((r) => r.body.data);
+    const ids = (data) => data.items.map((x) => x.id);
+
+    assert.ok(ids(await q(`email=${encodeURIComponent(m.email)}`)).includes(m.id));
+    assert.ok(ids(await q(`phone=${encodeURIComponent(`${m.phone.slice(4, 8)} ${m.phone.slice(8)}`)}`)).includes(m.id));
+    assert.ok(ids(await q(`name=member%20person&email=${encodeURIComponent(m.email)}`)).includes(m.id));
+    assert.equal((await q(`email=${encodeURIComponent(m.email)}&name=nobody-has-this-name`)).total, 0);
+    assert.ok(ids(await q(`email=${encodeURIComponent(m.email)}&dateFrom=${day(-1)}&dateTo=${day(1)}`)).includes(m.id));
+    assert.equal((await q(`email=${encodeURIComponent(m.email)}&dateTo=2000-01-01`)).total, 0);
+    expectError(await call("GET", "/api/v1/members?dateFrom=yesterday", { token: admin }), 400, "VALIDATION_ERROR");
+  });
+
+  test("membership period: dates on approval, card number, renewal continues after the end date", async () => {
+    // Period is required on a new request
+    expectError(
+      await call("POST", "/api/v1/card-requests", {
+        token: limited,
+        body: { name: "No Period", email: `noperiod.${Date.now()}@example.com`, phone: `+974${uniquePhoneDigits()}`, cardType: "free" },
+      }),
+      400,
+      "VALIDATION_ERROR",
+    );
+
+    const m = await registerMember("period", "1_month");
+    const member = (await call("GET", `/api/v1/members/${m.id}`, { token: admin })).body.data;
+    const today = member.membershipStart;
+    assert.equal(member.membershipPeriod, "1_month");
+    assert.match(today, /^\d{4}-\d{2}-\d{2}$/);
+    // Ends the day before the same date next month
+    const [y, mo, d] = today.split("-").map(Number);
+    const expectedEnd = (() => {
+      const target = new Date(Date.UTC(y, mo, 1));
+      const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+      target.setUTCDate(Math.min(d, last));
+      target.setUTCDate(target.getUTCDate() - 1);
+      return target.toISOString().slice(0, 10);
+    })();
+    assert.equal(member.membershipEnd, expectedEnd);
+    assert.ok(member.daysLeft >= 27 && member.daysLeft <= 30, String(member.daysLeft));
+
+    // Card number: TE + 8 digits + Luhn check digit
+    assert.match(member.cardNumber, /^TE\d{9}$/);
+    const luhn = [...member.cardNumber.slice(2)].reverse().reduce((sum, ch, i) => {
+      let n = Number(ch);
+      if (i % 2) n = n * 2 > 9 ? n * 2 - 9 : n * 2;
+      return sum + n;
+    }, 0);
+    assert.equal(luhn % 10, 0, "card number check digit");
+
+    // Renewing before it ends: the new period starts the day after the current end date
+    const url = `/api/v1/members/${m.id}/renew`;
+    expectError(await call("POST", url, { token: limited, body: { period: "3_months" } }), 400, "PERMISSION_DENIED");
+    expectError(await call("POST", url, { token: admin, body: { period: "2_weeks" } }), 400, "VALIDATION_ERROR");
+    const renewed = await call("POST", url, { token: admin, body: { period: "3_months" } });
+    assert.equal(renewed.status, 200, JSON.stringify(renewed.body));
+    const nextDay = new Date(Date.parse(`${expectedEnd}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    assert.equal(renewed.body.data.membershipStart, nextDay);
+    assert.equal(renewed.body.data.membershipPeriod, "3_months");
+    assert.ok(renewed.body.data.membershipEnd > nextDay);
+    assert.equal(renewed.body.data.cardNumber, member.cardNumber, "card number stays");
+
+    // Lifetime: no end date, nothing to renew
+    const life = await call("POST", url, { token: admin, body: { period: "lifetime" } });
+    assert.equal(life.body.data.membershipEnd, null);
+    assert.equal(life.body.data.daysLeft, null);
+    expectError(await call("POST", url, { token: admin, body: { period: "1_year" } }), 400, "MEMBERSHIP_IS_LIFETIME");
+  });
+
+  test("members sort by any column", async () => {
+    const list = async (qs) => (await call("GET", `/api/v1/members?pageSize=100&${qs}`, { token: admin })).body.data.items;
+    const isSorted = (values, dir) => values.every((v, i) => i === 0 || (dir === "asc" ? values[i - 1] <= v : values[i - 1] >= v));
+    assert.ok(isSorted((await list("")).map((x) => x.createdAt), "asc"), "default: joined, oldest first");
+    for (const column of ["name", "cardNumber", "cardType", "membershipEnd", "status", "source", "createdAt"]) {
+      const asc = await list(`sortBy=${column}&sortDir=asc`);
+      const desc = await list(`sortBy=${column}&sortDir=desc`);
+      assert.equal(asc.length, desc.length, column);
+      if (column !== "name") {
+        // NULLS LAST in both directions, so compare only rows that have a value
+        const withValue = (rows) => rows.filter((r) => ({ cardNumber: r.cardNumber, membershipEnd: r.membershipEnd })[column] !== null);
+        if (column === "cardNumber") assert.ok(isSorted(withValue(asc).map((r) => r.cardNumber), "asc"), "card number asc");
+        if (column === "membershipEnd") assert.ok(isSorted(withValue(asc).filter((r) => r.membershipEnd).map((r) => r.membershipEnd), "asc"), "end asc");
+      }
+    }
+    expectError(await call("GET", "/api/v1/members?sortBy=password_hash", { token: admin }), 400, "VALIDATION_ERROR");
+  });
+
+  test("the membership job can be run by the super admin", async () => {
+    expectError(await call("POST", "/api/v1/jobs/membership", { token: limited }), 400, "PERMISSION_DENIED");
+    const res = await call("POST", "/api/v1/jobs/membership", { token: admin });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(typeof res.body.data.expired, "number");
+    assert.deepEqual(Object.keys(res.body.data.reminders).sort(), ["alreadyHandled", "failed", "sent"]);
+    assert.equal(typeof res.body.data.emailNotConfigured, "boolean");
+  });
+
+  test("resend temporary password: super admin only, approved requests, new password each time", async () => {
+    const m = await registerMember("resend");
+    const url = `/api/v1/card-requests/${m.requestId}/resend-password`;
+    assert.equal((await call("GET", `/api/v1/card-requests/${m.requestId}`, { token: admin })).body.data.canResendPassword, true);
+
+    expectError(await call("POST", url, { token: limited }), 400, "PERMISSION_DENIED");
+    const first = await call("POST", url, { token: admin });
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.match(first.body.data.temporaryPassword, /^[A-Za-z2-9]{12}$/);
+    assert.equal(first.body.data.member.email, m.email);
+    const delivery = first.body.data.emailDelivery;
+    assert.ok(delivery.sent === true || ["not_configured", "failed"].includes(delivery.error), JSON.stringify(delivery));
+    const second = await call("POST", url, { token: admin });
+    assert.notEqual(second.body.data.temporaryPassword, first.body.data.temporaryPassword);
+
+    // Not for pending / rejected requests, or deactivated members
+    const pending = await call("POST", "/api/v1/card-requests", {
+      token: limited,
+      body: { name: "Not Yet", email: `notyet.${Date.now()}@example.com`, phone: `+974${uniquePhoneDigits()}`, cardType: "free", membershipPeriod: "1_month" },
+    });
+    assert.equal(pending.body.data.canResendPassword, false);
+    expectError(await call("POST", `/api/v1/card-requests/${pending.body.data.id}/resend-password`, { token: admin }), 400, "CARD_REQUEST_NOT_APPROVED");
+    await call("PATCH", `/api/v1/members/${m.id}`, { token: admin, body: { status: "deactivated" } });
+    assert.equal((await call("GET", `/api/v1/card-requests/${m.requestId}`, { token: admin })).body.data.canResendPassword, false);
+    expectError(await call("POST", url, { token: admin }), 400, "MEMBER_DEACTIVATED");
+  });
+});
+
+describe("card types", () => {
+  test("super admin adds, edits and deletes; admin can only list", async () => {
+    const list = await call("GET", "/api/v1/card-types", { token: limited });
+    assert.equal(list.status, 200);
+    assert.ok(["free", "premium", "vip"].every((key) => list.body.data.some((ct) => ct.key === key)));
+
+    const nameEn = `Gold ${Date.now()}`;
+    expectError(await call("POST", "/api/v1/card-types", { token: limited, body: { nameEn, nameAr: "ذهبية" } }), 400, "PERMISSION_DENIED");
+    const created = await call("POST", "/api/v1/card-types", { token: admin, body: { nameEn, nameAr: "ذهبية", price: 149 } });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const type = created.body.data;
+    assert.match(type.key, /^gold-\d+$/);
+    expectError(await call("POST", "/api/v1/card-types", { token: admin, body: { key: type.key, nameEn: "Dup", nameAr: "مكرر" } }), 400, "CARD_TYPE_ALREADY_EXISTS");
+
+    const ar = await call("GET", "/api/v1/card-types", { token: admin, lang: "ar" });
+    assert.equal(ar.body.data.find((ct) => ct.id === type.id).name, "ذهبية");
+
+    // Deactivated types disappear from the default list and can't be requested
+    const edited = await call("PATCH", `/api/v1/card-types/${type.id}`, { token: admin, body: { price: 159, isActive: false } });
+    assert.equal(edited.body.data.price, 159);
+    assert.equal(edited.body.data.isActive, false);
+    assert.ok(!(await call("GET", "/api/v1/card-types", { token: admin })).body.data.some((ct) => ct.id === type.id));
+    assert.ok((await call("GET", "/api/v1/card-types?includeInactive=true", { token: admin })).body.data.some((ct) => ct.id === type.id));
+    expectError(
+      await call("POST", "/api/v1/card-requests", { token: admin, body: { name: "X Y", email: `ct.${Date.now()}@example.com`, phone: `+974${uniquePhoneDigits()}`, cardType: type.key, membershipPeriod: "1_month" } }),
+      400,
+      "CARD_TYPE_NOT_FOUND",
+    );
+
+    assert.equal((await call("DELETE", `/api/v1/card-types/${type.id}`, { token: admin })).status, 200);
+    expectError(await call("DELETE", `/api/v1/card-types/${type.id}`, { token: admin }), 400, "CARD_TYPE_NOT_FOUND");
+  });
+
+  test("a card type in use can't be deleted", async () => {
+    const vip = (await call("GET", "/api/v1/card-types", { token: admin })).body.data.find((ct) => ct.key === "vip");
+    expectError(await call("DELETE", `/api/v1/card-types/${vip.id}`, { token: admin }), 400, "CARD_TYPE_IN_USE");
+  });
+});
+
 describe("dashboard overview and misc", () => {
   test("overview has the shape the dashboard renders", async () => {
-    const { status, body } = await call("GET", "/api/v1/dashboard/overview", { token: viewer });
+    const { status, body } = await call("GET", "/api/v1/dashboard/overview", { token: limited });
     assert.equal(status, 200);
     const d = body.data;
     for (const key of ["totalUsers", "activatedCards", "partners", "waitingList", "monthlyRevenue"]) assert.ok(d.kpis[key], key);
     assert.equal(d.growth.length, 9);
-    assert.deepEqual(d.subscriptions.map((s) => s.plan), ["vip", "premium", "basic"]);
+    assert.ok(d.subscriptions.length > 0 && d.subscriptions.every((s) => s.plan && s.name && Number.isInteger(s.count)));
     assert.equal(typeof d.monthlyRevenue, "number");
   });
 

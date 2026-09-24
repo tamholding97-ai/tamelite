@@ -3,10 +3,10 @@
 //   node scripts/db.mjs migrate          apply pending migrations (each in its own transaction)
 //   node scripts/db.mjs rollback         undo the most recent migration
 //   node scripts/db.mjs status           list applied / pending migrations
-//   node scripts/db.mjs seed [--demo]    baseline seeds + first admin; --demo adds sample data
+//   node scripts/db.mjs seed [--demo]    baseline seeds + starting accounts; --demo adds sample data
 //   node scripts/db.mjs reset            roll back everything, migrate, seed (dev only)
 //
-// Reads DATABASE_URL (and SEED_ADMIN_*) from the environment or dashboard-api/.env.local.
+// Reads DATABASE_URL (and SEED_*) from the environment or dashboard-api/.env.local.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -128,15 +128,21 @@ async function seed({ demo = false } = {}) {
     console.log(`  seeded  ${file.slice(databaseDir.length + 1)}`);
   }
 
-  const email = process.env.SEED_ADMIN_EMAIL;
+  // Starting accounts: one Super Admin and one Admin, both with SEED_ADMIN_PASSWORD
   const password = process.env.SEED_ADMIN_PASSWORD;
-  if (!email || !password) {
-    console.log("  SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD not set: no admin account created.");
+  const accounts = [
+    { roleKey: "super_admin", email: process.env.SEED_SUPER_ADMIN_EMAIL, name: process.env.SEED_SUPER_ADMIN_NAME || "Super Admin" },
+    { roleKey: "admin", email: process.env.SEED_ADMIN_EMAIL, name: process.env.SEED_ADMIN_NAME || "Admin" },
+  ].filter((a) => a.email);
+  if (accounts.length === 0 || !password) {
+    console.log("  SEED_SUPER_ADMIN_EMAIL / SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD not set: no accounts created.");
   } else if (password.length < 8) {
     throw new Error("SEED_ADMIN_PASSWORD must be at least 8 characters.");
   } else {
-    const created = await upsertAdmin({ name: process.env.SEED_ADMIN_NAME || "Admin", email, password, roleKey: "super_admin" });
-    console.log(created ? `  created admin  ${email}` : `  admin ${email} already exists (password unchanged)`);
+    for (const account of accounts) {
+      const created = await upsertAdmin({ ...account, password });
+      console.log(created ? `  created ${account.roleKey}  ${account.email}` : `  ${account.email} already exists (unchanged)`);
+    }
   }
 
   if (!demo) return;
@@ -144,13 +150,6 @@ async function seed({ demo = false } = {}) {
   for (const file of sqlFiles(join(seedsDir, "demo"))) {
     await inTransaction(() => client.query(readFileSync(file, "utf8")));
     console.log(`  seeded  ${file.slice(databaseDir.length + 1)}`);
-  }
-  // One demo admin per non-admin role, same password as the seeded admin, to try permissions
-  if (password && password.length >= 8) {
-    for (const [roleKey, name] of [["manager", "Omar Haddad"], ["editor", "Sara Nasser"], ["viewer", "Layla Mansour"]]) {
-      const demoEmail = `${name.toLowerCase().replace(" ", ".")}@temelite.com`;
-      if (await upsertAdmin({ name, email: demoEmail, password, roleKey })) console.log(`  created ${roleKey}  ${demoEmail}`);
-    }
   }
 }
 

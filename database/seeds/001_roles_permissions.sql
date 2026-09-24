@@ -12,6 +12,10 @@ INSERT INTO permissions (key, group_key, name_en, name_ar, sort_order) VALUES
   ('cardRequests.view',    'cardRequests', 'View card requests',       'عرض طلبات البطاقات',      70),
   ('cardRequests.create',  'cardRequests', 'Add card requests',        'إضافة طلبات البطاقات',    80),
   ('cardRequests.review',  'cardRequests', 'Approve or reject card requests', 'قبول أو رفض طلبات البطاقات', 90),
+  ('cardRequests.manage',  'cardRequests', 'Edit and delete card requests', 'تعديل طلبات البطاقات وحذفها', 91),
+  ('members.view',         'members',      'View members',             'عرض الأعضاء',              92),
+  ('members.manage',       'members',      'Edit, suspend and deactivate members', 'تعديل الأعضاء وإيقافهم وإلغاء تفعيلهم', 93),
+  ('cardTypes.manage',     'cardTypes',    'Add, edit and delete card types', 'إضافة أنواع البطاقات وتعديلها وحذفها', 94),
   ('notifications.send',   'notifications','Send notifications',       'إرسال الإشعارات',        100),
   ('settings.view',        'settings',     'View settings',            'عرض الإعدادات',          110),
   ('settings.manage',      'settings',     'Change settings',          'تغيير الإعدادات',        120)
@@ -19,10 +23,8 @@ ON CONFLICT (key) DO UPDATE
   SET group_key = EXCLUDED.group_key, name_en = EXCLUDED.name_en, name_ar = EXCLUDED.name_ar, sort_order = EXCLUDED.sort_order;
 
 INSERT INTO roles (key, name_en, name_ar, description_en, description_ar, sort_order) VALUES
-  ('super_admin', 'Admin',   'مسؤول', 'Full access to every module and setting.',  'صلاحية كاملة على جميع الوحدات والإعدادات.', 10),
-  ('manager',     'Manager', 'مدير',  'Manages admins and day-to-day operations.', 'يدير المسؤولين والعمليات اليومية.',          20),
-  ('editor',      'Editor',  'محرر',  'Creates and updates content.',              'ينشئ المحتوى ويحدّثه.',                      30),
-  ('viewer',      'Viewer',  'مشاهد', 'Read-only access to reports.',              'صلاحية قراءة فقط للتقارير.',                 40)
+  ('super_admin', 'Super Admin', 'المسؤول العام', 'Full access to every module and setting.',             'صلاحية كاملة على جميع الوحدات والإعدادات.',        10),
+  ('admin',       'Admin',       'مسؤول',         'Runs day-to-day operations and adds card requests for the super admin to approve.', 'يدير العمليات اليومية ويضيف طلبات البطاقات ليوافق عليها المسؤول العام.', 20)
 ON CONFLICT (key) DO UPDATE
   SET name_en = EXCLUDED.name_en, name_ar = EXCLUDED.name_ar,
       description_en = EXCLUDED.description_en, description_ar = EXCLUDED.description_ar,
@@ -37,12 +39,9 @@ ON CONFLICT DO NOTHING;
 -- Other roles: defaults, only for roles that have no permissions yet
 WITH defaults (role_key, permission_key) AS (
   VALUES
-    ('manager', 'users.view'), ('manager', 'users.create'), ('manager', 'users.edit'), ('manager', 'users.suspend'),
-    ('manager', 'roles.view'), ('manager', 'cardRequests.view'), ('manager', 'cardRequests.create'),
-    ('manager', 'cardRequests.review'), ('manager', 'notifications.send'), ('manager', 'settings.view'),
-    ('editor', 'users.view'), ('editor', 'cardRequests.view'), ('editor', 'cardRequests.create'),
-    ('editor', 'notifications.send'), ('editor', 'settings.view'),
-    ('viewer', 'users.view'), ('viewer', 'roles.view'), ('viewer', 'cardRequests.view'), ('viewer', 'settings.view')
+    ('admin', 'users.view'), ('admin', 'users.create'), ('admin', 'users.edit'), ('admin', 'users.suspend'),
+    ('admin', 'roles.view'), ('admin', 'cardRequests.view'), ('admin', 'cardRequests.create'),
+    ('admin', 'members.view'), ('admin', 'notifications.send'), ('admin', 'settings.view')
 )
 INSERT INTO role_permissions (role_id, permission_key)
 SELECT r.id, d.permission_key

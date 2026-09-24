@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
- * Design tokens taken from the Urban Point Figma design.
+ * Design tokens taken from the TAM Elite Figma design.
  * Components only reference these names, so palette changes happen here.
  */
 @theme inline {
@@ -52,6 +52,27 @@
   :focus-visible {
     outline: 2px solid var(--color-brand);
     outline-offset: 2px;
+  }
+  /* Everything clickable shows a pointer (Tailwind v4 leaves buttons with the default arrow) */
+  button,
+  [role="button"],
+  [role="tab"],
+  [role="menuitem"],
+  a[href],
+  select,
+  summary,
+  label[for],
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="date"],
+  input[type="file"] {
+    cursor: pointer;
+  }
+  button:disabled,
+  [aria-disabled="true"],
+  select:disabled,
+  input:disabled {
+    cursor: not-allowed;
   }
   @media (prefers-reduced-motion: reduce) {
     *,

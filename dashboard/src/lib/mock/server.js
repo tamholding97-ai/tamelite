@@ -3,6 +3,7 @@
 //   400     -> { success: false, message, code }   (all normal errors)
 //   401     -> { success: false, message, code }   (token problems only)
 import * as db from "./data";
+import { nextPeriod, todayIso } from "@/lib/membership";
 
 const LATENCY_MS = 350;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -40,6 +41,73 @@ function requirePermission(token, permission) {
   if (needed.every((key) => granted.includes(key))) return null;
   return fail("PERMISSION_DENIED", "You don't have permission to do this");
 }
+
+const presentCardType = (ct, locale) => ({
+  id: ct.id,
+  key: ct.key,
+  name: pick(ct, "name", locale),
+  description: pick(ct, "description", locale),
+  nameEn: ct.name_en,
+  nameAr: ct.name_ar,
+  descriptionEn: ct.description_en,
+  descriptionAr: ct.description_ar,
+  price: ct.price,
+  isActive: ct.isActive,
+  sortOrder: ct.sortOrder,
+  memberCount: db.members.filter((m) => m.cardType === ct.key).length,
+  requestCount: db.cardRequests.filter((r) => r.cardType === ct.key).length,
+});
+
+const cardTypeName = (key, locale) => {
+  const ct = db.cardTypes.find((c) => c.key === key);
+  return ct ? pick(ct, "name", locale) : key;
+};
+
+// "+974 5555 1234" -> "+97455551234": phones compare on digits, like the database
+const phoneKey = (phone) => (phone ? String(phone).replace(/[^\d+]/g, "") : null);
+
+// Per-field list filters, like dashboard-api: name / email contain, phone matches on digits,
+// dateFrom / dateTo (YYYY-MM-DD, inclusive) against `dateField`
+function matchesFilters(item, query, dateField) {
+  const has = (value, needle) => !needle || (value ?? "").toLowerCase().includes(needle.trim().toLowerCase());
+  const digits = (query.get("phone") || "").replace(/\D/g, "");
+  const day = (item[dateField] || "").slice(0, 10);
+  return (
+    has(item.name, query.get("name")) &&
+    has(item.email, query.get("email")) &&
+    (!digits || (item.phone ?? "").replace(/\D/g, "").includes(digits)) &&
+    (!query.get("dateFrom") || day >= query.get("dateFrom")) &&
+    (!query.get("dateTo") || day <= query.get("dateTo"))
+  );
+}
+
+// Approved, and the member it registered still has their temporary password
+const canResendPassword = (request) => {
+  const member = request.memberId && db.members.find((m) => m.id === request.memberId);
+  return request.status === "approved" && Boolean(member?.mustChangePassword) && member.status !== "deactivated";
+};
+
+// Membership, like dashboard-api: start a period (after the current end if still running, else
+// today), give a card number on first card, expired / waiting -> active
+let cardSeq = 100;
+function startPeriod(member, period) {
+  const { start, end } = nextPeriod(period, { today: todayIso(), currentEnd: member.membershipEnd });
+  Object.assign(member, {
+    membershipPeriod: period,
+    membershipStart: start,
+    membershipEnd: end,
+    cardNumber: member.cardNumber ?? `TE${String(++cardSeq).padStart(8, "0")}0`,
+    status: ["expired", "waiting"].includes(member.status) ? "active" : member.status,
+  });
+}
+const withDaysLeft = (m) => ({
+  ...m,
+  daysLeft: m.membershipEnd ? Math.round((Date.parse(m.membershipEnd) - Date.parse(todayIso())) / 86_400_000) : null,
+});
+
+const TEMP_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+const tempPassword = () =>
+  Array.from(crypto.getRandomValues(new Uint32Array(11)), (n) => TEMP_ALPHABET[n % TEMP_ALPHABET.length]).join("") + "7";
 
 const routes = [
   {
@@ -80,52 +148,172 @@ const routes = [
     method: "GET",
     pattern: /^\/api\/v1\/card-requests$/,
     permission: "cardRequests.view",
-    handler: ({ query }) => {
+    handler: ({ query, locale }) => {
       const status = query.get("status");
       const limit = Math.min(100, Number(query.get("limit")) || 20);
-      let items = [...db.cardRequests].sort((a, b) => b.requestedAt.localeCompare(a.requestedAt));
-      if (status) items = items.filter((r) => r.status === status);
-      return ok({ items: items.slice(0, limit), total: items.length, limit, offset: 0 });
+      const offset = Math.max(0, Number(query.get("offset")) || 0);
+      const cardType = query.get("cardType");
+      const search = (query.get("search") || "").trim().toLowerCase();
+      const digits = search.replace(/\D/g, "");
+      let items = status ? db.cardRequests.filter((r) => r.status === status) : db.cardRequests.filter((r) => r.status !== "deleted");
+      if (cardType) items = items.filter((r) => r.cardType === cardType);
+      items = items.filter((r) => matchesFilters(r, query, "requestedAt"));
+      if (search) {
+        items = items.filter(
+          (r) =>
+            [r.name, r.email, r.phone].some((v) => v?.toLowerCase().includes(search)) ||
+            (digits.length >= 3 && phoneKey(r.phone)?.includes(digits)),
+        );
+      }
+      // Same sort keys and default (date, oldest first) as dashboard-api
+      const STATUS_ORDER = { pending: 1, approved: 2, rejected: 3, deleted: 4 };
+      const tier = (key) => db.cardTypes.find((c) => c.key === key)?.sortOrder ?? Infinity;
+      const sortKey = {
+        name: (r) => r.name.toLowerCase(),
+        cardType: (r) => tier(r.cardType),
+        requestedAt: (r) => r.requestedAt,
+        status: (r) => STATUS_ORDER[r.status] ?? 9,
+      }[query.get("sortBy")] ?? ((r) => r.requestedAt);
+      const dir = query.get("sortDir") === "desc" ? -1 : 1;
+      items = [...items].sort((a, b) => {
+        const [x, y] = [sortKey(a), sortKey(b)];
+        return (x < y ? -1 : x > y ? 1 : a.requestedAt.localeCompare(b.requestedAt)) * dir;
+      });
+      items = items.map((r) => ({ ...r, cardTypeName: cardTypeName(r.cardType, locale), canResendPassword: canResendPassword(r) }));
+      return ok({ items: items.slice(offset, offset + limit), total: items.length, limit, offset });
     },
   },
   {
     method: "POST",
     pattern: /^\/api\/v1\/card-requests$/,
     permission: "cardRequests.create",
-    handler: ({ body }) => {
+    handler: ({ body, token, locale }) => {
       const name = String(body?.name || "").trim();
       const email = String(body?.email || "").trim().toLowerCase();
-      if (name.length < 2 || !["basic", "premium", "vip"].includes(body?.cardType)) return fail("VALIDATION_ERROR", "Invalid input");
+      if (name.length < 2 || name.length > 100 || !/^\+?[\d\s()-]{7,}$/.test(String(body?.phone || ""))) return fail("VALIDATION_ERROR", "Invalid input");
+      if (!db.cardTypes.some((c) => c.key === body?.cardType && c.isActive)) return fail("CARD_TYPE_NOT_FOUND", "Card type not found or inactive");
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("INVALID_EMAIL", "Invalid email address");
-      if (db.cardRequests.some((r) => r.email === email && r.status === "pending")) {
-        return fail("CARD_REQUEST_ALREADY_PENDING", "This email already has a pending card request");
-      }
-      const request = { id: `cr${Date.now()}`, name, email, phone: body.phone || null, cardType: body.cardType, status: "pending", requestedAt: new Date().toISOString() };
+      // Email and mobile number are unique per member and per pending request, like dashboard-api
+      const phone = phoneKey(body.phone);
+      const liveMembers = db.members.filter((m) => m.status !== "deactivated");
+      if (liveMembers.some((m) => m.email === email)) return fail("MEMBER_EMAIL_EXISTS", "A member with this email already exists");
+      if (liveMembers.some((m) => phoneKey(m.phone) === phone)) return fail("MEMBER_PHONE_EXISTS", "A member with this mobile number already exists");
+      const pending = db.cardRequests.filter((r) => r.status === "pending");
+      if (pending.some((r) => r.email === email)) return fail("CARD_REQUEST_ALREADY_PENDING", "This email already has a pending card request");
+      if (pending.some((r) => phoneKey(r.phone) === phone)) return fail("CARD_REQUEST_PHONE_PENDING", "This mobile number already has a pending card request");
+      const requester = currentUser(token);
+      const request = {
+        id: `cr${Date.now()}`, name, email, phone, cardType: body.cardType, membershipPeriod: body.membershipPeriod, status: "pending",
+        requestedAt: new Date().toISOString(), requestedBy: { id: requester.id, name: requester.name },
+      };
       db.cardRequests.unshift(request);
-      return ok(request, 201);
+      return ok({ ...request, cardTypeName: cardTypeName(request.cardType, locale) }, 201);
     },
   },
   {
     method: "GET",
     pattern: /^\/api\/v1\/card-requests\/([^/]+)$/,
     permission: "cardRequests.view",
+    handler: ({ params, locale }) => {
+      const request = db.cardRequests.find((r) => r.id === params[0]);
+      return request ? ok({ ...request, cardTypeName: cardTypeName(request.cardType, locale) }) : fail("CARD_REQUEST_NOT_FOUND", "Card request not found");
+    },
+  },
+  {
+    method: "PUT",
+    pattern: /^\/api\/v1\/card-requests\/([^/]+)$/,
+    permission: "cardRequests.manage",
+    handler: ({ params, body, locale }) => {
+      const request = db.cardRequests.find((r) => r.id === params[0]);
+      if (!request) return fail("CARD_REQUEST_NOT_FOUND", "Card request not found");
+      if (request.status !== "pending") return fail("CARD_REQUEST_NOT_EDITABLE", "Only pending card requests can be edited");
+      const name = String(body?.name || "").trim();
+      const email = String(body?.email || "").trim().toLowerCase();
+      if (name.length < 2 || name.length > 100 || !/^\+?[\d\s()-]{7,}$/.test(String(body?.phone || ""))) return fail("VALIDATION_ERROR", "Invalid input");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("INVALID_EMAIL", "Invalid email address");
+      if (body.cardType !== request.cardType && !db.cardTypes.some((c) => c.key === body.cardType && c.isActive)) {
+        return fail("CARD_TYPE_NOT_FOUND", "Card type not found or inactive");
+      }
+      const phone = phoneKey(body.phone);
+      const liveMembers = db.members.filter((m) => m.status !== "deactivated");
+      if (liveMembers.some((m) => m.email === email)) return fail("MEMBER_EMAIL_EXISTS", "A member with this email already exists");
+      if (liveMembers.some((m) => phoneKey(m.phone) === phone)) return fail("MEMBER_PHONE_EXISTS", "A member with this mobile number already exists");
+      const others = db.cardRequests.filter((r) => r.status === "pending" && r.id !== request.id);
+      if (others.some((r) => r.email === email)) return fail("CARD_REQUEST_ALREADY_PENDING", "This email already has a pending card request");
+      if (others.some((r) => phoneKey(r.phone) === phone)) return fail("CARD_REQUEST_PHONE_PENDING", "This mobile number already has a pending card request");
+      Object.assign(request, { name, email, phone, cardType: body.cardType, membershipPeriod: body.membershipPeriod });
+      return ok({ ...request, cardTypeName: cardTypeName(request.cardType, locale) });
+    },
+  },
+  {
+    method: "DELETE",
+    pattern: /^\/api\/v1\/card-requests\/([^/]+)$/,
+    permission: "cardRequests.manage",
+    handler: ({ params, token, locale }) => {
+      const request = db.cardRequests.find((r) => r.id === params[0]);
+      if (!request) return fail("CARD_REQUEST_NOT_FOUND", "Card request not found");
+      if (request.status === "deleted") return fail("CARD_REQUEST_DELETED", "This card request has been deleted");
+      if (request.status === "approved") return fail("CARD_REQUEST_NOT_DELETABLE", "Approved card requests can't be deleted");
+      // Soft delete, like dashboard-api: the record stays
+      const by = currentUser(token);
+      Object.assign(request, { status: "deleted", deletedAt: new Date().toISOString(), deletedBy: { id: by.id, name: by.name } });
+      return ok({ ...request, cardTypeName: cardTypeName(request.cardType, locale) });
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/v1\/card-requests\/([^/]+)\/resend-password$/,
+    permission: "cardRequests.manage",
     handler: ({ params }) => {
       const request = db.cardRequests.find((r) => r.id === params[0]);
-      return request ? ok(request) : fail("CARD_REQUEST_NOT_FOUND", "Card request not found");
+      if (!request) return fail("CARD_REQUEST_NOT_FOUND", "Card request not found");
+      const member = request.memberId && db.members.find((m) => m.id === request.memberId);
+      if (request.status !== "approved" || !member) return fail("CARD_REQUEST_NOT_APPROVED", "Only approved card requests have a member to email");
+      if (member.status === "deactivated") return fail("MEMBER_DEACTIVATED", "This member has been deactivated");
+      if (!member.mustChangePassword) return fail("PASSWORD_ALREADY_CHANGED", "The member has already replaced their temporary password");
+      // The mock never sends email
+      return ok({
+        member: { id: member.id, name: member.name, email: member.email },
+        temporaryPassword: tempPassword(),
+        emailDelivery: { sent: false, error: "not_configured" },
+      });
     },
   },
   {
     method: "PATCH",
     pattern: /^\/api\/v1\/card-requests\/([^/]+)$/,
     permission: "cardRequests.review",
-    handler: ({ params, body, token }) => {
+    handler: ({ params, body, token, locale }) => {
       const request = db.cardRequests.find((r) => r.id === params[0]);
       if (!request) return fail("CARD_REQUEST_NOT_FOUND", "Card request not found");
       if (!["approved", "rejected"].includes(body?.status)) return fail("VALIDATION_ERROR", "Invalid input");
       if (request.status !== "pending") return fail("CARD_REQUEST_ALREADY_REVIEWED", "This card request has already been reviewed");
+
+      // Approving registers the member with a temporary password, like dashboard-api
+      let member = null;
+      let temporaryPassword = null;
+      if (body.status === "approved") {
+        const now = new Date().toISOString();
+        const liveMembers = db.members.filter((m) => m.status !== "deactivated");
+        if (liveMembers.some((m) => m.email === request.email)) return fail("MEMBER_EMAIL_EXISTS", "A member with this email already exists");
+        if (liveMembers.some((m) => phoneKey(m.phone) === phoneKey(request.phone))) {
+          return fail("MEMBER_PHONE_EXISTS", "A member with this mobile number already exists");
+        }
+        const created = {
+          id: `m${Date.now()}`, name: request.name, email: request.email, phone: request.phone, status: "active",
+          source: "admin_request", cardType: request.cardType, cardActivatedAt: now, mustChangePassword: true, createdAt: now,
+        };
+        if (!request.membershipPeriod) return fail("CARD_REQUEST_PERIOD_MISSING", "Choose a membership period first");
+        startPeriod(created, request.membershipPeriod);
+        db.members.unshift(created);
+        temporaryPassword = tempPassword();
+        member = { id: created.id, name: created.name, email: created.email, isNew: true };
+      }
       const reviewer = currentUser(token);
-      Object.assign(request, { status: body.status, reviewedAt: new Date().toISOString(), reviewedBy: { id: reviewer.id, name: reviewer.name } });
-      return ok(request);
+      Object.assign(request, { status: body.status, memberId: member?.id ?? null, reviewedAt: new Date().toISOString(), reviewedBy: { id: reviewer.id, name: reviewer.name } });
+      // The mock never sends email
+      const emailDelivery = temporaryPassword ? { sent: false, error: "not_configured" } : null;
+      return ok({ ...request, cardTypeName: cardTypeName(request.cardType, locale), member, temporaryPassword, emailDelivery });
     },
   },
   {
@@ -134,7 +322,7 @@ const routes = [
     permission: "users.view",
     handler: ({ query, locale }) => {
       const page = Math.max(1, Number(query.get("page")) || 1);
-      const pageSize = Math.min(50, Math.max(1, Number(query.get("pageSize")) || 10));
+      const pageSize = Math.min(100, Math.max(1, Number(query.get("pageSize")) || 10));
       const search = (query.get("search") || "").trim().toLowerCase();
       const roleId = query.get("roleId");
       const status = query.get("status");
@@ -232,6 +420,169 @@ const routes = [
       }
       Object.assign(db.rolePermissions, body.matrix);
       return ok({ matrix: db.rolePermissions });
+    },
+  },
+  {
+    method: "PUT",
+    pattern: /^\/api\/v1\/members\/([^/]+)$/,
+    permission: "members.manage",
+    handler: ({ params, body, locale }) => {
+      const member = db.members.find((m) => m.id === params[0]);
+      if (!member) return fail("MEMBER_NOT_FOUND", "Member not found");
+      if (member.status === "deactivated") return fail("MEMBER_DEACTIVATED", "This member has been deactivated");
+      const name = String(body?.name || "").trim();
+      const email = String(body?.email || "").trim().toLowerCase();
+      const phone = body?.phone ? phoneKey(body.phone) : null;
+      const cardType = body?.cardType || null;
+      if (name.length < 2 || name.length > 100) return fail("VALIDATION_ERROR", "Invalid input");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("INVALID_EMAIL", "Invalid email address");
+      if (cardType && cardType !== member.cardType && !db.cardTypes.some((c) => c.key === cardType && c.isActive)) {
+        return fail("CARD_TYPE_NOT_FOUND", "Card type not found or inactive");
+      }
+      const others = db.members.filter((m) => m.id !== member.id && m.status !== "deactivated");
+      if (others.some((m) => m.email === email)) return fail("MEMBER_EMAIL_EXISTS", "A member with this email already exists");
+      if (phone && others.some((m) => phoneKey(m.phone) === phone)) return fail("MEMBER_PHONE_EXISTS", "A member with this mobile number already exists");
+      const activatedAt = member.status === "active" && cardType ? member.cardActivatedAt ?? new Date().toISOString() : member.cardActivatedAt;
+      Object.assign(member, { name, email, phone, cardType, cardActivatedAt: activatedAt });
+      return ok({ ...member, cardTypeName: cardType ? cardTypeName(cardType, locale) : null });
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/v1\/members\/([^/]+)\/renew$/,
+    permission: "members.manage",
+    handler: ({ params, body, locale }) => {
+      const member = db.members.find((m) => m.id === params[0]);
+      if (!member) return fail("MEMBER_NOT_FOUND", "Member not found");
+      if (!["1_month", "3_months", "1_year", "lifetime"].includes(body?.period)) return fail("VALIDATION_ERROR", "Choose a membership period");
+      if (member.status === "deactivated") return fail("MEMBER_DEACTIVATED", "This member has been deactivated");
+      if (!member.cardType) return fail("MEMBER_HAS_NO_CARD", "Give this member a card type first");
+      if (member.membershipPeriod === "lifetime") return fail("MEMBERSHIP_IS_LIFETIME", "Lifetime membership");
+      startPeriod(member, body.period);
+      return ok({ ...withDaysLeft(member), cardTypeName: cardTypeName(member.cardType, locale) });
+    },
+  },
+  {
+    method: "PATCH",
+    pattern: /^\/api\/v1\/members\/([^/]+)$/,
+    permission: "members.manage",
+    handler: ({ params, body, token, locale }) => {
+      const member = db.members.find((m) => m.id === params[0]);
+      if (!member) return fail("MEMBER_NOT_FOUND", "Member not found");
+      const status = body?.status;
+      if (!["active", "suspended", "deactivated"].includes(status)) return fail("VALIDATION_ERROR", "Invalid input");
+      const present = () => ok({ ...member, cardTypeName: member.cardType ? cardTypeName(member.cardType, locale) : null });
+      if (member.status === status) return present();
+      if (member.status === "deactivated" && status !== "active") return fail("MEMBER_DEACTIVATED", "This member has been deactivated");
+      if (member.status === "expired" && status === "active") return fail("MEMBERSHIP_EXPIRED", "Renew this membership instead");
+      if (member.status === "deactivated") {
+        const others = db.members.filter((m) => m.id !== member.id && m.status !== "deactivated");
+        if (others.some((m) => m.email === member.email)) return fail("MEMBER_EMAIL_EXISTS", "A member with this email already exists");
+        if (member.phone && others.some((m) => phoneKey(m.phone) === phoneKey(member.phone))) {
+          return fail("MEMBER_PHONE_EXISTS", "A member with this mobile number already exists");
+        }
+      }
+      // Only the status changes, like dashboard-api; who and when are recorded
+      const by = currentUser(token);
+      Object.assign(member, { status, statusChangedAt: new Date().toISOString(), statusChangedBy: { id: by.id, name: by.name } });
+      return present();
+    },
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/v1\/members$/,
+    permission: "members.view",
+    handler: ({ query, locale }) => {
+      const page = Math.max(1, Number(query.get("page")) || 1);
+      const pageSize = Math.min(100, Math.max(1, Number(query.get("pageSize")) || 10));
+      const search = (query.get("search") || "").trim().toLowerCase();
+      let items = query.get("status") ? db.members : db.members.filter((m) => m.status !== "deactivated");
+      items = items.filter((m) => matchesFilters(m, query, "createdAt"));
+      if (search) items = items.filter((m) => [m.name, m.email, m.phone].some((v) => v?.toLowerCase().includes(search)));
+      for (const field of ["cardType", "status", "source"]) {
+        const value = query.get(field);
+        if (value) items = items.filter((m) => m[field] === value);
+      }
+      // Same sort keys as dashboard-api; oldest first by default
+      const STATUS_RANK = { active: 1, waiting: 2, suspended: 3, expired: 4, deactivated: 5 };
+      const tierOf = (key) => db.cardTypes.find((c) => c.key === key)?.sortOrder ?? Infinity;
+      const sortKey = {
+        name: (m) => m.name.toLowerCase(),
+        cardNumber: (m) => m.cardNumber ?? "\uffff",
+        cardType: (m) => tierOf(m.cardType),
+        membershipStart: (m) => m.membershipStart ?? "9999-12-31",
+        membershipEnd: (m) => m.membershipEnd ?? "9999-12-31",
+        status: (m) => STATUS_RANK[m.status] ?? 9,
+        source: (m) => m.source,
+        createdAt: (m) => m.createdAt,
+      }[query.get("sortBy")] ?? ((m) => m.createdAt);
+      const dir = query.get("sortDir") === "desc" ? -1 : 1;
+      const cardNumber = (query.get("cardNumber") || "").replace(/[\s-]/g, "").toLowerCase();
+      if (cardNumber) items = items.filter((m) => (m.cardNumber ?? "").toLowerCase().includes(cardNumber));
+      items = [...items].sort((a, b) => {
+        const [x, y] = [sortKey(a), sortKey(b)];
+        return (x < y ? -1 : x > y ? 1 : a.createdAt.localeCompare(b.createdAt)) * dir;
+      });
+      const start = (page - 1) * pageSize;
+      return ok({
+        items: items.slice(start, start + pageSize).map((m) => ({ ...withDaysLeft(m), cardTypeName: m.cardType ? cardTypeName(m.cardType, locale) : null })),
+        total: items.length,
+        page,
+        pageSize,
+      });
+    },
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/v1\/card-types$/,
+    handler: ({ query, locale, token }) => {
+      const all = query.get("includeInactive") === "true" && permissionsOf(currentUser(token)).includes("cardTypes.manage");
+      const items = db.cardTypes.filter((c) => all || c.isActive).sort((a, b) => a.sortOrder - b.sortOrder);
+      return ok(items.map((c) => presentCardType(c, locale)));
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/v1\/card-types$/,
+    permission: "cardTypes.manage",
+    handler: ({ body, locale }) => {
+      const nameEn = String(body?.nameEn || "").trim();
+      const nameAr = String(body?.nameAr || "").trim();
+      if (!nameEn || !nameAr || Number(body?.price) < 0) return fail("VALIDATION_ERROR", "Invalid input");
+      const key = nameEn.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || `type-${Date.now()}`;
+      if (db.cardTypes.some((c) => c.key === key)) return fail("CARD_TYPE_ALREADY_EXISTS", "A card type with this key already exists");
+      const ct = {
+        id: `ct${Date.now()}`, key, name_en: nameEn, name_ar: nameAr, description_en: body.descriptionEn || "",
+        description_ar: body.descriptionAr || "", price: Number(body.price) || 0, isActive: body.isActive !== false,
+        sortOrder: Math.max(0, ...db.cardTypes.map((c) => c.sortOrder)) + 10,
+      };
+      db.cardTypes.push(ct);
+      return ok(presentCardType(ct, locale), 201);
+    },
+  },
+  {
+    method: "PATCH",
+    pattern: /^\/api\/v1\/card-types\/([^/]+)$/,
+    permission: "cardTypes.manage",
+    handler: ({ params, body, locale }) => {
+      const ct = db.cardTypes.find((c) => c.id === params[0]);
+      if (!ct) return fail("CARD_TYPE_NOT_FOUND", "Card type not found");
+      const map = { nameEn: "name_en", nameAr: "name_ar", descriptionEn: "description_en", descriptionAr: "description_ar", price: "price", isActive: "isActive" };
+      for (const [field, column] of Object.entries(map)) if (body?.[field] !== undefined) ct[column] = field === "price" ? Number(body.price) : body[field];
+      return ok(presentCardType(ct, locale));
+    },
+  },
+  {
+    method: "DELETE",
+    pattern: /^\/api\/v1\/card-types\/([^/]+)$/,
+    permission: "cardTypes.manage",
+    handler: ({ params, locale }) => {
+      const index = db.cardTypes.findIndex((c) => c.id === params[0]);
+      if (index === -1) return fail("CARD_TYPE_NOT_FOUND", "Card type not found");
+      const usage = presentCardType(db.cardTypes[index], locale);
+      if (usage.memberCount + usage.requestCount > 0) return fail("CARD_TYPE_IN_USE", "This card type is in use");
+      db.cardTypes.splice(index, 1);
+      return ok({ id: params[0] });
     },
   },
   {

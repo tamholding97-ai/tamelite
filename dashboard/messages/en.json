@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Urban Point",
-    "description": "Urban Point admin dashboard"
+    "title": "TAM Elite",
+    "description": "TAM Elite admin dashboard"
   },
   "nav": {
     "label": "Main navigation",
@@ -36,7 +36,9 @@
       "userTracking": "User Tracking",
       "admins": "Admins",
       "roles": "Roles",
-      "permissions": "Permissions"
+      "permissions": "Permissions",
+      "members": "Members",
+      "cardTypes": "Card Types"
     },
     "titles": {
       "overview": "Platform Overview"
@@ -53,11 +55,24 @@
     "previous": "Previous page",
     "next": "Next page",
     "pagination": "Showing {from}–{to} of {total}",
+    "paginationLabel": "Pages",
+    "rowsPerPage": "Rows per page",
+    "goToPage": "Page {page}",
     "switchLanguage": "عربي",
     "openMenu": "Open menu",
     "signOut": "Sign out",
     "currency": "{amount} QAR",
-    "notifications": "Notifications"
+    "notifications": "Notifications",
+    "filters": {
+      "button": "Filters",
+      "clear": "Clear filters",
+      "show": "Show filters",
+      "hide": "Hide filters"
+    },
+    "sort": {
+      "ascending": "Sort by {column}, ascending",
+      "descending": "Sort by {column}, descending"
+    }
   },
   "auth": {
     "title": "Sign in",
@@ -66,7 +81,7 @@
     "password": "Password",
     "signIn": "Sign in",
     "demoHint": "Demo account:",
-    "brandLine": "Members, cards, partners and payments for Urban Point in one place.",
+    "brandLine": "Members, cards, partners and payments for TAM Elite in one place.",
     "brandSub": "Available in English and Arabic.",
     "sessionExpired": "Your session ended. Sign in again to continue."
   },
@@ -75,7 +90,9 @@
     "email": "Enter a valid email address.",
     "passwordMin": "Password must be at least {min} characters.",
     "min": "Must be at least {min}.",
-    "max": "Must be {max} or less."
+    "max": "Must be {max} or less.",
+    "phone": "Enter a valid mobile number (7–15 digits).",
+    "maxLength": "Use {max} characters or fewer."
   },
   "errors": {
     "UNKNOWN_ERROR": "Something went wrong. Try again in a moment.",
@@ -98,15 +115,32 @@
     "TOO_MANY_ATTEMPTS": "Too many sign-in attempts. Wait a few minutes and try again.",
     "CARD_REQUEST_NOT_FOUND": "This card request no longer exists.",
     "CARD_REQUEST_ALREADY_PENDING": "This email already has a pending card request.",
+    "CARD_REQUEST_PHONE_PENDING": "This mobile number already has a pending card request.",
+    "MEMBER_EMAIL_EXISTS": "A member with this email is already registered.",
+    "MEMBER_PHONE_EXISTS": "A member with this mobile number is already registered.",
     "CARD_REQUEST_ALREADY_REVIEWED": "This card request has already been reviewed.",
+    "CARD_REQUEST_NOT_EDITABLE": "Only pending card requests can be edited.",
+    "CARD_REQUEST_DELETED": "This card request has been deleted.",
+    "CARD_REQUEST_NOT_DELETABLE": "Approved card requests can't be deleted; they're the record of how the member joined.",
     "MEMBER_NOT_FOUND": "This member no longer exists.",
     "ROUTE_NOT_FOUND": "This request isn’t supported.",
-    "DATABASE_UNAVAILABLE": "The server can’t reach its database. Try again in a moment."
+    "DATABASE_UNAVAILABLE": "The server can’t reach its database. Try again in a moment.",
+    "CARD_TYPE_NOT_FOUND": "This card type doesn't exist or is inactive.",
+    "CARD_TYPE_ALREADY_EXISTS": "A card type with this name already exists.",
+    "CARD_TYPE_IN_USE": "This card type is in use. Deactivate it instead of deleting it.",
+    "MEMBER_SUSPENDED": "This member is suspended. Reactivate them before approving a card.",
+    "MEMBER_DEACTIVATED": "This member has been deactivated. Reactivate them first.",
+    "CARD_REQUEST_NOT_APPROVED": "Only approved card requests have a member to email.",
+    "PASSWORD_ALREADY_CHANGED": "The member has already set their own password, so there's no temporary password to resend.",
+    "CARD_REQUEST_PERIOD_MISSING": "Choose a membership period for this request (edit it) before approving.",
+    "MEMBERSHIP_EXPIRED": "This membership has ended. Renew it to reactivate the member.",
+    "MEMBERSHIP_IS_LIFETIME": "This member has a lifetime membership; there's nothing to renew.",
+    "MEMBER_HAS_NO_CARD": "Give this member a card type before renewing."
   },
   "overview": {
     "loadFailed": "Overview didn't load",
     "hero": {
-      "eyebrow": "Urban Point admin",
+      "eyebrow": "TAM Elite admin",
       "greeting": {
         "morning": "Good morning, {name}",
         "afternoon": "Good afternoon, {name}",
@@ -218,7 +252,9 @@
       "roles": "Roles",
       "cardRequests": "Card requests",
       "notifications": "Notifications",
-      "settings": "Settings"
+      "settings": "Settings",
+      "members": "Members",
+      "cardTypes": "Card types"
     }
   },
   "settings": {
@@ -248,13 +284,13 @@
     "description": "Ask an admin with permission to manage roles to give your role access."
   },
   "brand": {
-    "name": "Urban Point",
+    "name": "TAM Elite",
     "tagline": "Admin Dashboard"
   },
   "cardRequests": {
     "title": "Card Requests",
     "recentTitle": "Recent Card Requests",
-    "description": "Review membership card requests and their status.",
+    "description": "Membership card requests. Admins add members here without payment; a super admin approves them.",
     "viewAll": "View All",
     "all": "All",
     "filterLabel": "Filter by status",
@@ -270,16 +306,270 @@
     "types": {
       "vip": "VIP",
       "premium": "Premium",
-      "basic": "Basic"
+      "basic": "Basic",
+      "free": "Free"
     },
     "status": {
       "pending": "Pending",
       "approved": "Approved",
-      "rejected": "Rejected"
+      "rejected": "Rejected",
+      "deleted": "Deleted"
+    },
+    "deletedBy": "Deleted by {name} · {date}",
+    "addButton": "Add card request",
+    "searchPlaceholder": "Search by name, email or mobile number",
+    "allCardTypes": "All card types",
+    "emptyFiltered": "No card requests match your search or filters",
+    "addedBy": "Added by {name}",
+    "approve": "Approve",
+    "reject": "Reject",
+    "fields": {
+      "name": "Full name",
+      "email": "Email",
+      "phone": "Phone number",
+      "cardType": "Card type"
+    },
+    "add": {
+      "title": "Add card request",
+      "description": "Add a member or subscriber without payment. A super admin reviews it before they're registered.",
+      "chooseType": "Choose a card type",
+      "submit": "Send for approval",
+      "sent": "Card request for {name} sent for approval"
+    },
+    "edit": {
+      "label": "Edit {name}'s request",
+      "title": "Edit card request",
+      "description": "Change the details before it's approved. The email and mobile number must not belong to another member or pending request.",
+      "submit": "Save changes",
+      "saved": "Card request for {name} updated"
+    },
+    "delete": {
+      "label": "Delete {name}'s request",
+      "title": "Delete this card request?",
+      "body": "The request for {name} ({email}) will be marked as deleted. It's kept in the records and listed under the Deleted tab.",
+      "submit": "Delete request",
+      "deleted": "Card request for {name} deleted"
+    },
+    "review": {
+      "approveTitle": "Approve this card request?",
+      "approveBody": "{name} will be registered as a member with a {type} card and get a temporary password.",
+      "rejectTitle": "Reject this card request?",
+      "rejectBody": "{name} won't get a card. You can't undo this.",
+      "rejected": "Card request from {name} rejected",
+      "upgraded": "{name} already was a member. Their card is now {type}."
+    },
+    "tempPassword": {
+      "title": "Member registered",
+      "description": "{name} is now a member. This temporary password is shown only once; they'll be asked to change it when they first sign in to the app.",
+      "emailSent": "We emailed their sign-in details to {email}.",
+      "emailFailed": "The email couldn't be sent. Copy the password and share it with them yourself.",
+      "emailNotConfigured": "Email isn't set up on the server, so nothing was sent. Copy the password and share it with them yourself.",
+      "email": "Email",
+      "password": "Temporary password",
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyFailed": "Couldn't copy. Select the password and copy it by hand.",
+      "done": "Done",
+      "resentTitle": "New temporary password issued",
+      "resentDescription": "{name}'s previous temporary password no longer works. This one is shown only once."
+    },
+    "filters": {
+      "dateFrom": "Requested from",
+      "dateTo": "Requested to"
+    },
+    "resend": {
+      "button": "Resend password",
+      "title": "Send a new temporary password?",
+      "body": "A new temporary password will be created for {name} and emailed to {email}. Their previous temporary password will stop working.",
+      "submit": "Send new password"
+    },
+    "tabTooltips": {
+      "all": "All requests except deleted ones",
+      "pending": "Waiting for a super admin's decision",
+      "approved": "Approved: the member is registered",
+      "rejected": "Rejected requests",
+      "deleted": "Deleted requests, kept for the record"
+    },
+    "tooltips": {
+      "approve": "Approve and register the member with a temporary password",
+      "reject": "Reject this request",
+      "resend": "Email the member a new temporary password"
     }
   },
   "comingSoon": {
     "title": "{section} isn't available yet",
     "description": "This section is next in line to be built."
+  },
+  "members": {
+    "fields": {
+      "name": "Full name",
+      "email": "Email",
+      "phone": "Mobile number",
+      "cardType": "Card type",
+      "status": "Status",
+      "cardNumber": "Card number"
+    },
+    "edit": {
+      "title": "Edit member",
+      "description": "Email and mobile number must not belong to another member.",
+      "submit": "Save changes",
+      "saved": "{name} updated"
+    },
+    "title": "Members",
+    "description": "Everyone registered: subscribers from the mobile app and members added by admins after approval.",
+    "searchPlaceholder": "Search by name, email or phone",
+    "allCardTypes": "All card types",
+    "allStatuses": "All statuses",
+    "allSources": "All sources",
+    "loadFailed": "Members didn't load",
+    "empty": "No members yet",
+    "emptyHint": "Members appear here when they subscribe in the app or when a card request is approved.",
+    "emptyFiltered": "No members match these filters",
+    "clearFilters": "Clear filters",
+    "noCard": "No card",
+    "tempPasswordPending": "Still on temporary password",
+    "status": {
+      "active": "Active",
+      "waiting": "Waiting",
+      "suspended": "Suspended",
+      "deactivated": "Deactivated",
+      "expired": "Expired"
+    },
+    "source": {
+      "mobile_app": "Mobile app",
+      "admin_request": "Added by admin"
+    },
+    "columns": {
+      "member": "Member",
+      "phone": "Phone",
+      "cardType": "Card type",
+      "status": "Status",
+      "source": "Joined via",
+      "joined": "Joined",
+      "cardNumber": "Card number",
+      "membership": "Membership",
+      "endDate": "End date"
+    },
+    "filters": {
+      "dateFrom": "Joined from",
+      "dateTo": "Joined to"
+    },
+    "statusChangedBy": "by {name} · {date}",
+    "actions": {
+      "editShort": "Edit",
+      "edit": "Edit {name}",
+      "suspend": "Suspend",
+      "suspendLabel": "Suspend {name}",
+      "reactivate": "Reactivate",
+      "reactivateLabel": "Reactivate {name}",
+      "deactivate": "Deactivate",
+      "deactivateLabel": "Deactivate {name}",
+      "renewLabel": "Renew {name}'s membership"
+    },
+    "statusDialog": {
+      "suspend": {
+        "title": "Suspend {name}?",
+        "body": "{name} won't be able to use their membership until you reactivate them. Their details stay as they are.",
+        "submit": "Suspend",
+        "done": "{name} suspended"
+      },
+      "deactivate": {
+        "title": "Deactivate {name}?",
+        "body": "This closes {name}'s membership. Nothing is deleted: the record is kept (filter by Deactivated to see it) and their email and mobile number become free to register again. You can reactivate them later.",
+        "submit": "Deactivate",
+        "done": "{name} deactivated"
+      },
+      "reactivate": {
+        "title": "Reactivate {name}?",
+        "body": "{name} will be able to use their membership again.",
+        "submit": "Reactivate",
+        "done": "{name} reactivated"
+      }
+    },
+    "all": "All",
+    "tabTooltips": {
+      "all": "All members except deactivated ones",
+      "active": "Members whose card is in use",
+      "suspended": "Temporarily blocked by an admin",
+      "expired": "Membership ended without renewal",
+      "deactivated": "Closed memberships, kept for the record"
+    },
+    "statusChangedAutomatically": "automatically · {date}",
+    "renew": {
+      "title": "Renew {name}'s membership",
+      "description": "The new period starts the day after the current one ends (or today if it has already ended). The start and end dates are updated; earlier periods stay in the history.",
+      "currentEnds": "Current membership ends on {end}.",
+      "currentEnded": "The membership ended on {end}.",
+      "submit": "Renew",
+      "done": "{name}'s membership renewed until {end}",
+      "doneLifetime": "{name} now has a lifetime membership"
+    }
+  },
+  "cardTypes": {
+    "title": "Card Types",
+    "description": "The membership cards members can hold. Only active types can be chosen for new card requests.",
+    "addButton": "Add card type",
+    "loadFailed": "Card types didn't load",
+    "empty": "No card types yet",
+    "emptyHint": "Add the first card type so admins can request cards.",
+    "free": "Free",
+    "perMonth": "{amount} QAR / month",
+    "active": "Active",
+    "inactive": "Inactive",
+    "edit": "Edit",
+    "delete": "Delete",
+    "columns": {
+      "name": "Card type",
+      "price": "Price",
+      "members": "Members",
+      "status": "Status"
+    },
+    "fields": {
+      "nameEn": "Name (English)",
+      "nameAr": "Name (Arabic)",
+      "descriptionEn": "Description (English)",
+      "descriptionAr": "Description (Arabic)",
+      "price": "Monthly price (QAR)",
+      "priceHint": "Use 0 for a free card.",
+      "isActive": "Active: can be chosen for new card requests"
+    },
+    "add": {
+      "title": "Add card type",
+      "submit": "Add card type",
+      "saved": "{name} added"
+    },
+    "editDialog": {
+      "title": "Edit {name}",
+      "submit": "Save changes",
+      "saved": "{name} saved"
+    },
+    "deleteDialog": {
+      "title": "Delete {name}?",
+      "body": "No member or card request uses this card type. Deleting it can't be undone.",
+      "inUse": "{count, plural, one {# member or card request uses} other {# members and card requests use}} this card type, so it can't be deleted. Make it inactive instead.",
+      "submit": "Delete",
+      "deleted": "{name} deleted"
+    }
+  },
+  "membership": {
+    "periods": {
+      "1_month": "1 month",
+      "3_months": "3 months",
+      "1_year": "1 year",
+      "lifetime": "Lifetime"
+    },
+    "fields": {
+      "period": "Membership period",
+      "newStart": "New period starts",
+      "newEnd": "New period ends"
+    },
+    "choosePeriod": "Choose a period",
+    "none": "Not set",
+    "ended": "Ended",
+    "endsToday": "Ends today",
+    "daysLeft": "{count, plural, one {# day left} other {# days left}}",
+    "range": "{start} – {end}",
+    "since": "From {start}",
+    "noEnd": "No end date"
   }
 }

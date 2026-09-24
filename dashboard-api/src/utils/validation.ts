@@ -15,6 +15,26 @@ export const queryWithDefault = <T extends z.ZodTypeAny>(schema: T, fallback: z.
 
 export const email = z.string().trim().toLowerCase().min(1, "Email is required").max(254).email("Invalid email address");
 
+/** "+974 5555-1234" -> "+97455551234". Matches how the database compares phones (members_phone_unique). */
+export const normalizePhone = (value: string) => value.replace(/[^\d+]/g, "");
+
+export const phone = z
+  .string()
+  .trim()
+  .max(30)
+  .regex(/^\+?[\d\s()-]{7,}$/, "Invalid phone number")
+  .transform(normalizePhone)
+  .refine((v) => /^\+?\d{7,15}$/.test(v), "Invalid phone number");
+
+/** A person's full name: 2-100 characters (the database enforces the same). */
+export const personName = z.string().trim().min(2, "Name is required").max(100, "Name can't be longer than 100 characters");
+
+/** YYYY-MM-DD, for date-range filters. */
+export const isoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD")
+  .refine((v) => !Number.isNaN(Date.parse(v)), "Invalid date");
+
 export const isUuid = (value: string) => uuid.safeParse(value).success;
 
 /** Escapes % and _ so user input is matched literally inside ILIKE. */

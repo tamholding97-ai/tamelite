@@ -11,7 +11,7 @@ npm install
 npm run dev                    # http://localhost:3000  →  redirects to /en/dashboard
 ```
 
-With `NEXT_PUBLIC_USE_MOCKS=true` the app runs against an in-browser mock of the Dashboard API (`src/lib/mock/`), so every screen works before the backend exists. Sign in with `admin@temelite.com` / `password123`. When `dashboard-api` is running, set `NEXT_PUBLIC_USE_MOCKS=false` and point `NEXT_PUBLIC_API_URL` at it; nothing else changes.
+With `NEXT_PUBLIC_USE_MOCKS=true` the app runs against an in-browser mock of the Dashboard API (`src/lib/mock/`), so every screen works before the backend exists. Sign in with `superadmin@tamelite.com` / `password123`. When `dashboard-api` is running, set `NEXT_PUBLIC_USE_MOCKS=false` and point `NEXT_PUBLIC_API_URL` at it; nothing else changes.
 
 | Script | What it does |
 | --- | --- |
@@ -35,7 +35,7 @@ With `NEXT_PUBLIC_USE_MOCKS=true` the app runs against an in-browser mock of the
 
 ### Screens included
 
-Built from the Urban Point Figma design: grouped, collapsible sidebar; Platform Overview (hero, five KPI cards, growth chart with Users/Revenue toggle, subscriptions donut, recent card requests); Card Requests (status filter). Also working: the **Admin** group (Admins, Roles, Permissions) and General Settings. Other sidebar sections, including Users (app members), show an "isn't available yet" page until their designs are built.
+Built from the TAM Elite Figma design: grouped, collapsible sidebar; Platform Overview (hero, five KPI cards, growth chart with Users/Revenue toggle, subscriptions donut, recent card requests); Card Requests (status filter). Also working: the **Admin** group (Admins, Roles, Permissions) and General Settings. Other sidebar sections, including Users (app members), show an "isn't available yet" page until their designs are built.
 
 ### Permissions
 
@@ -48,7 +48,7 @@ Access follows User → Role → Permissions (root README §11). `GET /api/v1/au
 | Editing the permission matrix | `roles.manage` |
 | Settings page / saving | `settings.view` / `settings.manage` |
 
-Sidebar items declare their `permission` in `components/layout/nav-items.js` and are hidden without it; pages are wrapped in `<RequirePermission>`. This only shapes the UI — the API must enforce the same rules, and answers with `400 PERMISSION_DENIED` (the mock does too). To try another role in mock mode, sign in as any active user from `lib/mock/data.js` with `password123`, e.g. `sara.nasser@temelite.com` (Editor) or `omar.haddad@temelite.com` (Manager).
+Sidebar items declare their `permission` in `components/layout/nav-items.js` and are hidden without it; pages are wrapped in `<RequirePermission>`. This only shapes the UI — the API must enforce the same rules, and answers with `400 PERMISSION_DENIED` (the mock does too). To try another role in mock mode, sign in as any active user from `lib/mock/data.js` with `password123`, e.g. `admin@tamelite.com` (Admin role).
 
 ### Where things live
 

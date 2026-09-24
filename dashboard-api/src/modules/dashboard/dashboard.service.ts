@@ -1,4 +1,5 @@
-import { CARD_TYPES } from "@/config/constants";
+import type { Locale } from "@/config/constants";
+import { localized } from "@/lib/locale";
 import {
   countPendingCardRequests,
   findGrowth,
@@ -12,7 +13,7 @@ const GROWTH_MONTHS = 9;
 const ratio = (part: number, whole: number) => (whole > 0 ? part / whole : 0);
 
 /** Everything the Platform Overview screen shows, in the shape the dashboard expects. */
-export async function getOverview() {
+export async function getOverview(locale: Locale) {
   const [members, partners, revenue, growth, subscriptions, cardRequestsPending] = await Promise.all([
     findMemberStats(),
     findPartnerStats(),
@@ -46,9 +47,10 @@ export async function getOverview() {
       },
     },
     growth: growth.map((g) => ({ month: g.month, users: g.users, revenue: Number(g.revenue) })),
-    subscriptions: [...CARD_TYPES].reverse().map((plan) => ({
-      plan,
-      count: subscriptions.find((s) => s.plan === plan)?.count ?? 0,
+    subscriptions: subscriptions.map((s) => ({
+      plan: s.key,
+      name: localized(s as unknown as Record<string, unknown>, "name", locale),
+      count: s.count,
     })),
   };
 }

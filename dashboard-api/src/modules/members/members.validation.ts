@@ -1,0 +1,60 @@
+import { z } from "zod";
+import { MEMBER_SOURCES, MEMBER_STATUSES, MEMBERSHIP_PERIODS, PAGE_SIZE_MAX } from "@/config/constants";
+import { email, isoDate, optionalQuery, personName, phone, queryWithDefault } from "@/utils/validation";
+
+const text = optionalQuery(z.string().trim().max(100));
+
+export const MEMBER_SORTS = [
+  "name",
+  "cardNumber",
+  "cardType",
+  "membershipStart",
+  "membershipEnd",
+  "status",
+  "source",
+  "createdAt",
+] as const;
+
+export const listMembersQuery = z.object({
+  page: queryWithDefault(z.coerce.number().int().min(1), 1),
+  pageSize: queryWithDefault(z.coerce.number().int().min(1).max(PAGE_SIZE_MAX), 10),
+  // One filter per field
+  name: text,
+  email: text,
+  phone: text,
+  cardNumber: text,
+  cardType: optionalQuery(z.string().trim().max(40)),
+  status: optionalQuery(z.enum(MEMBER_STATUSES)),
+  source: optionalQuery(z.enum(MEMBER_SOURCES)),
+  dateFrom: optionalQuery(isoDate), // joined on or after
+  dateTo: optionalQuery(isoDate), // joined on or before
+  // Name, email or phone in one box (older clients)
+  search: text,
+  sortBy: queryWithDefault(z.enum(MEMBER_SORTS), "createdAt"),
+  sortDir: queryWithDefault(z.enum(["asc", "desc"]), "asc"),
+});
+
+// Super admin edits a member's details. Phone and card type can be cleared (app sign-ups may have
+// neither). Status changes go through PATCH (suspend / reactivate / deactivate).
+const blankToNull = (v: unknown) => (v === "" || v === undefined ? null : v);
+
+export const updateMemberBody = z.object({
+  name: personName,
+  email,
+  phone: z.preprocess(blankToNull, phone.nullable()),
+  cardType: z.preprocess(blankToNull, z.string().trim().toLowerCase().max(40).nullable()),
+});
+
+// Super admin renews: a new period starts the day after the current end date (or today if it ended)
+export const renewMemberBody = z.object({
+  period: z.enum(MEMBERSHIP_PERIODS, { message: "Choose a membership period" }),
+});
+
+export const changeMemberStatusBody = z.object({
+  status: z.enum(["active", "suspended", "deactivated"]),
+});
+
+export type ListMembersQuery = z.infer<typeof listMembersQuery>;
+export type UpdateMemberBody = z.infer<typeof updateMemberBody>;
+export type ChangeMemberStatusBody = z.infer<typeof changeMemberStatusBody>;
+export type RenewMemberBody = z.infer<typeof renewMemberBody>;

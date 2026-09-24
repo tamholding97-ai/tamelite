@@ -31,16 +31,15 @@ BEGIN
     SELECT
       now() - (power(random(), 1.4) * 270) * interval '1 day' AS created_at,
       CASE WHEN random() < 0.68 THEN 'active' WHEN random() < 0.92 THEN 'waiting' ELSE 'suspended' END AS status,
-      CASE WHEN random() < 0.25 THEN 'vip' WHEN random() < 0.55 THEN 'premium' ELSE 'basic' END AS plan
+      CASE WHEN random() < 0.25 THEN 'vip' WHEN random() < 0.55 THEN 'premium' ELSE 'free' END AS plan
     WHERE g > 0
   ) AS s;
 
-  -- Monthly payment for every month a card has been active
+  -- Monthly payment for every month a paid card has been active
   INSERT INTO payments (member_id, amount, paid_at)
-  SELECT m.id,
-         CASE m.plan WHEN 'vip' THEN 199 WHEN 'premium' THEN 99 ELSE 49 END,
-         month_start
+  SELECT m.id, ct.price, month_start
   FROM members m
+  JOIN card_types ct ON ct.key = m.plan AND ct.price > 0
   CROSS JOIN LATERAL generate_series(m.card_activated_at, now(), interval '1 month') AS month_start
   WHERE m.card_activated_at IS NOT NULL AND m.status = 'active';
 
@@ -54,7 +53,7 @@ BEGIN
   -- Card requests: recent ones from waiting members
   INSERT INTO card_requests (member_id, name, email, phone, card_type, status, requested_at)
   SELECT m.id, m.name, m.email, m.phone,
-         (ARRAY['basic','premium','vip'])[1 + floor(random() * 3)::int],
+         (ARRAY['free','premium','vip'])[1 + floor(random() * 3)::int],
          CASE WHEN random() < 0.6 THEN 'pending' WHEN random() < 0.8 THEN 'approved' ELSE 'rejected' END,
          now() - (random() * 20) * interval '1 day'
   FROM members m

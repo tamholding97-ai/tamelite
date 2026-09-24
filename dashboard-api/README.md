@@ -11,12 +11,12 @@ cd dashboard-api
 cp .env.example .env.local        # set DATABASE_URL, a random JWT_SECRET and SEED_ADMIN_PASSWORD
 npm install                       # from the repo root also works (npm workspaces)
 npm run db:migrate                # create the tables (database/migrations)
-npm run db:seed                   # roles, permissions, settings and the first admin (SEED_ADMIN_*)
-npm run db:seed:demo              # optional: sample members, payments, card requests + one admin per role
+npm run db:seed                   # roles, permissions, settings and the two starting accounts (SEED_*)
+npm run db:seed:demo              # optional: sample members, payments and card requests
 npm run dev                       # http://localhost:4000/api/v1/health
 ```
 
-Then point the dashboard at it: in `dashboard/.env.local` set `NEXT_PUBLIC_USE_MOCKS=false` and `NEXT_PUBLIC_API_URL=http://localhost:4000`, restart the dashboard, and sign in with `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`.
+Then point the dashboard at it: in `dashboard/.env.local` set `NEXT_PUBLIC_USE_MOCKS=false` and `NEXT_PUBLIC_API_URL=http://localhost:4000`, restart the dashboard, and sign in with `SEED_SUPER_ADMIN_EMAIL` (Super Admin) or `SEED_ADMIN_EMAIL` (Admin) and `SEED_ADMIN_PASSWORD`.
 
 | Script | What it does |
 | --- | --- |
@@ -25,7 +25,7 @@ Then point the dashboard at it: in `dashboard/.env.local` set `NEXT_PUBLIC_USE_M
 | `npm run db:migrate` / `db:rollback` / `db:status` | Apply pending migrations / undo the latest one / list them |
 | `npm run db:seed` / `db:seed:demo` | Baseline seeds (safe to re-run) / plus demo data (refused when `NODE_ENV=production`) |
 | `npm run db:reset` | Roll back everything, migrate, seed — **deletes all data**, dev only |
-| `npm test` | End-to-end tests against a running API (`API_URL`, `TEST_PASSWORD`); needs `db:seed:demo` data and creates rows, so use a throwaway database |
+| `npm test` | End-to-end tests against a running API (`API_URL`, `TEST_PASSWORD`); needs the seeded accounts and creates rows, so use a throwaway database |
 
 ## Endpoints (`/api/v1`)
 

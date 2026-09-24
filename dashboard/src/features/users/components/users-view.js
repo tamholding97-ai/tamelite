@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
-import { AlertCircle, ChevronLeft, ChevronRight, Plus, Search, UserX } from "lucide-react";
+import { AlertCircle, Plus, Search, UserX } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
+import { Pagination, usePagination } from "@/components/ui/pagination";
 import { Panel } from "@/components/ui/panel";
 import { Spinner } from "@/components/ui/spinner";
 import { StateMessage } from "@/components/ui/state-message";
@@ -19,8 +20,6 @@ import { useRoles } from "@/features/roles/hooks/use-roles";
 import { useUpdateUser, useUsers } from "../hooks/use-users";
 import { InviteUserDialog } from "./invite-user-dialog";
 import { StatusBadge } from "./status-badge";
-
-const PAGE_SIZE = 8;
 
 export function UsersView() {
   const t = useTranslations();
@@ -34,14 +33,14 @@ export function UsersView() {
   const [search, setSearch] = useState("");
   const [roleId, setRoleId] = useState("");
   const [status, setStatus] = useState("");
-  const [page, setPage] = useState(1);
+  const { page, setPage, pageSize, setPageSize } = usePagination("admins");
   const [inviteOpen, setInviteOpen] = useState(false);
   const debouncedSearch = useDebouncedValue(search);
 
   const { data: roles = [] } = useRoles({ enabled: canViewRoles });
   const { data, isPending, isError, error, isFetching, refetch } = useUsers({
     page,
-    pageSize: PAGE_SIZE,
+    pageSize,
     search: debouncedSearch,
     roleId,
     status,
@@ -64,7 +63,6 @@ export function UsersView() {
     );
   };
 
-  const totalPages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   const hasFilters = Boolean(debouncedSearch || roleId || status);
 
   return (
@@ -194,23 +192,7 @@ export function UsersView() {
               </tbody>
             </Table>
 
-            <div className="flex items-center justify-between gap-3 px-5 py-3 text-sm text-muted">
-              <p>
-                {t("common.pagination", {
-                  from: format.number((data.page - 1) * data.pageSize + 1),
-                  to: format.number(Math.min(data.page * data.pageSize, data.total)),
-                  total: format.number(data.total),
-                })}
-              </p>
-              <div className="flex items-center gap-1">
-                <Button variant="secondary" size="icon" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} aria-label={t("common.previous")}>
-                  <ChevronLeft className="size-4 rtl:rotate-180" />
-                </Button>
-                <Button variant="secondary" size="icon" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)} aria-label={t("common.next")}>
-                  <ChevronRight className="size-4 rtl:rotate-180" />
-                </Button>
-              </div>
-            </div>
+            <Pagination page={page} pageSize={pageSize} total={data.total} onPageChange={setPage} onPageSizeChange={setPageSize} />
           </>
         )}
       </Panel>

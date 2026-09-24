@@ -1,9 +1,18 @@
 import { cn } from "@/lib/cn";
 
-export function Table({ className, children }) {
+/** `dense`: tighter cell padding for wide tables (the first column keeps its inset). */
+export function Table({ className, dense = false, children }) {
   return (
     <div className="overflow-x-auto">
-      <table className={cn("w-full border-collapse text-sm", className)}>{children}</table>
+      <table
+        className={cn(
+          "w-full border-collapse text-sm",
+          dense && "[&_td]:px-3 [&_th]:px-3 [&_td:first-child]:ps-5 [&_th:first-child]:ps-5",
+          className,
+        )}
+      >
+        {children}
+      </table>
     </div>
   );
 }
@@ -12,7 +21,7 @@ export function Th({ className, children, ...props }) {
   return (
     <th
       scope="col"
-      className={cn("border-b border-line bg-paper/60 px-5 py-2.5 text-start text-[13px] font-medium text-muted", className)}
+      className={cn("whitespace-nowrap border-b border-line bg-paper/60 px-5 py-2.5 text-start text-[13px] font-medium text-muted", className)}
       {...props}
     >
       {children}

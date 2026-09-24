@@ -12,7 +12,7 @@ export function BrandBadge({ className }) {
         className,
       )}
     >
-      UP
+      TE
     </span>
   );
 }

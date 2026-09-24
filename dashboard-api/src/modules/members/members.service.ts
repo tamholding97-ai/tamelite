@@ -1,0 +1,133 @@
+import type { Locale } from "@/config/constants";
+import { isUniqueViolation, withTransaction } from "@/lib/db";
+import { AppError } from "@/lib/errors";
+import { localized } from "@/lib/locale";
+import { requireActiveCardType } from "@/modules/card-types/card-types.service";
+import { isUuid, toIso } from "@/utils/validation";
+import {
+  findMemberById,
+  findMemberConflict,
+  listMembers,
+  lockMember,
+  setMemberStatus,
+  updateMember,
+} from "./members.repository";
+import type { Member, MemberRow } from "./members.types";
+import type { ChangeMemberStatusBody, ListMembersQuery, RenewMemberBody, UpdateMemberBody } from "./members.validation";
+import { startMembershipPeriod } from "@/modules/membership/membership.repository";
+
+const notFound = () => new AppError("MEMBER_NOT_FOUND", "Member not found");
+const deactivatedError = () => new AppError("MEMBER_DEACTIVATED", "This member has been deactivated");
+const emailTaken = () => new AppError("MEMBER_EMAIL_EXISTS", "A member with this email already exists");
+const phoneTaken = () => new AppError("MEMBER_PHONE_EXISTS", "A member with this mobile number already exists");
+
+/** Unique index -> error, for changes that race past the checks. */
+function conflictError(error: unknown) {
+  const index = isUniqueViolation(error) ? (error as { constraint?: string }).constraint : undefined;
+  if (index === "members_email_unique") return emailTaken();
+  if (index === "members_phone_unique") return phoneTaken();
+  return error;
+}
+
+const present = (row: MemberRow, locale: Locale): Member => ({
+  id: row.id,
+  name: row.name,
+  email: row.email,
+  phone: row.phone,
+  status: row.status,
+  source: row.source,
+  cardType: row.plan,
+  cardTypeName: row.card_type_name_en
+    ? localized(row as unknown as Record<string, unknown>, "card_type_name", locale)
+    : row.plan,
+  cardActivatedAt: toIso(row.card_activated_at),
+  mustChangePassword: row.must_change_password,
+  createdAt: toIso(row.created_at),
+  statusChangedAt: toIso(row.status_changed_at),
+  statusChangedBy: row.status_changed_by ? { id: row.status_changed_by, name: row.status_changed_by_name ?? "" } : null,
+  cardNumber: row.card_number,
+  membershipPeriod: row.membership_period,
+  membershipStart: row.membership_start,
+  membershipEnd: row.membership_end,
+  daysLeft: row.days_left,
+});
+
+export async function getMembers(query: ListMembersQuery, locale: Locale) {
+  const { rows, total } = await listMembers(query);
+  return { items: rows.map((row) => present(row, locale)), total, page: query.page, pageSize: query.pageSize };
+}
+
+export async function getMember(id: string, locale: Locale) {
+  const row = isUuid(id) ? await findMemberById(id) : null;
+  if (!row) throw notFound();
+  return present(row, locale);
+}
+
+/** Super admin: change a member's details. Email and mobile number stay unique among members. */
+export async function editMember(id: string, input: UpdateMemberBody, locale: Locale) {
+  if (!isUuid(id)) throw notFound();
+  await withTransaction(async (tx) => {
+    const member = await lockMember(id, tx);
+    if (!member) throw notFound();
+    if (member.status === "deactivated") throw deactivatedError();
+    // A type they already hold stays allowed even if it has since been deactivated
+    if (input.cardType && input.cardType !== member.plan) await requireActiveCardType(input.cardType);
+
+    const taken = await findMemberConflict(input.email, input.phone, id, tx);
+    if (taken.email) throw emailTaken();
+    if (taken.phone) throw phoneTaken();
+    await updateMember(id, input, tx).catch((error) => {
+      throw conflictError(error);
+    });
+  });
+  return getMember(id, locale);
+}
+
+/**
+ * Super admin: suspend (temporary block), reactivate, or deactivate (close the membership; frees
+ * their email and phone). Nothing is ever removed from the database.
+ */
+export async function changeMemberStatus(id: string, input: ChangeMemberStatusBody, changedBy: string, locale: Locale) {
+  if (!isUuid(id)) throw notFound();
+  await withTransaction(async (tx) => {
+    const member = await lockMember(id, tx);
+    if (!member) throw notFound();
+    if (member.status === input.status) return; // already there
+
+    if (member.status === "deactivated" && input.status !== "active") throw deactivatedError();
+    // An expired membership comes back through Renew, which starts a new period
+    if (member.status === "expired" && input.status === "active") {
+      throw new AppError("MEMBERSHIP_EXPIRED", "This membership has ended. Renew it to reactivate the member.");
+    }
+    if (input.status === "active" && member.status === "deactivated") {
+      // Their email or phone may have been registered by someone else since
+      const taken = await findMemberConflict(member.email, member.phone, id, tx);
+      if (taken.email) throw emailTaken();
+      if (taken.phone) throw phoneTaken();
+    }
+    await setMemberStatus(id, input.status, changedBy, tx).catch((error) => {
+      throw conflictError(error);
+    });
+  });
+  return getMember(id, locale);
+}
+
+/**
+ * Super admin renews a membership. The new period starts the day after the current end date if
+ * it hasn't passed yet (no gap, no overlap), otherwise today; the start and end dates move to the
+ * new period and the old one stays in the membership history. An expired member becomes active.
+ */
+export async function renewMember(id: string, input: RenewMemberBody, renewedBy: string, locale: Locale) {
+  if (!isUuid(id)) throw notFound();
+  await withTransaction(async (tx) => {
+    const member = await lockMember(id, tx);
+    if (!member) throw notFound();
+    if (member.status === "deactivated") throw deactivatedError();
+    if (!member.plan) throw new AppError("MEMBER_HAS_NO_CARD", "Give this member a card type before renewing");
+    if (member.membership_period === "lifetime") {
+      throw new AppError("MEMBERSHIP_IS_LIFETIME", "This member has a lifetime membership; there's nothing to renew");
+    }
+    await startMembershipPeriod({ memberId: id, period: input.period, source: "renewal", createdBy: renewedBy }, tx);
+  });
+  return getMember(id, locale);
+}

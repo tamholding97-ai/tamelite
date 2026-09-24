@@ -20,7 +20,8 @@ export function findMemberStats() {
       count(*) FILTER (WHERE status = 'waiting')::int                                 AS waiting,
       count(*) FILTER (WHERE card_activated_at IS NOT NULL)::int                      AS cards_activated,
       count(*) FILTER (WHERE card_activated_at >= date_trunc('month', now()))::int    AS activated_this_month
-    FROM members`);
+    FROM members
+    WHERE status <> 'deactivated'`);
 }
 
 export function findPartnerStats() {
@@ -53,7 +54,8 @@ export function findGrowth(months: number) {
       ) AS month_start
     )
     SELECT to_char(m.month_start, 'YYYY-MM') AS month,
-           (SELECT count(*)::int FROM members mb WHERE mb.created_at < m.month_start + interval '1 month') AS users,
+           (SELECT count(*)::int FROM members mb
+             WHERE mb.created_at < m.month_start + interval '1 month' AND mb.status <> 'deactivated') AS users,
            (SELECT COALESCE(sum(p.amount), 0)::text FROM payments p
              WHERE p.status = 'paid' AND p.paid_at >= m.month_start AND p.paid_at < m.month_start + interval '1 month') AS revenue
     FROM months m
@@ -62,12 +64,15 @@ export function findGrowth(months: number) {
   );
 }
 
+/** Active members per card type; inactive types only if someone still holds them. Highest tier first. */
 export function findSubscriptionCounts() {
-  return queryRows<{ plan: string; count: number }>(`
-    SELECT plan, count(*)::int AS count
-    FROM members
-    WHERE status = 'active' AND plan IS NOT NULL
-    GROUP BY plan`);
+  return queryRows<{ key: string; name_en: string; name_ar: string; count: number }>(`
+    SELECT ct.key, ct.name_en, ct.name_ar, count(m.id)::int AS count
+    FROM card_types ct
+    LEFT JOIN members m ON m.plan = ct.key AND m.status = 'active'
+    GROUP BY ct.id
+    HAVING ct.is_active OR count(m.id) > 0
+    ORDER BY ct.sort_order DESC, ct.name_en`);
 }
 
 export async function countPendingCardRequests() {

@@ -4,12 +4,18 @@ import { useFormatter, useTranslations } from "next-intl";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { Panel } from "@/components/ui/panel";
 
-const COLORS = { vip: "#11718c", premium: "#c8850e", basic: "#cfd8e3" };
+const COLORS = { vip: "#11718c", premium: "#c8850e", free: "#cfd8e3", basic: "#cfd8e3" };
+// For card types a super admin adds later
+const EXTRA_COLORS = ["#8b63c7", "#2c9459", "#d0621a", "#1c6f86", "#c47a0a"];
 
 export function SubscriptionsDonut({ data }) {
   const t = useTranslations("overview.subscriptions");
   const format = useFormatter();
-  const rows = data.map((d) => ({ ...d, label: t(d.plan) }));
+  const rows = data.map((d, i) => ({
+    ...d,
+    label: d.name || (t.has(d.plan) ? t(d.plan) : d.plan),
+    color: COLORS[d.plan] ?? EXTRA_COLORS[i % EXTRA_COLORS.length],
+  }));
 
   return (
     <Panel className="flex flex-col p-5">
@@ -31,7 +37,7 @@ export function SubscriptionsDonut({ data }) {
               stroke="none"
             >
               {rows.map((row) => (
-                <Cell key={row.plan} fill={COLORS[row.plan]} />
+                <Cell key={row.plan} fill={row.color} />
               ))}
             </Pie>
             <Tooltip
@@ -45,7 +51,7 @@ export function SubscriptionsDonut({ data }) {
       <ul className="mt-auto flex flex-col gap-1.5 text-xs">
         {rows.map((row) => (
           <li key={row.plan} className="flex items-center gap-2">
-            <span className="size-2.5 rounded-full" style={{ backgroundColor: COLORS[row.plan] }} aria-hidden />
+            <span className="size-2.5 rounded-full" style={{ backgroundColor: row.color }} aria-hidden />
             <span className="text-muted">{row.label}</span>
             <span className="ms-auto font-bold tabular-nums">{format.number(row.count)}</span>
           </li>

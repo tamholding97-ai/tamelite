@@ -2,13 +2,26 @@
 // Bilingual fields use the `_en` / `_ar` convention from the root README; the mock
 // server resolves them from Accept-Language exactly like the real API will.
 
-export const DEMO_CREDENTIALS = { email: "admin@temelite.com", password: "password123" };
+export const DEMO_CREDENTIALS = { email: "superadmin@tamelite.com", password: "password123" };
 
+// Same roles as database/seeds/001_roles_permissions.sql
 export const roles = [
-  { id: "r1", key: "super_admin", name_en: "Admin", name_ar: "مسؤول", description_en: "Full access to every module and setting.", description_ar: "صلاحية كاملة على جميع الوحدات والإعدادات." },
-  { id: "r2", key: "manager", name_en: "Manager", name_ar: "مدير", description_en: "Manages admins and day-to-day operations.", description_ar: "يدير المسؤولين والعمليات اليومية." },
-  { id: "r3", key: "editor", name_en: "Editor", name_ar: "محرر", description_en: "Creates and updates content.", description_ar: "ينشئ المحتوى ويحدّثه." },
-  { id: "r4", key: "viewer", name_en: "Viewer", name_ar: "مشاهد", description_en: "Read-only access to reports.", description_ar: "صلاحية قراءة فقط للتقارير." },
+  { id: "r1", key: "super_admin", name_en: "Super Admin", name_ar: "المسؤول العام", description_en: "Full access to every module and setting.", description_ar: "صلاحية كاملة على جميع الوحدات والإعدادات." },
+  { id: "r2", key: "admin", name_en: "Admin", name_ar: "مسؤول", description_en: "Runs day-to-day operations and adds card requests for the super admin to approve.", description_ar: "يدير العمليات اليومية ويضيف طلبات البطاقات ليوافق عليها المسؤول العام." },
+];
+
+// Same starting card types as database/migrations/009_card_types
+export const cardTypes = [
+  { id: "ct1", key: "free", name_en: "Free", name_ar: "مجانية", description_en: "", description_ar: "", price: 0, isActive: true, sortOrder: 10 },
+  { id: "ct2", key: "premium", name_en: "Premium", name_ar: "بريميوم", description_en: "", description_ar: "", price: 99, isActive: true, sortOrder: 20 },
+  { id: "ct3", key: "vip", name_en: "VIP", name_ar: "VIP", description_en: "", description_ar: "", price: 199, isActive: true, sortOrder: 30 },
+];
+
+// Registered members (mobile app sign-ups and approved card requests)
+export const members = [
+  { id: "m1", name: "Mona Saeed", email: "mona@example.com", phone: "+974 5512 3344", status: "active", source: "mobile_app", cardType: "vip", cardActivatedAt: "2026-09-11T14:00:00Z", mustChangePassword: false, createdAt: "2026-08-02T10:00:00Z", cardNumber: "TE000000018", membershipPeriod: "1_month", membershipStart: "2026-09-11", membershipEnd: "2026-10-10" },
+  { id: "m2", name: "Ahmed Hassan", email: "ahmed@example.com", phone: "+974 5533 7788", status: "active", source: "admin_request", cardType: "premium", cardActivatedAt: "2026-09-14T15:00:00Z", mustChangePassword: true, createdAt: "2026-09-14T15:00:00Z", cardNumber: "TE000000026", membershipPeriod: "1_year", membershipStart: "2026-09-14", membershipEnd: "2027-09-13" },
+  { id: "m3", name: "Khalid Ibrahim", email: "khalid@example.com", phone: "+974 5566 1122", status: "waiting", source: "mobile_app", cardType: null, cardActivatedAt: null, mustChangePassword: false, createdAt: "2026-09-12T09:00:00Z" },
 ];
 
 export const permissions = [
@@ -21,6 +34,10 @@ export const permissions = [
   { key: "cardRequests.view", group: "cardRequests", name_en: "View card requests", name_ar: "عرض طلبات البطاقات" },
   { key: "cardRequests.create", group: "cardRequests", name_en: "Add card requests", name_ar: "إضافة طلبات البطاقات" },
   { key: "cardRequests.review", group: "cardRequests", name_en: "Approve or reject card requests", name_ar: "قبول أو رفض طلبات البطاقات" },
+  { key: "cardRequests.manage", group: "cardRequests", name_en: "Edit and delete card requests", name_ar: "تعديل طلبات البطاقات وحذفها" },
+  { key: "members.view", group: "members", name_en: "View members", name_ar: "عرض الأعضاء" },
+  { key: "members.manage", group: "members", name_en: "Edit, suspend and deactivate members", name_ar: "تعديل الأعضاء وإيقافهم وإلغاء تفعيلهم" },
+  { key: "cardTypes.manage", group: "cardTypes", name_en: "Add, edit and delete card types", name_ar: "إضافة أنواع البطاقات وتعديلها وحذفها" },
   { key: "notifications.send", group: "notifications", name_en: "Send notifications", name_ar: "إرسال الإشعارات" },
   { key: "settings.view", group: "settings", name_en: "View settings", name_ar: "عرض الإعدادات" },
   { key: "settings.manage", group: "settings", name_en: "Change settings", name_ar: "تغيير الإعدادات" },
@@ -28,30 +45,25 @@ export const permissions = [
 
 export const rolePermissions = {
   r1: permissions.map((p) => p.key),
-  r2: ["users.view", "users.create", "users.edit", "users.suspend", "roles.view", "cardRequests.view", "cardRequests.create", "cardRequests.review", "notifications.send", "settings.view"],
-  r3: ["users.view", "cardRequests.view", "cardRequests.create", "notifications.send", "settings.view"],
-  r4: ["users.view", "roles.view", "cardRequests.view", "settings.view"],
+  r2: ["users.view", "users.create", "users.edit", "users.suspend", "roles.view", "cardRequests.view", "cardRequests.create", "members.view", "notifications.send", "settings.view"],
 };
 
 const people = [
-  ["Mohammed Al-Kuwari", "r1"], ["Omar Haddad", "r2"], ["Sara Nasser", "r3"], ["Yousef Rahman", "r2"],
-  ["Layla Mansour", "r4"], ["Hamad Al-Sulaiti", "r3"], ["Noor Aziz", "r4"], ["Faisal Qureshi", "r3"],
-  ["Aisha Karim", "r2"], ["Tariq Saleh", "r4"], ["Dana Farouk", "r3"], ["Khalid Jaber", "r4"],
-  ["Reem Al-Mohannadi", "r2"], ["Ahmed Bakr", "r3"], ["Huda Sayed", "r4"], ["Ibrahim Nour", "r4"],
-  ["Lina Haddad", "r3"], ["Majid Hassan", "r4"], ["Salma Idris", "r3"], ["Ziad Khoury", "r4"],
-  ["Fatima Al-Marri", "r2"], ["Rami Aboud", "r4"], ["Jana Yassin", "r3"], ["Bilal Osman", "r4"],
+  ["Super Admin", "r1"], ["Admin", "r2"], ["Omar Haddad", "r2"], ["Sara Nasser", "r2"],
+  ["Yousef Rahman", "r2"], ["Layla Mansour", "r2"], ["Hamad Al-Sulaiti", "r2"], ["Noor Aziz", "r2"],
+  ["Faisal Qureshi", "r2"], ["Aisha Karim", "r2"], ["Tariq Saleh", "r2"], ["Dana Farouk", "r2"],
 ];
 
 const statuses = ["active", "active", "active", "active", "invited", "active", "suspended", "active"];
 const DAY = 24 * 60 * 60 * 1000;
 
 export const users = people.map(([name, roleId], i) => {
-  const status = i === 0 ? "active" : statuses[i % statuses.length];
+  const status = i < 2 ? "active" : statuses[i % statuses.length];
   const handle = name.toLowerCase().replace(/[^a-z]+/g, ".").replace(/^\.|\.$/g, "");
   return {
     id: `u${i + 1}`,
     name,
-    email: i === 0 ? DEMO_CREDENTIALS.email : `${handle}@temelite.com`,
+    email: i === 0 ? DEMO_CREDENTIALS.email : i === 1 ? "admin@tamelite.com" : `${handle}@tamelite.com`,
     roleId,
     status,
     createdAt: new Date(Date.now() - (180 - i * 6) * DAY).toISOString(),
@@ -60,7 +72,7 @@ export const users = people.map(([name, roleId], i) => {
 });
 
 export const settings = {
-  organizationName: "Urban Point",
+  organizationName: "TAM Elite",
   supportEmail: "support@temelite.com",
   defaultLocale: "en",
   sessionTimeoutMinutes: 480,
@@ -89,9 +101,9 @@ export const overview = {
     { month: "2026-09", users: 12847, revenue: 48320 },
   ],
   subscriptions: [
-    { plan: "vip", count: 3240 },
-    { plan: "premium", count: 4994 },
-    { plan: "basic", count: 4613 },
+    { plan: "vip", name: "VIP", count: 3240 },
+    { plan: "premium", name: "Premium", count: 4994 },
+    { plan: "free", name: "Free", count: 4613 },
   ],
 };
 
@@ -99,9 +111,9 @@ export const cardRequests = [
   { id: "cr1", name: "Sarah Al-Mansouri", email: "sarah@example.com", cardType: "vip", status: "pending", requestedAt: "2026-09-15T09:12:00Z" },
   { id: "cr2", name: "Ahmed Hassan", email: "ahmed@example.com", cardType: "premium", status: "approved", requestedAt: "2026-09-14T14:40:00Z" },
   { id: "cr3", name: "Layla Khalid", email: "layla@example.com", cardType: "vip", status: "pending", requestedAt: "2026-09-14T08:05:00Z" },
-  { id: "cr4", name: "Omar Farouk", email: "omar@example.com", cardType: "basic", status: "rejected", requestedAt: "2026-09-13T16:22:00Z" },
+  { id: "cr4", name: "Omar Farouk", email: "omar@example.com", cardType: "free", status: "rejected", requestedAt: "2026-09-13T16:22:00Z" },
   { id: "cr5", name: "Fatima Nasser", email: "fatima@example.com", cardType: "premium", status: "approved", requestedAt: "2026-09-12T11:30:00Z" },
-  { id: "cr6", name: "Khalid Ibrahim", email: "khalid@example.com", cardType: "basic", status: "pending", requestedAt: "2026-09-12T10:02:00Z" },
+  { id: "cr6", name: "Khalid Ibrahim", email: "khalid@example.com", cardType: "free", status: "pending", requestedAt: "2026-09-12T10:02:00Z" },
   { id: "cr7", name: "Mona Saeed", email: "mona@example.com", cardType: "vip", status: "approved", requestedAt: "2026-09-11T13:45:00Z" },
   { id: "cr8", name: "Yousef Karim", email: "yousef@example.com", cardType: "premium", status: "pending", requestedAt: "2026-09-10T09:50:00Z" },
 ];

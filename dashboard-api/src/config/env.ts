@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+// `KEY=` in a .env file means "use the default"
+const blankToUndefined = (v: unknown) => (v === "" ? undefined : v);
+
 const schema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   DATABASE_SSL: z
@@ -17,6 +20,30 @@ const schema = z.object({
         .map((o) => o.trim())
         .filter(Boolean),
     ),
+  // Outgoing email (new members' temporary passwords). Leave SMTP_HOST empty to skip sending.
+  SMTP_HOST: z.string().trim().optional(),
+  SMTP_PORT: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(65535).default(587)),
+  SMTP_SECURE: z.preprocess(
+    blankToUndefined,
+    z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((v) => v === "true"),
+  ),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  MAIL_FROM: z.string().trim().default("TAM Elite <no-reply@tamelite.local>"),
+  // Membership job (expire ended memberships, renewal reminders), run inside the API process
+  MEMBERSHIP_JOBS: z.preprocess(
+    blankToUndefined,
+    z
+      .enum(["on", "off"])
+      .default("on")
+      .transform((v) => v === "on"),
+  ),
+  MEMBERSHIP_JOBS_INTERVAL_MINUTES: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(1440).default(60)),
+  // Optional link to the mobile app, included in welcome emails
+  MEMBER_APP_URL: z.string().trim().url().optional().or(z.literal("")),
 });
 
 export type Env = z.infer<typeof schema>;

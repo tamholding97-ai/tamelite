@@ -1,6 +1,6 @@
 import {
-  Award, Bell, Briefcase, Building2, CreditCard, Crown, DollarSign, KeyRound, LayoutGrid, Link2, LockKeyhole,
-  MapPin, Megaphone, MessageSquare, Percent, Settings, ShieldCheck, Tag, UserCog, Users,
+  Award, Bell, Briefcase, Building2, CreditCard, Crown, DollarSign, IdCard, KeyRound, Layers, LayoutGrid, Link2,
+  LockKeyhole, MapPin, Megaphone, MessageSquare, Percent, Settings, ShieldCheck, Tag, UserCog, Users,
 } from "lucide-react";
 
 // Sidebar structure from the Figma design, plus the Admin group (admins, roles, permissions).
@@ -12,6 +12,7 @@ export const NAV_GROUPS = [
     items: [
       { key: "overview", href: "/dashboard", icon: LayoutGrid },
       { key: "cardRequests", href: "/card-requests", icon: CreditCard, permission: "cardRequests.view" },
+      { key: "members", href: "/members", icon: IdCard, permission: "members.view" },
       { key: "verification", href: "/verification", icon: ShieldCheck },
       { key: "support", href: "/support", icon: MessageSquare },
       { key: "notifications", href: "/notifications", icon: Bell },
@@ -20,6 +21,7 @@ export const NAV_GROUPS = [
   {
     group: "administration",
     items: [
+      { key: "cardTypes", href: "/card-types", icon: Layers, permission: "cardTypes.manage" },
       { key: "categories", href: "/categories", icon: Tag },
       { key: "partners", href: "/partners", icon: Building2 },
       { key: "offers", href: "/offers", icon: Percent },

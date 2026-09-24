@@ -76,6 +76,17 @@ export function AuthProvider({ children }) {
     return me;
   }, []);
 
+  // Pick up role/permission changes when the admin comes back to the tab, without a reload.
+  // Failures are ignored here: a real 401 already signs them out via UNAUTHORIZED_EVENT.
+  useEffect(() => {
+    if (status !== "authenticated") return;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refresh().catch(() => {});
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [status, refresh]);
+
   // Permission keys come from GET /auth/me. The API still enforces them; this only shapes the UI.
   const can = useCallback(
     (permission) => {

@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import bcrypt from "bcryptjs";
 
 const ROUNDS = 12;
@@ -11,4 +12,15 @@ export const hashPassword = (password: string) => bcrypt.hash(password, ROUNDS);
 export async function verifyPassword(password: string, hash: string | null | undefined) {
   const matches = await bcrypt.compare(password, hash ?? (await getDummyHash()));
   return Boolean(hash) && matches;
+}
+
+// No 0/O, 1/l/I: temporary passwords get read out or typed by hand
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+const DIGITS = "23456789";
+
+/** Random 12-character password with at least one digit, from a cryptographic RNG. */
+export function generateTemporaryPassword(length = 12) {
+  const chars = Array.from({ length: length - 1 }, () => ALPHABET[randomInt(ALPHABET.length)]);
+  chars.splice(randomInt(length), 0, DIGITS[randomInt(DIGITS.length)]);
+  return chars.join("");
 }

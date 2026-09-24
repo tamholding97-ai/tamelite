@@ -2,7 +2,9 @@
 const nextConfig = {
   // API only: no UI, no image optimization, no "X-Powered-By" header
   poweredByHeader: false,
-  serverExternalPackages: ["pg", "bcryptjs"],
+  // Lets a second instance (e.g. for tests) build into its own folder
+  distDir: process.env.NEXT_DIST_DIR || ".next",
+  serverExternalPackages: ["pg", "bcryptjs", "nodemailer"],
 };
 
 export default nextConfig;

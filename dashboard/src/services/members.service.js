@@ -1,0 +1,17 @@
+import { apiFetch } from "@/lib/api-client";
+
+export const membersService = {
+  // Filters: name, email, phone, cardNumber, cardType, status, source, dateFrom, dateTo (joined, YYYY-MM-DD).
+  // sortBy: name | cardNumber | cardType | membershipStart | membershipEnd | status | source | createdAt; sortDir: asc | desc
+  list: ({ page = 1, pageSize = 10, name, email, phone, cardNumber, cardType, status, source, dateFrom, dateTo, sortBy, sortDir } = {}) =>
+    apiFetch("/api/v1/members", {
+      query: { page, pageSize, name, email, phone, cardNumber, cardType, status, source, dateFrom, dateTo, sortBy, sortDir },
+    }),
+  get: (id) => apiFetch(`/api/v1/members/${id}`),
+  // Super admin: { name, email, phone, cardType }
+  update: (id, payload) => apiFetch(`/api/v1/members/${id}`, { method: "PUT", body: payload }),
+  // Super admin: "suspended" | "active" (reactivate) | "deactivated". Only the status changes.
+  // Super admin: new period "1_month" | "3_months" | "1_year" | "lifetime"
+  renew: (id, period) => apiFetch(`/api/v1/members/${id}/renew`, { method: "POST", body: { period } }),
+  changeStatus: (id, status) => apiFetch(`/api/v1/members/${id}`, { method: "PATCH", body: { status } }),
+};

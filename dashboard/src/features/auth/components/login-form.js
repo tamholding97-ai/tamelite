@@ -76,7 +76,7 @@ export function LoginForm() {
 
       {USE_MOCKS && (
         <p className="text-[13px] text-muted">
-          {t("auth.demoHint")} <span className="font-medium text-ink" dir="ltr">admin@temelite.com / password123</span>
+          {t("auth.demoHint")} <span className="font-medium text-ink" dir="ltr">superadmin@tamelite.com / password123</span>
         </p>
       )}
     </form>
