@@ -46,7 +46,7 @@ const schema = z.object({
   ),
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
-  MAIL_FROM: z.string().trim().default("TAM Elite <no-reply@tamelite.local>"),
+  MAIL_FROM: z.string().trim().default("TAM Elite <noreply@tamelite.com>"),
   // One-time codes by SMS: "webhook" posts { to, message } to SMS_WEBHOOK_URL; "log" (development
   // only) writes them to the server log. Empty = log in development, SMS unavailable in production.
   SMS_PROVIDER: z.preprocess(blankToUndefined, z.enum(["webhook", "log"]).optional()),

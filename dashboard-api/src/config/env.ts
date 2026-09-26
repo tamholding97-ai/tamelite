@@ -32,7 +32,7 @@ const schema = z.object({
   ),
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
-  MAIL_FROM: z.string().trim().default("TAM Elite <no-reply@tamelite.local>"),
+  MAIL_FROM: z.string().trim().default("TAM Elite <noreply@tamelite.com>"),
   // Membership job (expire ended memberships, renewal reminders), run inside the API process
   MEMBERSHIP_JOBS: z.preprocess(
     blankToUndefined,
