@@ -10,8 +10,6 @@ export const reportErrorBody = z.object({
   stack: z.string().max(20000).optional(),
   /** Where it happened, e.g. "ProfileScreen" */
   screen: z.string().trim().max(200).optional(),
-  deviceModel: z.string().trim().max(100).optional(),
-  osVersion: z.string().trim().max(50).optional(),
   /** Extra facts (small): { orderId: "…", retry: 2 } */
   context: z
     .record(z.union([z.string().max(500), z.number(), z.boolean()]))

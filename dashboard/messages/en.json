@@ -183,7 +183,8 @@
     "CURRENT_PASSWORD_INCORRECT": "Current password is incorrect.",
     "PASSWORD_UNCHANGED": "The new password must be different from the current one.",
     "WEAK_PASSWORD": "Use a stronger password (see the checklist).",
-    "RESET_LINK_INVALID": "This link has expired or was already used. Ask for a new one."
+    "RESET_LINK_INVALID": "This link has expired or was already used. Ask for a new one.",
+    "EMAIL_OR_PHONE_REQUIRED": "Enter an email or a mobile number."
   },
   "overview": {
     "loadFailed": "Overview didn't load",
@@ -421,7 +422,8 @@
       "resentTitle": "New temporary password issued",
       "resentDescription": "{name}'s previous temporary password no longer works. This one is shown only once.",
       "copyTooltip": "Copies both, ready to paste into a message to the member",
-      "oneTimeWarning": "This is the only time this password is shown. It can't be viewed again after you close this window, so copy it now."
+      "oneTimeWarning": "This is the only time this password is shown. It can't be viewed again after you close this window, so copy it now.",
+      "noEmail": "This member has no email address, so nothing was sent. Copy the password and share it with them yourself."
     },
     "filters": {
       "dateFrom": "Requested from",
@@ -561,7 +563,8 @@
       "now": "Active now",
       "underAMinute": "< 1 min",
       "timeOnAppHelp": "Total time the member has had the app open, as reported by the app."
-    }
+    },
+    "emailOrPhone": "Enter an email or a mobile number."
   },
   "cardTypes": {
     "title": "Card Types",

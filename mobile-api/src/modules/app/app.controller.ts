@@ -32,8 +32,6 @@ export const reportError = publicRoute(
       req,
       memberId,
       client,
-      deviceModel: body.deviceModel,
-      osVersion: body.osVersion,
       ip,
       context: { ...(body.context ?? {}), ...(body.screen ? { screen: body.screen } : {}) },
     });

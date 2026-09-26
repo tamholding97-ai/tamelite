@@ -7,10 +7,17 @@ import { Button } from "./button";
 export function Dialog({ open, onClose, title, description, children, closeLabel = "Close" }) {
   const titleId = useId();
   const panelRef = useRef(null);
+  // Latest onClose without re-running the effect: callers often pass a new function each render,
+  // and re-running would move the focus back to the first field on every keystroke
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
 
+  // Once per opening: Escape closes, focus goes to the first field, the page behind stops scrolling
   useEffect(() => {
     if (!open) return;
-    const onKey = (e) => e.key === "Escape" && onClose?.();
+    const onKey = (e) => e.key === "Escape" && onCloseRef.current?.();
     document.addEventListener("keydown", onKey);
     const previous = document.activeElement;
     panelRef.current?.querySelector("input, select, textarea, button")?.focus();
@@ -20,7 +27,7 @@ export function Dialog({ open, onClose, title, description, children, closeLabel
       document.body.style.overflow = "";
       previous?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 

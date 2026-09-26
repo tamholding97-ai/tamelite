@@ -6,45 +6,59 @@ import type { ClientInfo } from "@/lib/client-info";
 import { AppError, Errors } from "@/lib/errors";
 import { verifyGoogleIdToken } from "@/lib/google";
 import { signAccessToken } from "@/lib/jwt";
-import { sendMail } from "@/lib/mailer";
+import { assertChannelAvailable, deliverOtp, maskDestination, type OtpChannel, type OtpPurpose } from "@/lib/otp-delivery";
 import { hashPassword, verifyPassword } from "@/lib/password";
 import { hitRateLimit, resetRateLimit } from "@/lib/rate-limit";
 import { hashResetCode, hashToken, newRefreshToken, newResetCode, sameHash } from "@/lib/secrets";
 import { deactivateMemberDevices } from "@/modules/devices/devices.repository";
 import { getProfile } from "@/modules/profile/profile.service";
-import { resetCodeEmail } from "./auth.emails";
 import {
-  countFailedResetAttempt,
+  countFailedOtp,
   findFamilyDeviceId,
   findMemberByEmail,
   findMemberByGoogleSub,
+  findMemberById,
+  findMemberByPhone,
   findMemberConflict,
   insertAppMember,
-  insertResetCode,
+  insertOtp,
   insertSession,
   insertSignIn,
   linkGoogleAccount,
-  lockActiveResetCode,
+  lockActiveOtp,
   lockMemberCredentials,
   lockSessionByHash,
-  markResetCodeUsed,
+  markContactVerified,
+  markOtpVerified,
   markSignedIn,
+  otpSendStats,
   revokeFamily,
   revokeMemberSessions,
   revokeSession,
   setMemberPassword,
-  supersedeResetCodes,
+  type OtpRow,
 } from "./auth.repository";
 import type { AuthMember, AuthResult, AuthTokens, MemberCredentials } from "./auth.types";
-import type { ChangePasswordBody, GoogleBody, LoginBody, RegisterBody, ResetPasswordBody } from "./auth.validation";
+import type {
+  ChangePasswordBody,
+  ContactInput,
+  GoogleBody,
+  LoginBody,
+  RegisterBody,
+  ResetPasswordBody,
+  VerifyCodeBody,
+} from "./auth.validation";
 
-const RESET_CODE_MINUTES = 15;
-const RESET_CODE_MAX_TRIES = 5;
+const OTP_MINUTES = 10;
+const OTP_MAX_TRIES = 5;
+const OTP_RESEND_SECONDS = 60;
+const OTP_MAX_PER_HOUR = 5;
 const MINUTE = 60_000;
 
 const emailTaken = () => new AppError("EMAIL_ALREADY_EXISTS", "An account with this email already exists");
 const phoneTaken = () => new AppError("PHONE_ALREADY_EXISTS", "An account with this mobile number already exists");
-const invalidCredentials = () => new AppError("INVALID_CREDENTIALS", "Email or password is incorrect");
+const invalidCredentials = () => new AppError("INVALID_CREDENTIALS", "Email, mobile number or password is incorrect");
+const otpInvalid = () => new AppError("OTP_INVALID", "The code is wrong or has expired. Request a new one.");
 const suspended = () => new AppError("ACCOUNT_SUSPENDED", "This account is suspended. Please contact support.");
 const refreshInvalid = () => new AppError("REFRESH_TOKEN_INVALID", "Refresh token is invalid. Please sign in again.", 401);
 
@@ -58,6 +72,96 @@ function conflictError(error: unknown) {
   if (index === "members_email_unique") return emailTaken();
   if (index === "members_phone_unique") return phoneTaken();
   return error;
+}
+
+// ---------------------------------------------------------------- email or mobile number
+
+interface Contact {
+  channel: OtpChannel;
+  /** lower-case email, or the phone as "+digits" */
+  destination: string;
+  email: string | null;
+  phone: string | null;
+}
+
+/** Exactly one of email / phone identifies the member. */
+function contactOf(input: ContactInput): Contact {
+  if (Boolean(input.email) === Boolean(input.phone)) {
+    throw new AppError("EMAIL_OR_PHONE_REQUIRED", "Enter either an email or a mobile number");
+  }
+  return input.email
+    ? { channel: "email", destination: input.email.toLowerCase(), email: input.email.toLowerCase(), phone: null }
+    : { channel: "sms", destination: input.phone!, email: null, phone: input.phone! };
+}
+
+const findMemberByContact = (contact: Contact, q?: Queryable) =>
+  contact.email ? findMemberByEmail(contact.email, q) : findMemberByPhone(contact.phone!, q);
+
+/** What the app shows after a code is sent ("sent to mo***@example.com"). */
+const sentAnswer = (contact: Contact, resendAfterSeconds = OTP_RESEND_SECONDS) => ({
+  otpSent: true,
+  channel: contact.channel,
+  destination: maskDestination(contact.channel, contact.destination),
+  expiresInSeconds: OTP_MINUTES * 60,
+  resendAfterSeconds,
+});
+
+/**
+ * Creates a code (replacing earlier ones for the same purpose and address) and sends it. Asking
+ * again within the resend wait (a double tap, or "resend" too early) sends nothing and answers the
+ * same, with the seconds left, so the app just keeps showing "code sent".
+ */
+async function sendCode(input: {
+  purpose: OtpPurpose;
+  contact: Contact;
+  memberId: string | null;
+  name: string | null;
+  payload?: Record<string, unknown>;
+  ip: string;
+  locale: Locale;
+}) {
+  const { purpose, contact } = input;
+  const code = newResetCode();
+  const id = randomUUID();
+  const waitSeconds = await withTransaction(async (tx) => {
+    const stats = await otpSendStats(purpose, contact.destination, tx);
+    if (stats.sinceLast !== null && stats.sinceLast < OTP_RESEND_SECONDS) return OTP_RESEND_SECONDS - stats.sinceLast;
+    if (stats.lastHour >= OTP_MAX_PER_HOUR) throw Errors.tooManyAttempts();
+    await insertOtp(
+      {
+        id,
+        purpose,
+        channel: contact.channel,
+        destination: contact.destination,
+        memberId: input.memberId,
+        payload: input.payload ?? {},
+        codeHash: hashResetCode(id, code),
+        minutes: OTP_MINUTES,
+        ip: input.ip,
+      },
+      tx,
+    );
+    return 0;
+  });
+  if (waitSeconds > 0) return sentAnswer(contact, waitSeconds);
+  await deliverOtp({ channel: contact.channel, to: contact.destination, name: input.name, code, minutes: OTP_MINUTES, purpose, locale: input.locale });
+  return sentAnswer(contact);
+}
+
+/** Checks a code; a wrong one counts as a try (saved even though the request fails). */
+async function useCode(purpose: OtpPurpose, contact: Contact, code: string): Promise<OtpRow> {
+  const row = await withTransaction(async (tx) => {
+    const otp = await lockActiveOtp(purpose, contact.destination, tx);
+    if (!otp || otp.attempts >= OTP_MAX_TRIES) return null;
+    if (!sameHash(otp.code_hash, hashResetCode(otp.id, code))) {
+      await countFailedOtp(otp.id, tx);
+      return null;
+    }
+    await markOtpVerified(otp.id, tx);
+    return otp;
+  });
+  if (!row) throw otpInvalid();
+  return row;
 }
 
 // ---------------------------------------------------------------- tokens
@@ -93,36 +197,41 @@ async function issueTokens(
   };
 }
 
-/** Who is signing in from where: the request plus the device details from the body. */
+/** Who is signing in from where. */
 export interface SignInRequest {
   ip: string;
   userAgent: string | null;
   client: ClientInfo;
   deviceName?: string;
-  deviceModel?: string;
-  osVersion?: string;
 }
 
-type SignInMethod = "password" | "google" | "register";
+type SignInMethod = "password" | "google" | "register" | "otp";
 
-/** Records a sign-in attempt in member_sign_ins (device, OS and app version). */
+/** Records a sign-in attempt in member_sign_ins (device, platform, app version, language). */
 function recordSignIn(
   req: SignInRequest,
-  row: { method: SignInMethod; memberId: string | null; email: string | null; success: boolean; failureCode?: string; familyId?: string },
+  row: {
+    method: SignInMethod;
+    memberId: string | null;
+    email: string | null;
+    phone?: string | null;
+    success: boolean;
+    failureCode?: string;
+    familyId?: string;
+  },
   q?: Queryable,
 ) {
   return insertSignIn(
     {
       memberId: row.memberId,
       email: row.email,
+      phone: row.phone,
       method: row.method,
       success: row.success,
       failureCode: row.failureCode,
       sessionFamilyId: row.familyId,
       deviceId: req.client.deviceId,
       platform: req.client.platform,
-      deviceModel: req.deviceModel,
-      osVersion: req.osVersion,
       appVersion: req.client.appVersion,
       locale: req.client.locale,
       ip: req.ip,
@@ -136,7 +245,7 @@ async function signIn(member: MemberCredentials, method: SignInMethod, req: Sign
   const tokens = await withTransaction(async (tx) => {
     const issued = await issueTokens(member.id, { deviceName: req.deviceName, deviceId: req.client.deviceId }, tx);
     await markSignedIn(member.id, tx);
-    await recordSignIn(req, { method, memberId: member.id, email: member.email, success: true, familyId: issued.familyId }, tx);
+    await recordSignIn(req, { method, memberId: member.id, email: member.email, phone: member.phone, success: true, familyId: issued.familyId }, tx);
     return issued;
   });
   const { sessionId: _sessionId, familyId: _familyId, ...publicTokens } = tokens;
@@ -146,35 +255,59 @@ async function signIn(member: MemberCredentials, method: SignInMethod, req: Sign
 
 function assertCanSignIn(member: MemberCredentials) {
   if (member.status === "suspended") throw suspended();
-  // "deactivated" members are never found by email (their account is closed)
+  // "deactivated" members are never found by email / phone (their account is closed)
 }
 
-// ---------------------------------------------------------------- register / login / Google
+// ---------------------------------------------------------------- register
 
-/** Sign-up in the app. The member is "waiting" until they get a membership card. */
-export async function register(input: RegisterBody, req: SignInRequest, locale: Locale) {
-  limit(`register:${req.ip}`, 30, 10);
-  const taken = await findMemberConflict(input.email, input.phone);
+/**
+ * Sign-up, step 1: name, an email OR a mobile number, and a password. Sends a 6-digit code to the
+ * email / number; nothing is created until the code is entered (step 2). Sending again (after
+ * `resendAfterSeconds`) replaces the code.
+ */
+export async function register(input: RegisterBody, ip: string, locale: Locale) {
+  limit(`register:${ip}`, 60, 10);
+  const contact = contactOf(input);
+  assertChannelAvailable(contact.channel);
+  const taken = await findMemberConflict(contact.email, contact.phone);
   if (taken.email) throw emailTaken();
   if (taken.phone) throw phoneTaken();
-
   const passwordHash = await hashPassword(input.password);
-  const memberId = await insertAppMember({ name: input.name, email: input.email, phone: input.phone, passwordHash, googleSub: null }).catch(
-    (error) => {
-      throw conflictError(error);
-    },
-  );
-  const member = (await findMemberByEmail(input.email))!;
-  if (member.id !== memberId) throw new Error("registration lookup mismatch");
+  return sendCode({ purpose: "register", contact, memberId: null, name: input.name, payload: { name: input.name, passwordHash }, ip, locale });
+}
+
+/** Sign-up, step 2: the code. Creates the member ("waiting" until they get a card) and signs them in. */
+export async function verifyRegistration(input: VerifyCodeBody, req: SignInRequest, locale: Locale) {
+  limit(`register-verify:${req.ip}`, 60, 10);
+  const contact = contactOf(input);
+  const otp = await useCode("register", contact, input.code);
+  const { name, passwordHash } = otp.payload;
+  if (!name || !passwordHash) throw otpInvalid();
+
+  const memberId = await insertAppMember({
+    name,
+    email: contact.email,
+    phone: contact.phone,
+    passwordHash,
+    googleSub: null,
+    verified: contact.channel === "email" ? "email" : "phone",
+  }).catch((error) => {
+    throw conflictError(error);
+  });
+  const member = (await findMemberById(memberId))!;
   return signIn(member, "register", req, locale);
 }
 
+// ---------------------------------------------------------------- login
+
+/** Email or mobile number + password. */
 export async function login(input: LoginBody, req: SignInRequest, locale: Locale) {
-  const key = `login:${req.ip}:${input.email}`;
+  const contact = contactOf(input);
+  const key = `login:${req.ip}:${contact.destination}`;
   let member: MemberCredentials | null = null;
   try {
     limit(key, 10, 15);
-    member = await findMemberByEmail(input.email);
+    member = await findMemberByContact(contact);
     // Always runs bcrypt, so a missing account takes as long as a wrong password
     const valid = await verifyPassword(input.password, member?.password_hash);
     if (!member || !valid) throw invalidCredentials();
@@ -182,13 +315,55 @@ export async function login(input: LoginBody, req: SignInRequest, locale: Locale
   } catch (error) {
     // Failed attempts are recorded too (wrong password, suspended, too many tries)
     if (error instanceof AppError) {
-      await recordSignIn(req, { method: "password", memberId: member?.id ?? null, email: input.email, success: false, failureCode: error.code });
+      await recordSignIn(req, {
+        method: "password",
+        memberId: member?.id ?? null,
+        email: contact.email,
+        phone: contact.phone,
+        success: false,
+        failureCode: error.code,
+      });
     }
     throw error;
   }
   resetRateLimit(key);
   return signIn(member, "password", req, locale);
 }
+
+/**
+ * Sign-in with a code, step 1: sends a 6-digit code to the email / number. The answer is the same
+ * whether or not there is an account, so it can't be used to find out who is a member.
+ */
+export async function sendLoginCode(input: ContactInput, ip: string, locale: Locale) {
+  limit(`otp:ip:${ip}`, 60, 15);
+  const contact = contactOf(input);
+  assertChannelAvailable(contact.channel);
+  const member = await findMemberByContact(contact);
+  if (!member || member.status === "suspended") return sentAnswer(contact);
+  return sendCode({ purpose: "login", contact, memberId: member.id, name: member.name, ip, locale });
+}
+
+/** Sign-in with a code, step 2. */
+export async function verifyLoginCode(input: VerifyCodeBody, req: SignInRequest, locale: Locale) {
+  limit(`otp-verify:${req.ip}`, 60, 15);
+  const contact = contactOf(input);
+  let member: MemberCredentials | null = null;
+  try {
+    const otp = await useCode("login", contact, input.code);
+    member = otp.member_id ? await findMemberById(otp.member_id) : null;
+    if (!member || member.status === "deactivated") throw otpInvalid();
+    assertCanSignIn(member);
+  } catch (error) {
+    if (error instanceof AppError) {
+      await recordSignIn(req, { method: "otp", memberId: member?.id ?? null, email: contact.email, phone: contact.phone, success: false, failureCode: error.code });
+    }
+    throw error;
+  }
+  await markContactVerified(member.id, contact.channel);
+  return signIn(member, "otp", req, locale);
+}
+
+// ---------------------------------------------------------------- Google
 
 /**
  * Google sign-in with the ID token from the phone. Signs in the member linked to that Google
@@ -220,6 +395,7 @@ export async function googleSignIn(input: GoogleBody, req: SignInRequest, locale
         phone: null,
         passwordHash: null,
         googleSub: google.sub,
+        verified: "email",
       }).catch((error) => {
         throw conflictError(error);
       });
@@ -298,47 +474,34 @@ export async function logout(refreshToken: string, client: ClientInfo) {
 // ---------------------------------------------------------------- passwords
 
 /**
- * Forgot password, step 1: emails a 6-digit code (valid 15 minutes). The answer is the same
- * whether or not the email is registered, so it can't be used to find out who has an account.
+ * Forgot password, step 1: sends a 6-digit code to the email or mobile number. The answer is the
+ * same whether or not there is an account, so it can't be used to find out who is a member.
  */
-export async function forgotPassword(email: string, ip: string) {
-  limit(`forgot:ip:${ip}`, 20, 15);
-  limit(`forgot:email:${email}`, 5, 15);
-  const member = await findMemberByEmail(email);
-  if (member && member.status !== "suspended") {
-    const code = newResetCode();
-    const resetId = randomUUID();
-    await withTransaction(async (tx) => {
-      await supersedeResetCodes(member.id, tx);
-      await insertResetCode({ id: resetId, memberId: member.id, codeHash: hashResetCode(resetId, code), minutes: RESET_CODE_MINUTES }, tx);
-    });
-    const sent = await sendMail(resetCodeEmail({ name: member.name, email: member.email, code, minutes: RESET_CODE_MINUTES }));
-    if (!sent.sent) console.warn(`[mobile-api] reset code for ${member.email} not emailed (${sent.reason})`);
-  }
-  return { sent: true, expiresInMinutes: RESET_CODE_MINUTES };
+export async function forgotPassword(input: ContactInput, ip: string, locale: Locale) {
+  limit(`forgot:ip:${ip}`, 60, 15);
+  const contact = contactOf(input);
+  assertChannelAvailable(contact.channel);
+  const member = await findMemberByContact(contact);
+  const answer =
+    member && member.status !== "suspended"
+      ? await sendCode({ purpose: "reset_password", contact, memberId: member.id, name: member.name, ip, locale })
+      : sentAnswer(contact);
+  return { sent: true, ...answer };
 }
 
-/** Forgot password, step 2: the code from the email and a new password. Signs out all devices. */
+/** Forgot password, step 2: the code and a new password. Signs out all devices. */
 export async function resetPassword(input: ResetPasswordBody, ip: string) {
-  limit(`reset:${ip}`, 30, 15);
-  const wrongCode = () => new AppError("RESET_CODE_INVALID", "The code is wrong or has expired. Request a new one.");
-  const member = await findMemberByEmail(input.email);
-  if (!member) throw wrongCode();
-
-  const outcome = await withTransaction(async (tx) => {
-    const reset = await lockActiveResetCode(member.id, tx);
-    if (!reset || reset.attempts >= RESET_CODE_MAX_TRIES) return "invalid";
-    if (!sameHash(reset.code_hash, hashResetCode(reset.id, input.code))) {
-      await countFailedResetAttempt(reset.id, tx); // saved, then the error is thrown after commit
-      return "invalid";
-    }
-    await markResetCodeUsed(reset.id, tx);
-    await setMemberPassword(member.id, await hashPassword(input.newPassword), tx);
-    await revokeMemberSessions(member.id, "password_changed", tx);
-    await deactivateMemberDevices(member.id, "signed_out", tx);
-    return "ok";
+  limit(`reset:${ip}`, 60, 15);
+  const contact = contactOf(input);
+  const otp = await useCode("reset_password", contact, input.code);
+  if (!otp.member_id) throw otpInvalid();
+  const newHash = await hashPassword(input.newPassword);
+  await withTransaction(async (tx) => {
+    await setMemberPassword(otp.member_id!, newHash, tx);
+    await markContactVerified(otp.member_id!, contact.channel, tx);
+    await revokeMemberSessions(otp.member_id!, "password_changed", tx);
+    await deactivateMemberDevices(otp.member_id!, "signed_out", tx);
   });
-  if (outcome !== "ok") throw wrongCode();
   return { passwordReset: true };
 }
 
@@ -352,7 +515,7 @@ export async function changePassword(auth: AuthMember, input: ChangePasswordBody
     const member = await lockMemberCredentials(auth.id, tx);
     if (!member) throw Errors.tokenInvalid();
     if (!member.password_hash) {
-      throw new AppError("NO_PASSWORD_SET", "This account signs in with Google. Use forgot password to set a password.");
+      throw new AppError("NO_PASSWORD_SET", "This account has no password yet. Use forgot password to set one.");
     }
     if (!(await verifyPassword(input.currentPassword, member.password_hash))) {
       throw new AppError("CURRENT_PASSWORD_INCORRECT", "Current password is incorrect");

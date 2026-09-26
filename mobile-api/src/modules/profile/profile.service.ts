@@ -15,6 +15,8 @@ export function presentProfile(row: ProfileRow, locale: Locale): Profile {
     name: row.name,
     email: row.email,
     phone: row.phone,
+    emailVerified: row.email_verified,
+    phoneVerified: row.phone_verified,
     status: row.status,
     statusLabel: label("status", row.status, locale),
     source: row.source,

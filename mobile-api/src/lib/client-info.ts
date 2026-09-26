@@ -6,7 +6,7 @@ import { AppError } from "./errors";
  *   X-App-Version: 2.4.1      the app's own version (separate from the /api/v1 contract version)
  *   X-Platform:    android | ios
  *   X-Device-Id:   an id created once per app install
- *   X-Locale:      en | ar   the app's language (responses and push notifications use it)
+ * and the standard Accept-Language (en | ar): the app's language, kept for push notifications.
  * All optional in general; POST /devices/register requires X-Device-Id and X-Platform.
  * Missing or malformed values come back as null, so a bad header never breaks a request.
  */
@@ -29,8 +29,8 @@ function header(req: NextRequest, name: string, pattern: RegExp) {
 
 export function readClientInfo(req: NextRequest): ClientInfo {
   const platform = req.headers.get("x-platform")?.trim().toLowerCase();
-  // "ar", "AR", "ar-QA" -> "ar"
-  const locale = req.headers.get("x-locale")?.trim().toLowerCase().slice(0, 2);
+  // "ar", "AR", "ar-QA,en;q=0.8" -> "ar"
+  const locale = req.headers.get("accept-language")?.trim().toLowerCase().slice(0, 2);
   return {
     appVersion: header(req, "x-app-version", VERSION),
     platform: PLATFORMS.includes(platform as never) ? (platform as ClientInfo["platform"]) : null,

@@ -1,41 +1,74 @@
 import type { ClientInfo } from "@/lib/client-info";
 import { created, ok } from "@/lib/response";
 import { parseBody, publicRoute, route } from "@/middleware/route";
-import { changePassword, forgotPassword, googleSignIn, login, logout, refresh, register, resetPassword } from "./auth.service";
+import {
+  changePassword,
+  forgotPassword,
+  googleSignIn,
+  login,
+  logout,
+  refresh,
+  register,
+  resetPassword,
+  sendLoginCode,
+  verifyLoginCode,
+  verifyRegistration,
+} from "./auth.service";
 import {
   changePasswordBody,
-  forgotPasswordBody,
+  contactBody,
   googleBody,
   loginBody,
   refreshBody,
   registerBody,
   resetPasswordBody,
+  verifyCodeBody,
 } from "./auth.validation";
 
 // Field -> its own error code, so the app can highlight the field
-const EMAIL_CODE = { email: "INVALID_EMAIL" };
+const CONTACT_CODES = { email: "INVALID_EMAIL" };
 const REGISTER_CODES = { email: "INVALID_EMAIL", password: "WEAK_PASSWORD" };
 const NEW_PASSWORD_CODES = { email: "INVALID_EMAIL", newPassword: "WEAK_PASSWORD" };
 
-/** The request details a sign-in records, plus the device fields from the body. */
-const signInRequest = (
-  ctx: { ip: string; userAgent: string | null; client: ClientInfo },
-  body: { deviceName?: string; deviceModel?: string; osVersion?: string },
-) => ({ ip: ctx.ip, userAgent: ctx.userAgent, client: ctx.client, deviceName: body.deviceName, deviceModel: body.deviceModel, osVersion: body.osVersion });
-
-// POST /api/v1/auth/register  { name, email, phone, password, deviceName?, deviceModel?, osVersion? }  -> 201 tokens + profile
-export const registerRoute = publicRoute(async (ctx) => {
-  const body = await parseBody(ctx.req, registerBody, REGISTER_CODES);
-  return created(await register(body, signInRequest(ctx, body), ctx.locale));
+/** The request details a sign-in records. */
+const signInRequest = (ctx: { ip: string; userAgent: string | null; client: ClientInfo }, body: { deviceName?: string }) => ({
+  ip: ctx.ip,
+  userAgent: ctx.userAgent,
+  client: ctx.client,
+  deviceName: body.deviceName,
 });
 
-// POST /api/v1/auth/login  { email, password, deviceName?, deviceModel?, osVersion? }  -> tokens + profile
+// Every body identifies the member by `email` OR `phone` (exactly one).
+
+// POST /api/v1/auth/register  { name, email | phone, password }  -> code sent (no account yet)
+export const registerRoute = publicRoute(async ({ req, ip, locale }) =>
+  ok(await register(await parseBody(req, registerBody, REGISTER_CODES), ip, locale)),
+);
+
+// POST /api/v1/auth/register/verify  { email | phone, code, deviceName? }  -> 201 tokens + profile
+export const verifyRegistrationRoute = publicRoute(async (ctx) => {
+  const body = await parseBody(ctx.req, verifyCodeBody, CONTACT_CODES);
+  return created(await verifyRegistration(body, signInRequest(ctx, body), ctx.locale));
+});
+
+// POST /api/v1/auth/login  { email | phone, password, deviceName? }  -> tokens + profile
 export const loginRoute = publicRoute(async (ctx) => {
-  const body = await parseBody(ctx.req, loginBody, EMAIL_CODE);
+  const body = await parseBody(ctx.req, loginBody, CONTACT_CODES);
   return ok(await login(body, signInRequest(ctx, body), ctx.locale));
 });
 
-// POST /api/v1/auth/google  { idToken, deviceName?, deviceModel?, osVersion? }  -> tokens + profile + isNewMember
+// POST /api/v1/auth/otp/send  { email | phone }  -> code sent (same answer without an account)
+export const sendLoginCodeRoute = publicRoute(async ({ req, ip, locale }) =>
+  ok(await sendLoginCode(await parseBody(req, contactBody, CONTACT_CODES), ip, locale)),
+);
+
+// POST /api/v1/auth/otp/verify  { email | phone, code, deviceName? }  -> tokens + profile
+export const verifyLoginCodeRoute = publicRoute(async (ctx) => {
+  const body = await parseBody(ctx.req, verifyCodeBody, CONTACT_CODES);
+  return ok(await verifyLoginCode(body, signInRequest(ctx, body), ctx.locale));
+});
+
+// POST /api/v1/auth/google  { idToken, deviceName? }  -> tokens + profile + isNewMember
 export const googleRoute = publicRoute(async (ctx) => {
   const body = await parseBody(ctx.req, googleBody);
   return ok(await googleSignIn(body, signInRequest(ctx, body), ctx.locale));
@@ -47,12 +80,12 @@ export const refreshRoute = publicRoute(async ({ req }) => ok(await refresh((awa
 // POST /api/v1/auth/logout  { refreshToken }
 export const logoutRoute = publicRoute(async ({ req, client }) => ok(await logout((await parseBody(req, refreshBody)).refreshToken, client)));
 
-// POST /api/v1/auth/forgot-password  { email }  -> always { sent: true }
-export const forgotPasswordRoute = publicRoute(async ({ req, ip }) =>
-  ok(await forgotPassword((await parseBody(req, forgotPasswordBody, EMAIL_CODE)).email, ip)),
+// POST /api/v1/auth/forgot-password  { email | phone }  -> code sent (same answer without an account)
+export const forgotPasswordRoute = publicRoute(async ({ req, ip, locale }) =>
+  ok(await forgotPassword(await parseBody(req, contactBody, CONTACT_CODES), ip, locale)),
 );
 
-// POST /api/v1/auth/reset-password  { email, code, newPassword }
+// POST /api/v1/auth/reset-password  { email | phone, code, newPassword }
 export const resetPasswordRoute = publicRoute(async ({ req, ip }) =>
   ok(await resetPassword(await parseBody(req, resetPasswordBody, NEW_PASSWORD_CODES), ip)),
 );

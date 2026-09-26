@@ -4,6 +4,7 @@ import type { Locale } from "@/config/constants";
 import { logApiError } from "@/lib/error-log";
 import { AppError, Errors } from "@/lib/errors";
 import { getLocale } from "@/lib/locale";
+import { hitRateLimit } from "@/lib/rate-limit";
 import { fail } from "@/lib/response";
 import type { AuthUser } from "@/modules/auth/auth.types";
 import { authenticate, requirePermission } from "./auth.middleware";
@@ -66,6 +67,10 @@ export function route<P extends Params = Params>(
     try {
       const user = await authenticate(req);
       userId = user.id;
+      // 600 requests a minute per admin (the dashboard makes a few per screen)
+      if (hitRateLimit(`admin:${user.id}`, 600, 60_000)) {
+        throw new AppError("TOO_MANY_ATTEMPTS", "Too many requests. Please wait a moment.");
+      }
       if (permission) requirePermission(user, permission);
       return await fn({ req, params: (await context?.params) ?? ({} as P), locale: getLocale(req), user });
     } catch (error) {

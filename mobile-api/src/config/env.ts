@@ -47,6 +47,11 @@ const schema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   MAIL_FROM: z.string().trim().default("TAM Elite <no-reply@tamelite.local>"),
+  // One-time codes by SMS: "webhook" posts { to, message } to SMS_WEBHOOK_URL; "log" (development
+  // only) writes them to the server log. Empty = log in development, SMS unavailable in production.
+  SMS_PROVIDER: z.preprocess(blankToUndefined, z.enum(["webhook", "log"]).optional()),
+  SMS_WEBHOOK_URL: z.preprocess(blankToUndefined, z.string().url().optional()),
+  SMS_WEBHOOK_TOKEN: z.preprocess(blankToUndefined, z.string().optional()),
   // App versions per platform: below MIN the API answers APP_UPDATE_REQUIRED; below LATEST the
   // app is told an update is available (GET /api/v1/app/version). Empty = no check.
   MIN_APP_VERSION_ANDROID: z.preprocess(blankToUndefined, z.string().regex(/^\d+(\.\d+)*$/).optional()),

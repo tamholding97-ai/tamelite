@@ -7,6 +7,7 @@ import { readClientInfo, type ClientInfo } from "@/lib/client-info";
 import { classifyError, logError } from "@/lib/error-log";
 import { AppError, Errors } from "@/lib/errors";
 import { clientIp, getLocale } from "@/lib/locale";
+import { hitRateLimit } from "@/lib/rate-limit";
 import { fail } from "@/lib/response";
 import type { AuthMember } from "@/modules/auth/auth.types";
 import { markActive } from "@/modules/auth/auth.repository";
@@ -22,7 +23,7 @@ export interface PublicContext<P extends Params = Params> {
   locale: Locale;
   ip: string;
   userAgent: string | null;
-  /** X-App-Version / X-Platform / X-Device-Id / X-Locale */
+  /** X-App-Version / X-Platform / X-Device-Id, and the language from Accept-Language */
   client: ClientInfo;
 }
 
@@ -104,6 +105,8 @@ export function route<P extends Params = Params>(fn: (ctx: Context<P>) => Promis
       if (!options.skipVersionCheck) assertSupportedApp(ctx.client);
       const member = await authenticate(req);
       memberId = member.id;
+      // A runaway app loop or a stolen token can't hammer the API: 300 requests a minute per member
+      if (hitRateLimit(`member:${member.id}`, 300, 60_000)) throw Errors.tooManyAttempts();
       // "Last active" in the dashboard; never fails the request
       await markActive(member.id).catch((error) => console.error("[mobile-api] markActive", error));
       // Keep the device's last-seen time, app version and language current; never fails the request

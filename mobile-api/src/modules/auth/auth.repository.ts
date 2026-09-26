@@ -3,12 +3,12 @@ import type { MemberStatus } from "@/config/constants";
 import type { MemberCredentials } from "./auth.types";
 
 const PHONE_KEY = (column: string) => `regexp_replace(${column}, '[^0-9+]', '', 'g')`;
-const CREDENTIALS = `SELECT id, name, email, status, password_hash, must_change_password, google_sub FROM members`;
+const CREDENTIALS = `SELECT id, name, email, phone, status, password_hash, must_change_password, google_sub FROM members`;
 
 // ---------------------------------------------------------------- members
 
 export async function findAuthMemberById(id: string) {
-  const row = await queryOne<{ id: string; name: string; email: string; status: MemberStatus; must_change_password: boolean }>(
+  const row = await queryOne<{ id: string; name: string; email: string | null; status: MemberStatus; must_change_password: boolean }>(
     `SELECT id, name, email, status, must_change_password FROM members WHERE id = $1`,
     [id],
   );
@@ -20,6 +20,19 @@ export function findMemberByEmail(email: string, q: Queryable = db) {
   return queryOne<MemberCredentials>(`${CREDENTIALS} WHERE lower(email) = lower($1) AND status <> 'deactivated'`, [email], q);
 }
 
+/** The current member with this mobile number ("+974 5512-3344" = "+97455123344"). */
+export function findMemberByPhone(phone: string, q: Queryable = db) {
+  return queryOne<MemberCredentials>(
+    `${CREDENTIALS} WHERE phone IS NOT NULL AND ${PHONE_KEY("phone")} = ${PHONE_KEY("$1")} AND status <> 'deactivated'`,
+    [phone],
+    q,
+  );
+}
+
+export function findMemberById(id: string, q: Queryable = db) {
+  return queryOne<MemberCredentials>(`${CREDENTIALS} WHERE id = $1`, [id], q);
+}
+
 export function findMemberByGoogleSub(sub: string, q: Queryable = db) {
   return queryOne<MemberCredentials>(`${CREDENTIALS} WHERE google_sub = $1`, [sub], q);
 }
@@ -29,36 +42,128 @@ export function lockMemberCredentials(id: string, q: Queryable) {
 }
 
 /** Whether a current member already has this email / phone. */
-export async function findMemberConflict(email: string, phone: string | null, q: Queryable = db) {
+export async function findMemberConflict(email: string | null, phone: string | null, q: Queryable = db) {
   const row = await queryOne<{ email: boolean; phone: boolean }>(
-    `SELECT bool_or(lower(email) = lower($1)) AS email,
+    `SELECT bool_or($1::text IS NOT NULL AND lower(email) = lower($1)) AS email,
             bool_or($2::text IS NOT NULL AND ${PHONE_KEY("phone")} = ${PHONE_KEY("$2")}) AS phone
      FROM members
      WHERE status <> 'deactivated'
-       AND (lower(email) = lower($1) OR ($2::text IS NOT NULL AND ${PHONE_KEY("phone")} = ${PHONE_KEY("$2")}))`,
+       AND (($1::text IS NOT NULL AND lower(email) = lower($1)) OR ($2::text IS NOT NULL AND ${PHONE_KEY("phone")} = ${PHONE_KEY("$2")}))`,
     [email, phone],
     q,
   );
   return { email: Boolean(row?.email), phone: Boolean(row?.phone) };
 }
 
-/** A member who signed up in the app: "waiting" until they get a card. */
+/**
+ * A member who signed up in the app: "waiting" until they get a card. `verified` is the email or
+ * number they just proved they own (with a code, or Google for the email).
+ */
 export async function insertAppMember(
-  input: { name: string; email: string; phone: string | null; passwordHash: string | null; googleSub: string | null },
+  input: {
+    name: string;
+    email: string | null;
+    phone: string | null;
+    passwordHash: string | null;
+    googleSub: string | null;
+    verified: "email" | "phone";
+  },
   q: Queryable = db,
 ) {
   const row = await queryOne<{ id: string }>(
-    `INSERT INTO members (name, email, phone, status, source, password_hash, must_change_password, google_sub, password_changed_at)
-     VALUES ($1, lower($2), $3, 'waiting', 'mobile_app', $4, false, $5, CASE WHEN $4::text IS NULL THEN NULL ELSE now() END)
+    `INSERT INTO members (name, email, phone, status, source, password_hash, must_change_password, google_sub, password_changed_at,
+                          email_verified_at, phone_verified_at)
+     VALUES ($1, lower($2), $3, 'waiting', 'mobile_app', $4, false, $5, CASE WHEN $4::text IS NULL THEN NULL ELSE now() END,
+             CASE WHEN $6 = 'email' THEN now() END, CASE WHEN $6 = 'phone' THEN now() END)
      RETURNING id`,
-    [input.name, input.email, input.phone, input.passwordHash, input.googleSub],
+    [input.name, input.email, input.phone, input.passwordHash, input.googleSub, input.verified],
     q,
   );
   return row!.id;
 }
 
 export async function linkGoogleAccount(memberId: string, googleSub: string, q: Queryable = db) {
-  await q.query(`UPDATE members SET google_sub = $2 WHERE id = $1`, [memberId, googleSub]);
+  await q.query(`UPDATE members SET google_sub = $2, email_verified_at = COALESCE(email_verified_at, now()) WHERE id = $1`, [
+    memberId,
+    googleSub,
+  ]);
+}
+
+/** The member entered a code sent to their email / number. */
+export async function markContactVerified(memberId: string, channel: "email" | "sms", q: Queryable = db) {
+  const column = channel === "email" ? "email_verified_at" : "phone_verified_at";
+  await q.query(`UPDATE members SET ${column} = COALESCE(${column}, now()) WHERE id = $1`, [memberId]);
+}
+
+// ---------------------------------------------------------------- one-time codes
+
+export interface OtpRow {
+  id: string;
+  member_id: string | null;
+  payload: { name?: string; passwordHash?: string };
+  code_hash: string;
+  attempts: number;
+}
+
+/** Seconds since the last code to this address for this purpose, and how many in the last hour. */
+export async function otpSendStats(purpose: string, destination: string, q: Queryable = db) {
+  // One request at a time per purpose + address (until the caller's transaction ends), so two taps
+  // arriving together can't both send a code
+  await q.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`otp:${purpose}:${destination}`]);
+  const row = await queryOne<{ since_last: number | null; last_hour: number }>(
+    `SELECT EXTRACT(EPOCH FROM now() - max(created_at))::int AS since_last,
+            count(*) FILTER (WHERE created_at > now() - interval '1 hour')::int AS last_hour
+     FROM member_otps WHERE purpose = $1 AND destination = $2 AND created_at > now() - interval '1 hour'`,
+    [purpose, destination],
+    q,
+  );
+  return { sinceLast: row?.since_last ?? null, lastHour: row?.last_hour ?? 0 };
+}
+
+/** A new code replaces the earlier unused ones for the same purpose and address. */
+export async function insertOtp(
+  input: {
+    id: string;
+    purpose: string;
+    channel: "email" | "sms";
+    destination: string;
+    memberId: string | null;
+    payload: Record<string, unknown>;
+    codeHash: string;
+    minutes: number;
+    ip: string;
+  },
+  q: Queryable,
+) {
+  await q.query(
+    `UPDATE member_otps SET superseded_at = now()
+     WHERE purpose = $1 AND destination = $2 AND verified_at IS NULL AND superseded_at IS NULL`,
+    [input.purpose, input.destination],
+  );
+  await q.query(
+    `INSERT INTO member_otps (id, purpose, channel, destination, member_id, payload, code_hash, requested_ip, expires_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + make_interval(mins => $9))`,
+    [input.id, input.purpose, input.channel, input.destination, input.memberId, JSON.stringify(input.payload), input.codeHash, input.ip, input.minutes],
+  );
+}
+
+/** The latest code for this purpose and address that can still be used. */
+export function lockActiveOtp(purpose: string, destination: string, q: Queryable) {
+  return queryOne<OtpRow>(
+    `SELECT id, member_id, payload, code_hash, attempts FROM member_otps
+     WHERE purpose = $1 AND destination = $2 AND verified_at IS NULL AND superseded_at IS NULL AND expires_at > now()
+     ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
+    [purpose, destination],
+    q,
+  );
+}
+
+export async function countFailedOtp(id: string, q: Queryable) {
+  await q.query(`UPDATE member_otps SET attempts = attempts + 1 WHERE id = $1`, [id]);
+}
+
+export async function markOtpVerified(id: string, q: Queryable) {
+  await q.query(`UPDATE member_otps SET verified_at = now() WHERE id = $1`, [id]);
 }
 
 export async function markSignedIn(memberId: string, q: Queryable = db) {
@@ -88,14 +193,13 @@ export async function insertSignIn(
   row: {
     memberId: string | null;
     email: string | null;
-    method: "password" | "google" | "register";
+    phone?: string | null;
+    method: "password" | "google" | "register" | "otp";
     success: boolean;
     failureCode?: string | null;
     sessionFamilyId?: string | null;
     deviceId: string | null;
     platform: string | null;
-    deviceModel?: string | null;
-    osVersion?: string | null;
     appVersion: string | null;
     locale: string | null;
     ip: string | null;
@@ -104,20 +208,19 @@ export async function insertSignIn(
   q: Queryable = db,
 ) {
   await q.query(
-    `INSERT INTO member_sign_ins (member_id, email_attempted, method, success, failure_code, session_family_id, device_id, platform,
-                                  device_model, os_version, app_version, locale, ip, user_agent)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+    `INSERT INTO member_sign_ins (member_id, email_attempted, phone_attempted, method, success, failure_code, session_family_id,
+                                  device_id, platform, app_version, locale, ip, user_agent)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
     [
       row.memberId,
       row.email,
+      row.phone ?? null,
       row.method,
       row.success,
       row.failureCode ?? null,
       row.sessionFamilyId ?? null,
       row.deviceId,
       row.platform,
-      row.deviceModel ?? null,
-      row.osVersion ?? null,
       row.appVersion,
       row.locale,
       row.ip,

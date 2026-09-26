@@ -1,6 +1,6 @@
 import type { Locale } from "@/config/constants";
 
-// Everything the Mobile API says to the app, in English and Arabic (X-Locale / Accept-Language).
+// Everything the Mobile API says to the app, in English and Arabic (Accept-Language).
 
 type Text = { en: string; ar: string };
 
@@ -21,7 +21,18 @@ const ERRORS: Record<string, Text> = {
   ACCOUNT_DEACTIVATED: { en: "This account has been closed.", ar: "تم إغلاق هذا الحساب." },
   EMAIL_ALREADY_EXISTS: { en: "An account with this email already exists.", ar: "يوجد حساب بهذا البريد الإلكتروني." },
   PHONE_ALREADY_EXISTS: { en: "An account with this mobile number already exists.", ar: "يوجد حساب برقم الجوال هذا." },
-  INVALID_CREDENTIALS: { en: "Email or password is incorrect.", ar: "البريد الإلكتروني أو كلمة المرور غير صحيحة." },
+  INVALID_CREDENTIALS: {
+    en: "The email, mobile number or password is incorrect.",
+    ar: "البريد الإلكتروني أو رقم الجوال أو كلمة المرور غير صحيحة.",
+  },
+  EMAIL_OR_PHONE_REQUIRED: { en: "Enter either an email or a mobile number.", ar: "أدخل البريد الإلكتروني أو رقم الجوال." },
+  OTP_INVALID: { en: "The code is wrong or has expired. Request a new one.", ar: "الرمز غير صحيح أو منتهي الصلاحية. اطلب رمزًا جديدًا." },
+  OTP_RESEND_TOO_SOON: { en: "Please wait a moment before asking for a new code.", ar: "يرجى الانتظار قليلًا قبل طلب رمز جديد." },
+  OTP_DELIVERY_UNAVAILABLE: {
+    en: "We can't send codes this way right now. Try your email instead.",
+    ar: "لا يمكننا إرسال الرموز بهذه الطريقة حاليًا. جرّب بريدك الإلكتروني.",
+  },
+  OTP_DELIVERY_FAILED: { en: "The code couldn't be sent. Please try again.", ar: "تعذّر إرسال الرمز. يرجى المحاولة مجددًا." },
   REFRESH_TOKEN_INVALID: { en: "Please sign in again.", ar: "يرجى تسجيل الدخول مجددًا." },
   REFRESH_TOKEN_EXPIRED: { en: "Your session has expired. Please sign in again.", ar: "انتهت جلستك. يرجى تسجيل الدخول مجددًا." },
   REFRESH_TOKEN_REUSED: { en: "For your security, please sign in again.", ar: "لحمايتك، يرجى تسجيل الدخول مجددًا." },
@@ -31,8 +42,8 @@ const ERRORS: Record<string, Text> = {
   GOOGLE_ACCOUNT_MISMATCH: { en: "This email is linked to a different Google account.", ar: "هذا البريد الإلكتروني مرتبط بحساب Google آخر." },
   RESET_CODE_INVALID: { en: "The code is wrong or has expired. Request a new one.", ar: "الرمز غير صحيح أو منتهي الصلاحية. اطلب رمزًا جديدًا." },
   NO_PASSWORD_SET: {
-    en: "This account signs in with Google. Use \"Forgot password\" to set a password.",
-    ar: "هذا الحساب يسجّل الدخول عبر Google. استخدم «نسيت كلمة المرور» لتعيين كلمة مرور.",
+    en: "This account has no password yet. Use \"Forgot password\" to set one.",
+    ar: "لا توجد كلمة مرور لهذا الحساب بعد. استخدم «نسيت كلمة المرور» لتعيينها.",
   },
   CURRENT_PASSWORD_INCORRECT: { en: "Current password is incorrect.", ar: "كلمة المرور الحالية غير صحيحة." },
   PASSWORD_UNCHANGED: { en: "The new password must be different from the current one.", ar: "يجب أن تختلف كلمة المرور الجديدة عن الحالية." },
@@ -61,8 +72,6 @@ const FIELDS: Record<string, Text> = {
   refreshToken: { en: "Refresh token", ar: "رمز التحديث" },
   fcmToken: { en: "FCM token", ar: "رمز FCM" },
   deviceName: { en: "Device name", ar: "اسم الجهاز" },
-  deviceModel: { en: "Device model", ar: "طراز الجهاز" },
-  osVersion: { en: "OS version", ar: "إصدار نظام التشغيل" },
   page: { en: "Page", ar: "الصفحة" },
   pageSize: { en: "Page size", ar: "حجم الصفحة" },
   message: { en: "Message", ar: "الرسالة" },

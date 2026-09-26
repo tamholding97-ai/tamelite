@@ -16,7 +16,7 @@ export interface Device {
   id: string;
   deviceId: string;
   platform: "android" | "ios";
-  /** The app's language (X-Locale); push notifications use it */
+  /** The app's language (Accept-Language); push notifications use it */
   locale: "en" | "ar" | null;
   appVersion: string | null;
   /** An FCM token is registered, so push notifications can reach this device */

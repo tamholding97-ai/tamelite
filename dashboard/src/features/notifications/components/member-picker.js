@@ -24,7 +24,7 @@ export function MemberPicker({ id, value, onChange, invalid }) {
     return (
       <div className="flex items-center justify-between gap-3 rounded-[var(--radius-control)] border border-line bg-paper/60 px-3 py-2 text-sm">
         <span>
-          <span className="font-medium">{value.name}</span> <span className="text-muted" dir="ltr">{value.email}</span>
+          <span className="font-medium">{value.name}</span> <span className="text-muted" dir="ltr">{value.email ?? value.phone}</span>
         </span>
         <Button variant="ghost" size="icon" className="size-7" onClick={() => onChange(null)} aria-label={t("clearMember")}>
           <X className="size-3.5" />
@@ -46,13 +46,13 @@ export function MemberPicker({ id, value, onChange, invalid }) {
                 type="button"
                 className="flex w-full items-center justify-between gap-3 px-3 py-2 text-start text-sm hover:bg-paper"
                 onClick={() => {
-                  onChange({ id: m.id, name: m.name, email: m.email });
+                  onChange({ id: m.id, name: m.name, email: m.email, phone: m.phone });
                   setText("");
                 }}
               >
                 <span className="font-medium">{m.name}</span>
                 <span className="truncate text-xs text-muted" dir="ltr">
-                  {m.email}
+                  {m.email ?? m.phone}
                   {m.cardNumber ? ` · ${m.cardNumber}` : ""}
                 </span>
               </button>

@@ -20,6 +20,7 @@ import { useUpdateMember } from "../hooks/use-members";
 const FIELD_ERRORS = {
   INVALID_EMAIL: "email",
   MEMBER_EMAIL_EXISTS: "email",
+  EMAIL_OR_PHONE_REQUIRED: "email",
   MEMBER_PHONE_EXISTS: "phone",
   CARD_TYPE_NOT_FOUND: "cardType",
 };
@@ -35,13 +36,15 @@ export function MemberDialog({ member, onClose }) {
   const keepType =
     member?.cardType && typesReady && !cardTypes.some((type) => type.key === member.cardType) ? member : null;
 
-  const schema = z.object({
-    name: nameField(t),
-    email: emailField(t),
-    // App sign-ups may have no phone; when given it must be valid
-    phone: phoneField(t, { optional: true }),
-    cardType: z.string(),
-  });
+  // App sign-ups may have only an email or only a mobile number; at least one is needed
+  const schema = z
+    .object({
+      name: nameField(t),
+      email: z.union([z.literal(""), emailField(t)]),
+      phone: phoneField(t, { optional: true }),
+      cardType: z.string(),
+    })
+    .refine((v) => v.email || v.phone, { path: ["email"], message: t("members.emailOrPhone") });
 
   const {
     register,
@@ -57,7 +60,7 @@ export function MemberDialog({ member, onClose }) {
     if (!member || !typesReady) return;
     reset({
       name: member.name,
-      email: member.email,
+      email: member.email ?? "",
       phone: member.phone ?? "",
       cardType: member.cardType ?? "",
     });

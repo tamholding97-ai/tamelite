@@ -3,6 +3,7 @@ import { withTransaction } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { isPushConfigured, sendPush } from "@/lib/fcm";
 import { localized } from "@/lib/locale";
+import { hitRateLimit } from "@/lib/rate-limit";
 import { requireActiveCardType } from "@/modules/card-types/card-types.service";
 import { toIso } from "@/utils/validation";
 import {
@@ -139,6 +140,9 @@ export async function audienceSize(a: AudienceQuery) {
 
 /** An admin sends a message: saved to each member's inbox, then pushed in the background. */
 export async function sendBroadcast(input: SendBroadcastBody, sentBy: string, locale: Locale) {
+  if (hitRateLimit(`broadcast:${sentBy}`, 20, 60 * 60_000)) {
+    throw new AppError("TOO_MANY_ATTEMPTS", "Too many messages sent in the last hour. Please wait.");
+  }
   await checkAudience(input);
   const { broadcastId, ids } = await withTransaction(async (tx) => {
     const id = await insertBroadcast(input, sentBy, tx);

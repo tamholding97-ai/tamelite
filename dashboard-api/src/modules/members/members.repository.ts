@@ -70,13 +70,13 @@ export async function listMembers(filters: ListMembersQuery) {
 }
 
 /** Whether another current member (not `exceptId`) already has this email / phone. */
-export async function findMemberConflict(email: string, phone: string | null, exceptId: string | null, q: Queryable = db) {
+export async function findMemberConflict(email: string | null, phone: string | null, exceptId: string | null, q: Queryable = db) {
   const row = await queryOne<{ email: boolean; phone: boolean }>(
-    `SELECT bool_or(lower(email) = lower($1)) AS email,
+    `SELECT bool_or($1::text IS NOT NULL AND lower(email) = lower($1)) AS email,
             bool_or($2::text IS NOT NULL AND ${PHONE_KEY("phone")} = ${PHONE_KEY("$2")}) AS phone
      FROM members
      WHERE status <> 'deactivated' AND ($3::uuid IS NULL OR id <> $3)
-       AND (lower(email) = lower($1) OR ($2::text IS NOT NULL AND ${PHONE_KEY("phone")} = ${PHONE_KEY("$2")}))`,
+       AND (($1::text IS NOT NULL AND lower(email) = lower($1)) OR ($2::text IS NOT NULL AND ${PHONE_KEY("phone")} = ${PHONE_KEY("$2")}))`,
     [email, phone, exceptId],
     q,
   );
@@ -91,7 +91,7 @@ export function lockMember(id: string, q: Queryable) {
   return queryOne<{
     id: string;
     name: string;
-    email: string;
+    email: string | null;
     phone: string | null;
     status: MemberStatus;
     plan: string | null;
@@ -109,7 +109,7 @@ export function lockMember(id: string, q: Queryable) {
 
 export async function updateMember(
   id: string,
-  values: { name: string; email: string; phone: string | null; cardType: string | null },
+  values: { name: string; email: string | null; phone: string | null; cardType: string | null },
   q: Queryable,
 ) {
   // A card turns on (card_activated_at) the first time an active member has a card type

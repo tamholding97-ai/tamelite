@@ -430,6 +430,18 @@ describe("members", () => {
     return { id: approved.body.data.member.id, requestId: req.body.data.id, email, phone };
   }
 
+  test("a member needs an email or a mobile number, not both", async () => {
+    const m = await registerMember("contact");
+    const url = `/api/v1/members/${m.id}`;
+    const base = { name: "Contact Check", cardType: "premium" };
+    const phoneOnly = await call("PUT", url, { token: admin, body: { ...base, email: "", phone: m.phone } });
+    assert.equal(phoneOnly.status, 200, JSON.stringify(phoneOnly.body));
+    assert.equal(phoneOnly.body.data.email, null);
+    expectError(await call("PUT", url, { token: admin, body: { ...base, email: "", phone: "" } }), 400, "EMAIL_OR_PHONE_REQUIRED");
+    const back = await call("PUT", url, { token: admin, body: { ...base, email: m.email, phone: m.phone } });
+    assert.equal(back.body.data.email, m.email);
+  });
+
   test("only the super admin edits members; email and phone stay unique", async () => {
     const a = await registerMember("edit-a");
     const b = await registerMember("edit-b");

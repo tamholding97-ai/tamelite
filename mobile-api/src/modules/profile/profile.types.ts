@@ -3,7 +3,7 @@ import type { MemberStatus } from "@/config/constants";
 export interface ProfileRow {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
   phone: string | null;
   status: MemberStatus;
   source: "mobile_app" | "admin_request";
@@ -18,6 +18,8 @@ export interface ProfileRow {
   must_change_password: boolean;
   has_password: boolean;
   google_linked: boolean;
+  email_verified: boolean;
+  phone_verified: boolean;
   last_login_at: Date | null;
   created_at: Date;
 }
@@ -26,8 +28,12 @@ export interface ProfileRow {
 export interface Profile {
   id: string;
   name: string;
-  email: string;
+  /** Null for members who signed up with a mobile number only */
+  email: string | null;
   phone: string | null;
+  /** A code sent to it was entered (or Google confirmed the email) */
+  emailVerified: boolean;
+  phoneVerified: boolean;
   /** waiting (no card yet) | active | suspended | expired | deactivated */
   status: MemberStatus;
   /** The status in the member's language, for display */

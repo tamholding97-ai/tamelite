@@ -50,9 +50,9 @@ export interface CardRequest {
 
 /** A new temporary password was issued (and emailed if possible). */
 export interface ResendPasswordResult {
-  member: { id: string; name: string; email: string };
+  member: { id: string; name: string; email: string | null };
   temporaryPassword: string;
-  emailDelivery: { sent: true; error: null } | { sent: false; error: "not_configured" | "failed" };
+  emailDelivery: { sent: true; error: null } | { sent: false; error: "not_configured" | "failed" | "no_email" };
 }
 
 /**
@@ -63,5 +63,5 @@ export interface ReviewResult extends CardRequest {
   member: { id: string; name: string; email: string; isNew: boolean; cardNumber: string | null } | null;
   membership: { startDate: string; endDate: string | null } | null;
   temporaryPassword: string | null;
-  emailDelivery: { sent: true; error: null } | { sent: false; error: "not_configured" | "failed" } | null;
+  emailDelivery: { sent: true; error: null } | { sent: false; error: "not_configured" | "failed" | "no_email" } | null;
 }

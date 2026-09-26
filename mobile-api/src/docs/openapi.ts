@@ -44,19 +44,44 @@ const TOKEN_ERRORS: [string, string][] = [
   ["ACCOUNT_DEACTIVATED", "The membership was closed by an admin"],
 ];
 
-// Device details recorded with every sign-in (with X-Device-Id, X-Platform, X-App-Version, X-Locale, IP)
+// Recorded with every sign-in (with X-Device-Id, X-Platform, X-App-Version, the language and IP)
 const SIGN_IN_DEVICE = {
   deviceName: { type: "string", maxLength: 100, description: "Optional label the member may have set" },
-  deviceModel: { type: "string", maxLength: 100, description: "Phone model, e.g. \"Pixel 8\" (device_info_plus)" },
-  osVersion: { type: "string", maxLength: 50, description: "Android / iOS version, e.g. \"15\" or \"17.5\"" },
 };
-const SIGN_IN_DEVICE_EXAMPLE = { deviceModel: "Pixel 8", osVersion: "15" };
+
+// Members are identified by an email OR a mobile number: exactly one of the two
+const CONTACT = {
+  email: { type: "string", format: "email", description: "Either this…" },
+  phone: { type: "string", description: "…or this: 7–15 digits; spaces, dashes, brackets and a leading + are fine" },
+};
+const CONTACT_ERRORS: [string, string][] = [
+  ["EMAIL_OR_PHONE_REQUIRED", "Send exactly one of `email` or `phone`"],
+  ["INVALID_EMAIL", "The email address is invalid"],
+];
+const CODE_SENT_ERRORS: [string, string][] = [
+  ["OTP_DELIVERY_UNAVAILABLE", "Codes can't be sent on this channel right now (e.g. SMS not set up): offer email"],
+  ["OTP_DELIVERY_FAILED", "The email / SMS couldn't be sent: try again"],
+];
+const CODE_SENT = {
+  type: "object",
+  properties: {
+    otpSent: { type: "boolean" },
+    channel: { type: "string", enum: ["email", "sms"] },
+    destination: { type: "string", description: "Masked, for \"code sent to …\"" },
+    expiresInSeconds: { type: "integer", example: 600 },
+    resendAfterSeconds: { type: "integer", example: 60, description: "Show \"resend\" after this" },
+  },
+};
+const codeSentExample = { otpSent: true, channel: "sms", destination: "+974*****344", expiresInSeconds: 600, resendAfterSeconds: 60 };
+const OTP_CODE = { type: "string", pattern: "^\\d{6}$", description: "The 6-digit code" };
 
 const profileExample = {
   id: "5b0f5c1e-8e2a-4c55-9b0e-3f2f6f1d9a10",
   name: "Mona Saeed",
   email: "mona@example.com",
   phone: "+97455123344",
+  emailVerified: true,
+  phoneVerified: false,
   status: "active",
   statusLabel: "Active",
   source: "mobile_app",
@@ -108,8 +133,25 @@ export const openApiSpec = {
       "  - Unknown paths answer `ROUTE_NOT_FOUND` the same way. Every error is recorded server-side (api_error_logs) with the",
       "    app version, device and cause.",
       "",
-      "**Language:** send `X-Locale: en` or `ar` (or `Accept-Language`). Everything comes back in that language: error",
+      "**Language:** send `Accept-Language: en` or `ar`. Everything comes back in that language: error",
       "`message`s, card type names, notifications, and display labels (`statusLabel`, `sourceLabel`, `periodLabel`).",
+      "",
+      "**Email or mobile number:** members sign up and sign in with an email **or** a mobile number. Every auth body takes",
+      "exactly one of `email` / `phone` (`EMAIL_OR_PHONE_REQUIRED` otherwise); codes go to whichever was used.",
+      "",
+      "- **Sign up:** `POST /auth/register` (name, email or phone, password) sends a 6-digit code →",
+      "  `POST /auth/register/verify` with the code creates the account and signs in.",
+      "- **Sign in with a password:** `POST /auth/login`.",
+      "- **Sign in with a code:** `POST /auth/otp/send` → `POST /auth/otp/verify`.",
+      "- **Forgot password:** `POST /auth/forgot-password` → `POST /auth/reset-password`.",
+      "",
+      "Codes are valid 10 minutes, allow 5 wrong tries, and can be re-sent after `resendAfterSeconds` (60) by calling the",
+      "same send endpoint again (the new code replaces the old one); at most 5 per hour. Calling again sooner (a double",
+      "tap) sends nothing and answers the same, with `resendAfterSeconds` = the seconds left: show a countdown.",
+      "",
+      "**Too many requests:** besides `TOO_MANY_ATTEMPTS` (per account / address limits, HTTP 400), the server's front door",
+      "answers HTTP **429** `TOO_MANY_REQUESTS` when one address floods it. Treat both as \"wait a moment\". Disable a",
+      "button while its request is running.",
       "",
       "**Passwords:** 8–72 characters with an uppercase letter, a lowercase letter, a number and a symbol",
       "(`WEAK_PASSWORD` otherwise) for registration, reset and change.",
@@ -134,7 +176,7 @@ export const openApiSpec = {
       "| `X-App-Version` | `2.4.1` | The app's own version (the API contract version is the `/api/v1` in the path) |",
       "| `X-Platform` | `android` / `ios` | |",
       "| `X-Device-Id` | `3f1c…` | Created once per app install and kept |",
-      "| `X-Locale` | `en` / `ar` | The app's language: replies use it (before `Accept-Language`), and so will push notifications |",
+      "| `Accept-Language` | `en` / `ar` | The app's language: replies use it, and so will push notifications |",
       "",
       "They identify the device at sign-in, keep its app version, language and last-seen time current on signed-in",
       "requests, and let sign-out stop that device's notifications. `/devices/register` requires `X-Device-Id` and `X-Platform`.",
@@ -165,19 +207,12 @@ export const openApiSpec = {
         schema: { type: "string", maxLength: 200, pattern: "^[A-Za-z0-9._:-]+$", example: "3f1c9a52-7d7e-4c1b-9b1f-2c4f0a8e6d11" },
         description: "Id created once per app install",
       },
-      XLocale: {
-        name: "X-Locale",
-        in: "header",
-        required: false,
-        schema: { type: "string", enum: ["en", "ar"], default: "en" },
-        description: "The app's language. Replies use it (it wins over Accept-Language); the device keeps it for push notifications",
-      },
       AcceptLanguage: {
         name: "Accept-Language",
         in: "header",
         required: false,
         schema: { type: "string", enum: ["en", "ar"], default: "en" },
-        description: "Language for localized content (card type names)",
+        description: "The app's language: replies are in it, and the device keeps it for push notifications",
       },
     },
     schemas: {
@@ -189,7 +224,7 @@ export const openApiSpec = {
             type: "string",
             enum: ["card_approved", "membership_renewed", "renewal_reminder", "membership_expired", "admin_message"],
           },
-          title: { type: "string", description: "In the request's language (X-Locale / Accept-Language)" },
+          title: { type: "string", description: "In the request's language (Accept-Language)" },
           body: { type: "string" },
           data: {
             type: "object",
@@ -206,7 +241,7 @@ export const openApiSpec = {
           id: { type: "string", format: "uuid" },
           deviceId: { type: "string", description: "X-Device-Id" },
           platform: { type: "string", enum: ["android", "ios"] },
-          locale: { type: "string", enum: ["en", "ar"], nullable: true, description: "The app's language (X-Locale)" },
+          locale: { type: "string", enum: ["en", "ar"], nullable: true, description: "The app's language (Accept-Language)" },
           appVersion: { type: "string", nullable: true },
           pushEnabled: { type: "boolean", description: "An FCM token is registered for this device" },
           current: { type: "boolean", description: "The device making this request" },
@@ -252,8 +287,10 @@ export const openApiSpec = {
         properties: {
           id: { type: "string", format: "uuid" },
           name: { type: "string" },
-          email: { type: "string", format: "email" },
+          email: { type: "string", format: "email", nullable: true, description: "Null for members who signed up with a mobile number" },
           phone: { type: "string", nullable: true, example: "+97455123344", description: "Digits and a leading +, no spaces" },
+          emailVerified: { type: "boolean", description: "A code sent to the email was entered (or Google confirmed it)" },
+          phoneVerified: { type: "boolean", description: "A code sent to the number was entered; changing the number resets it" },
           status: {
             type: "string",
             enum: ["waiting", "active", "suspended", "expired", "deactivated"],
@@ -298,34 +335,59 @@ export const openApiSpec = {
     "/api/v1/auth/register": {
       post: {
         tags: ["Auth"],
-        summary: "Register a new member",
+        summary: "Sign up, step 1: send a code",
         description:
-          "Creates a member with status `waiting` (no card yet) and signs them in. Email and mobile number must not belong to another member. " +
-          "Password: 8–72 characters with at least one letter and one number.",
-        parameters: [{ $ref: "#/components/parameters/AcceptLanguage" }],
+          "Name, an email **or** a mobile number, and a password. Sends a 6-digit code to that email / number; **no account exists yet**. " +
+          "Next: `/auth/register/verify`. To resend, call this again after `resendAfterSeconds`. The email / number must not belong to " +
+          "another member.",
         requestBody: jsonBody(
           {
             type: "object",
-            required: ["name", "email", "phone", "password"],
+            required: ["name", "password"],
             properties: {
               name: { type: "string", minLength: 2, maxLength: 100 },
-              email: { type: "string", format: "email" },
-              phone: { type: "string", description: "7–15 digits; spaces, dashes, brackets and a leading + are fine" },
+              ...CONTACT,
               password: { type: "string", minLength: 8, maxLength: 72, format: "password", description: "Upper + lower case letter, number and symbol" },
-              ...SIGN_IN_DEVICE,
             },
           },
-          { name: "Mona Saeed", email: "mona@example.com", phone: "+974 5512 3344", password: "Secret123!", ...SIGN_IN_DEVICE_EXAMPLE },
+          { name: "Mona Saeed", phone: "+974 5512 3344", password: "Secret123!" },
         ),
         responses: {
-          201: ok("Registered and signed in", { $ref: "#/components/schemas/AuthResult" }, { ...authResultExample, member: { ...profileExample, status: "waiting", card: { number: null, type: null }, membership: null } }),
+          200: ok("Code sent", CODE_SENT, codeSentExample),
           400: errors(400, [
             ["EMAIL_ALREADY_EXISTS", "An account with this email already exists"],
             ["PHONE_ALREADY_EXISTS", "An account with this mobile number already exists"],
-            ["INVALID_EMAIL", "The email address is invalid"],
+            ...CONTACT_ERRORS,
             ["WEAK_PASSWORD", "The password needs 8+ characters with upper and lower case letters, a number and a symbol"],
+            ...CODE_SENT_ERRORS,
             VALIDATION,
             BAD_JSON,
+            TOO_MANY,
+          ]),
+        },
+      },
+    },
+    "/api/v1/auth/register/verify": {
+      post: {
+        tags: ["Auth"],
+        summary: "Sign up, step 2: the code",
+        description: "Creates the member (status `waiting`, no card yet), marks the email / number as verified, and signs them in.",
+        requestBody: jsonBody(
+          { type: "object", required: ["code"], properties: { ...CONTACT, code: OTP_CODE, ...SIGN_IN_DEVICE } },
+          { phone: "+974 5512 3344", code: "482913" },
+        ),
+        responses: {
+          201: ok(
+            "Registered and signed in",
+            { $ref: "#/components/schemas/AuthResult" },
+            { ...authResultExample, member: { ...profileExample, email: null, emailVerified: false, phoneVerified: true, status: "waiting", card: { number: null, type: null }, membership: null } },
+          ),
+          400: errors(400, [
+            ["OTP_INVALID", "Wrong, expired, replaced or over-used code: request a new one"],
+            ["EMAIL_ALREADY_EXISTS", "Someone registered this email in the meantime"],
+            ["PHONE_ALREADY_EXISTS", "Someone registered this number in the meantime"],
+            ...CONTACT_ERRORS,
+            VALIDATION,
             TOO_MANY,
           ]),
         },
@@ -334,27 +396,57 @@ export const openApiSpec = {
     "/api/v1/auth/login": {
       post: {
         tags: ["Auth"],
-        summary: "Sign in with email and password",
+        summary: "Sign in with email or mobile number and password",
         description: "If `mustChangePassword` is true (temporary password from an admin), show the change-password screen next.",
-        parameters: [{ $ref: "#/components/parameters/AcceptLanguage" }],
         requestBody: jsonBody(
           {
             type: "object",
-            required: ["email", "password"],
-            properties: {
-              email: { type: "string", format: "email" },
-              password: { type: "string", format: "password" },
-              ...SIGN_IN_DEVICE,
-            },
+            required: ["password"],
+            properties: { ...CONTACT, password: { type: "string", format: "password" }, ...SIGN_IN_DEVICE },
           },
-          { email: "mona@example.com", password: "Secret123!", ...SIGN_IN_DEVICE_EXAMPLE },
+          { email: "mona@example.com", password: "Secret123!" },
         ),
         responses: {
           200: ok("Signed in", { $ref: "#/components/schemas/AuthResult" }, authResultExample),
           400: errors(400, [
-            ["INVALID_CREDENTIALS", "Email or password is incorrect (same answer for unknown emails)"],
+            ["INVALID_CREDENTIALS", "Wrong email / number or password (same answer when there's no account)"],
             ["ACCOUNT_SUSPENDED", "The member was suspended by an admin"],
-            ["INVALID_EMAIL", "The email address is invalid"],
+            ...CONTACT_ERRORS,
+            VALIDATION,
+            TOO_MANY,
+          ]),
+        },
+      },
+    },
+    "/api/v1/auth/otp/send": {
+      post: {
+        tags: ["Auth"],
+        summary: "Sign in with a code, step 1: send it",
+        description:
+          "Sends a 6-digit code to the member's email or mobile number. The answer is the same when there's no account (no code is sent " +
+          "then), so it can't be used to find out who is a member. Next: `/auth/otp/verify`.",
+        requestBody: jsonBody({ type: "object", properties: CONTACT }, { phone: "+974 5512 3344" }),
+        responses: {
+          200: ok("Code sent (if there's an account)", CODE_SENT, codeSentExample),
+          400: errors(400, [...CONTACT_ERRORS, ...CODE_SENT_ERRORS, VALIDATION, TOO_MANY]),
+        },
+      },
+    },
+    "/api/v1/auth/otp/verify": {
+      post: {
+        tags: ["Auth"],
+        summary: "Sign in with a code, step 2",
+        description: "Signs in and marks the email / number as verified.",
+        requestBody: jsonBody(
+          { type: "object", required: ["code"], properties: { ...CONTACT, code: OTP_CODE, ...SIGN_IN_DEVICE } },
+          { phone: "+974 5512 3344", code: "482913" },
+        ),
+        responses: {
+          200: ok("Signed in", { $ref: "#/components/schemas/AuthResult" }, authResultExample),
+          400: errors(400, [
+            ["OTP_INVALID", "Wrong, expired, replaced or over-used code: request a new one"],
+            ["ACCOUNT_SUSPENDED", "The member was suspended by an admin"],
+            ...CONTACT_ERRORS,
             VALIDATION,
             TOO_MANY,
           ]),
@@ -376,7 +468,7 @@ export const openApiSpec = {
             required: ["idToken"],
             properties: { idToken: { type: "string", description: "Google ID token (JWT)" }, ...SIGN_IN_DEVICE },
           },
-          { idToken: "eyJhbGciOiJSUzI1NiIsImtpZCI6…", deviceModel: "iPhone 15 Pro", osVersion: "17.5" },
+          { idToken: "eyJhbGciOiJSUzI1NiIsImtpZCI6…", deviceName: "Mona's iPhone" },
         ),
         responses: {
           200: ok(
@@ -437,18 +529,18 @@ export const openApiSpec = {
     "/api/v1/auth/forgot-password": {
       post: {
         tags: ["Auth"],
-        summary: "Forgot password: email a 6-digit code",
+        summary: "Forgot password: send a code",
         description:
-          "Emails a 6-digit code, valid 15 minutes; requesting again replaces the previous code. The response is the same whether or not the email " +
-          "is registered, so it can't be used to discover accounts. Next: `/auth/reset-password`.",
-        requestBody: jsonBody({ type: "object", required: ["email"], properties: { email: { type: "string", format: "email" } } }, { email: "mona@example.com" }),
+          "Sends a 6-digit code to the email or mobile number; asking again (after `resendAfterSeconds`) replaces it. The answer is the " +
+          "same when there's no account, so it can't be used to find out who is a member. Next: `/auth/reset-password`.",
+        requestBody: jsonBody({ type: "object", properties: CONTACT }, { email: "mona@example.com" }),
         responses: {
           200: ok(
-            "Code sent if the account exists",
-            { type: "object", properties: { sent: { type: "boolean" }, expiresInMinutes: { type: "integer" } } },
-            { sent: true, expiresInMinutes: 15 },
+            "Code sent (if there's an account)",
+            { allOf: [CODE_SENT, { type: "object", properties: { sent: { type: "boolean" } } }] },
+            { sent: true, ...codeSentExample, channel: "email", destination: "mo***@example.com" },
           ),
-          400: errors(400, [["INVALID_EMAIL", "The email address is invalid"], VALIDATION, TOO_MANY]),
+          400: errors(400, [...CONTACT_ERRORS, ...CODE_SENT_ERRORS, VALIDATION, TOO_MANY]),
         },
       },
     },
@@ -456,16 +548,14 @@ export const openApiSpec = {
       post: {
         tags: ["Auth"],
         summary: "Forgot password: set a new password with the code",
-        description:
-          "Checks the code from the email and sets the new password. All devices are signed out; the app then signs in with the new password. " +
-          "A code allows 5 wrong tries.",
+        description: "Checks the code and sets the new password. All devices are signed out; the app then signs in with the new password.",
         requestBody: jsonBody(
           {
             type: "object",
-            required: ["email", "code", "newPassword"],
+            required: ["code", "newPassword"],
             properties: {
-              email: { type: "string", format: "email" },
-              code: { type: "string", pattern: "^\\d{6}$" },
+              ...CONTACT,
+              code: OTP_CODE,
               newPassword: { type: "string", minLength: 8, maxLength: 72, format: "password", description: "Upper + lower case letter, number and symbol" },
             },
           },
@@ -474,8 +564,9 @@ export const openApiSpec = {
         responses: {
           200: ok("Password changed", { type: "object", properties: { passwordReset: { type: "boolean", example: true } } }, { passwordReset: true }),
           400: errors(400, [
-            ["RESET_CODE_INVALID", "Wrong, expired, replaced or over-used code: request a new one"],
-            ["INVALID_EMAIL", "The email address is invalid"],
+            ["OTP_INVALID", "Wrong, expired, replaced or over-used code: request a new one"],
+            ["WEAK_PASSWORD", "The new password isn't strong enough"],
+            ...CONTACT_ERRORS,
             VALIDATION,
             TOO_MANY,
           ]),
@@ -523,7 +614,7 @@ export const openApiSpec = {
         summary: "Register this device's FCM token",
         description:
           "Saves the FCM token for the signed-in member on this device (from `X-Device-Id` / `X-Platform`, both **required** here; " +
-          "`X-App-Version` / `X-Locale` are saved too). The member comes from the access token, never from the body. One record " +
+          "`X-App-Version` and the `Accept-Language` language are saved too). The member comes from the access token, never from the body. One record " +
           "per member and device: calling again updates it. An FCM token belongs to one install, so if another member was registered " +
           "with this token or this device, they stop getting notifications here.\n\nCall after sign-in, when the app starts signed in, " +
           "and when Firebase gives a new token. Sign-out (logout, password reset, or a password change on another device) stops " +
@@ -590,12 +681,10 @@ export const openApiSpec = {
               message: { type: "string", maxLength: 2000 },
               stack: { type: "string", maxLength: 20000 },
               screen: { type: "string", maxLength: 200 },
-              deviceModel: { type: "string", maxLength: 100 },
-              osVersion: { type: "string", maxLength: 50 },
               context: { type: "object", additionalProperties: true, description: "Up to 30 small string / number / boolean values" },
             },
           },
-          { level: "error", code: "PROFILE_PARSE_FAILED", message: "type 'Null' is not a subtype of type 'String'", screen: "ProfileScreen", deviceModel: "Pixel 8", osVersion: "15" },
+          { level: "error", code: "PROFILE_PARSE_FAILED", message: "type 'Null' is not a subtype of type 'String'", screen: "ProfileScreen" },
         ),
         responses: {
           201: ok("Stored", { type: "object", properties: { received: { type: "boolean" } } }, { received: true }),
@@ -766,7 +855,8 @@ export const openApiSpec = {
 
 // Every endpoint accepts the device headers (the app's interceptor sends them on all requests), and
 // every endpoint except the app ones can answer APP_UPDATE_REQUIRED.
-const DEVICE_HEADERS = ["XAppVersion", "XPlatform", "XDeviceId", "XLocale"].map((name) => ({ $ref: `#/components/parameters/${name}` }));
+const DEVICE_HEADERS = ["XAppVersion", "XPlatform", "XDeviceId"].map((name) => ({ $ref: `#/components/parameters/${name}` }));
+const ACCEPT_LANGUAGE = { $ref: "#/components/parameters/AcceptLanguage" };
 const UPDATE_REQUIRED: [string, string] = ["APP_UPDATE_REQUIRED", "This app version is below the minimum: show the update screen"];
 
 type Response = { description: string; content?: { "application/json": { examples?: Record<string, { value: { code: string; message: string } }> } } };
@@ -778,7 +868,8 @@ const codesOf = (response?: Response): [string, string][] =>
 
 for (const [path, operations] of Object.entries(openApiSpec.paths)) {
   for (const [method, operation] of Object.entries(operations) as [string, Operation][]) {
-    operation.parameters = [...(operation.parameters ?? []), ...DEVICE_HEADERS];
+    const own = (operation.parameters ?? []).filter((p) => (p as { $ref?: string }).$ref !== ACCEPT_LANGUAGE.$ref);
+    operation.parameters = [...own, ...DEVICE_HEADERS, ACCEPT_LANGUAGE];
     const codes = [...codesOf(operation.responses[400]), ...(path.startsWith("/api/v1/app/") ? [] : [UPDATE_REQUIRED])];
     if (!codes.length) continue;
     if (method === "get") {

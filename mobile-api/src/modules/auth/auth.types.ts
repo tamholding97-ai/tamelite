@@ -5,7 +5,7 @@ import type { Profile } from "@/modules/profile/profile.types";
 export interface AuthMember {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
   status: MemberStatus;
   mustChangePassword: boolean;
   /** The sign-in (session family) the access token belongs to */
@@ -15,7 +15,8 @@ export interface AuthMember {
 export interface MemberCredentials {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
+  phone: string | null;
   status: MemberStatus;
   password_hash: string | null;
   must_change_password: boolean;

@@ -2,7 +2,7 @@ import type { Locale } from "@/config/constants";
 import { db, isUniqueViolation, queryOne, withTransaction, type Queryable } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { localized } from "@/lib/locale";
-import { sendMail } from "@/lib/mailer";
+import { sendMail, type MailResult } from "@/lib/mailer";
 import { generateTemporaryPassword, hashPassword } from "@/lib/password";
 import type { MembershipPeriod } from "@/config/constants";
 import { findCardTypeByKey } from "@/modules/card-types/card-types.repository";
@@ -323,17 +323,20 @@ export async function resendTemporaryPassword(id: string): Promise<ResendPasswor
   });
 
   const row = (await findCardRequestById(id))!;
-  const result = await sendMail(
-    welcomeMemberEmail({
-      name: member.name,
-      email: member.email,
-      temporaryPassword,
-      cardTypeNameEn: row.card_type_name_en ?? row.card_type,
-      cardTypeNameAr: row.card_type_name_ar ?? row.card_type,
-      cardNumber: await cardNumberOf(member.id, db),
-      resend: true,
-    }),
-  );
+  // An admin may have removed the email since (mobile number only): nothing to send, the admin shares it
+  const result: MailResult = !member.email
+    ? { sent: false, reason: "no_email" }
+    : await sendMail(
+        welcomeMemberEmail({
+          name: member.name,
+          email: member.email,
+          temporaryPassword,
+          cardTypeNameEn: row.card_type_name_en ?? row.card_type,
+          cardTypeNameAr: row.card_type_name_ar ?? row.card_type,
+          cardNumber: await cardNumberOf(member.id, db),
+          resend: true,
+        }),
+      );
   return {
     member: { id: member.id, name: member.name, email: member.email },
     temporaryPassword,

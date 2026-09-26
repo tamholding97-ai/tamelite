@@ -20,12 +20,15 @@ npm run dev:mobile                # from the repo root, or `npm run dev` here �
 
 | Method | Path | Auth | What it does | Route file → logic |
 | --- | --- | --- | --- | --- |
-| POST | `/api/v1/auth/register` | – | Sign up (name, email, phone, password); returns tokens + profile. Member starts as `waiting` (no card yet). | `src/app/api/v1/auth/register/route.ts` |
-| POST | `/api/v1/auth/login` | – | Email + password; returns tokens + profile. `mustChangePassword: true` after an admin-issued temporary password. | `src/app/api/v1/auth/login/route.ts` |
+| POST | `/api/v1/auth/register` | – | Sign up, step 1: name, **email or phone**, password → sends a 6-digit code. No account yet. | `src/app/api/v1/auth/register/route.ts` |
+| POST | `/api/v1/auth/register/verify` | – | Sign up, step 2: the code → creates the member (`waiting`, no card yet) and returns tokens + profile. | `src/app/api/v1/auth/register/verify/route.ts` |
+| POST | `/api/v1/auth/login` | – | **Email or phone** + password; returns tokens + profile. `mustChangePassword: true` after an admin-issued temporary password. | `src/app/api/v1/auth/login/route.ts` |
+| POST | `/api/v1/auth/otp/send` | – | Sign in with a code, step 1: sends a code to the email or phone. Same answer when there's no account. | `src/app/api/v1/auth/otp/send/route.ts` |
+| POST | `/api/v1/auth/otp/verify` | – | Sign in with a code, step 2: the code → tokens + profile. | `src/app/api/v1/auth/otp/verify/route.ts` |
 | POST | `/api/v1/auth/google` | – | Google Sign-In ID token; signs in, links to the member with the same email, or creates one (`isNewMember`). | `src/app/api/v1/auth/google/route.ts` |
 | POST | `/api/v1/auth/refresh` | – | Refresh token → new access **and** refresh token (the old one stops working). | `src/app/api/v1/auth/refresh/route.ts` |
 | POST | `/api/v1/auth/logout` | – | Signs this device out (revokes its refresh token). | `src/app/api/v1/auth/logout/route.ts` |
-| POST | `/api/v1/auth/forgot-password` | – | Emails a 6-digit code, valid 15 minutes. Same answer for unknown emails. | `src/app/api/v1/auth/forgot-password/route.ts` |
+| POST | `/api/v1/auth/forgot-password` | – | Sends a 6-digit code to the email or phone. Same answer when there's no account. | `src/app/api/v1/auth/forgot-password/route.ts` |
 | POST | `/api/v1/auth/reset-password` | – | Code + new password; signs out every device. | `src/app/api/v1/auth/reset-password/route.ts` |
 | POST | `/api/v1/auth/change-password` | Bearer | Current + new password (also replaces a temporary password); signs out other devices. | `src/app/api/v1/auth/change-password/route.ts` |
 | GET | `/api/v1/profile` | Bearer | The signed-in member: card number and type, membership period and dates, flags. | `src/app/api/v1/profile/route.ts` |
@@ -45,10 +48,10 @@ Each route file is one line that points at a controller; the work happens in the
 src/modules/auth/
 ├── auth.controller.ts   ← HTTP in/out for all /auth endpoints
 ├── auth.service.ts      ← register, login, googleSignIn, refresh, logout, forgot/reset/change password
-├── auth.repository.ts   ← SQL: members, member_sessions, member_password_resets
+├── auth.repository.ts   ← SQL: members, member_sessions, member_otps
 ├── auth.validation.ts   ← request bodies (zod)
 ├── auth.types.ts
-└── auth.emails.ts       ← the reset-code email (English + Arabic)
+└── auth.emails.ts       ← the one-time-code email (English + Arabic)
 src/modules/profile/     ← GET /profile (same 5-file pattern)
 src/modules/devices/     ← /devices: FCM registration, device list, sign-out → stop notifications
 src/modules/app/         ← /app/version and /app/errors
@@ -56,7 +59,8 @@ src/i18n/messages.ts     ← every error message and display label in English an
 src/lib/error-log.ts     ← classifies errors (validation, database, code bug…) and writes api_error_logs
 src/lib/app-version.ts   ← minimum / latest app version per platform, APP_UPDATE_REQUIRED
 src/app/api/[...path]/   ← unknown paths answer ROUTE_NOT_FOUND in the standard envelope
-src/lib/client-info.ts   ← reads the X-App-Version / X-Platform / X-Device-Id / X-Locale headers
+src/lib/client-info.ts   ← reads the X-App-Version / X-Platform / X-Device-Id headers and the Accept-Language language
+src/lib/otp-delivery.ts  ← sends one-time codes by email or SMS (SMS_PROVIDER), masks the address
 src/lib/                 ← db, jwt (access tokens), secrets (refresh tokens, reset codes), google, mailer, password, rate-limit
 src/middleware/          ← route wrapper (errors → envelope, language), bearer-token auth
 src/docs/openapi.ts      ← the OpenAPI spec behind /api/docs — update it with the routes
@@ -70,9 +74,11 @@ Every response follows the root [README §25](../README.md#25-api-response-stand
 
 ## 2a. Language, passwords, app versions, error tracking
 
-- **Language:** `X-Locale: ar` (or `Accept-Language`) makes everything Arabic: error messages (validation messages name the field: `رقم الجوال: قيمة غير صالحة`), card type names, notifications and the display labels in the profile (`statusLabel`, `sourceLabel`, `membership.periodLabel`). Raw values (`status: "active"`) stay the same in both languages for app logic.
+- **Email or mobile number:** members sign up and sign in with an email **or** a mobile number. Every auth body takes exactly one of `email` / `phone` (`EMAIL_OR_PHONE_REQUIRED` otherwise). Sign-up sends a 6-digit code to it and creates the account once the code is entered (`register` → `register/verify`). Sign-in works with the password (`login`) **or** a code (`otp/send` → `otp/verify`); forgot password sends a code the same way. Codes: valid 10 minutes, 5 wrong tries, resend after 60 seconds (call the same endpoint again: the new code replaces the old one), at most 5 per hour per address; only an HMAC is stored (`member_otps`). The profile says which are confirmed (`emailVerified`, `phoneVerified`); changing the number in `PATCH /profile` un-confirms it. Members who signed up with a number have `email: null`.
+- **SMS:** codes to phone numbers go through `SMS_PROVIDER` (see §5). Until a provider is chosen, codes are written to the server log in development, and in production SMS answers `OTP_DELIVERY_UNAVAILABLE` (the app should offer email instead).
+- **Language:** `Accept-Language: ar` makes everything Arabic: error messages (validation messages name the field: `رقم الجوال: قيمة غير صالحة`), card type names, notifications and the display labels in the profile (`statusLabel`, `sourceLabel`, `membership.periodLabel`). Raw values (`status: "active"`) stay the same in both languages for app logic.
 - **Strong passwords** for register, reset and change: 8–72 characters with an uppercase letter, a lowercase letter, a number and a symbol, no leading/trailing spaces → `WEAK_PASSWORD` otherwise.
-- **Sign-in history:** register / login / Google write a row to `member_sign_ins` (successes and failures) with `X-Device-Id`, `X-Platform`, `X-App-Version`, `X-Locale`, IP, user agent and, from the body, `deviceModel` and `osVersion` (send them from `device_info_plus`).
+- **Sign-in history:** register / login / code sign-in / Google write a row to `member_sign_ins` (successes and failures) with the email or phone tried, `X-Device-Id`, `X-Platform`, `X-App-Version`, the language, IP and user agent. (The phone model and OS version are no longer collected; older rows keep theirs.)
 - **App versions:** set `MIN_APP_VERSION_ANDROID/IOS`. An app below it (by `X-App-Version`) gets `APP_UPDATE_REQUIRED` from every endpoint except `/app/*`, so it shows an update screen instead of crashing on a changed API. `LATEST_APP_VERSION_*` drives the optional "update available".
 - **API versions:** the path is the contract. `/api/v1` is never changed in a breaking way (fields are only added). A breaking change goes into `/api/v2/...` (new route files, reusing the v1 modules for what didn't change) while old apps keep calling v1; once all supported apps use v2, raise the minimum app version and retire v1.
 - **Activity (dashboard Members list):** "Last active" is updated by every signed-in request and sign-in (`members.last_active_at`, at most once a minute). "Time on app" is the sum of the usage sessions the app reports to `POST /app/usage` (`member_app_sessions`, total in `members.app_time_seconds`). In Flutter: on `AppLifecycleState.resumed` create a `sessionId` (UUID) and note the start; every ~60 s and on `paused`, send the seconds so far. Resending the same values is safe; only the growth counts. Queue failed reports and retry later.
@@ -105,11 +111,10 @@ The app's HTTP interceptor sends these on **every** request (sign-in included):
 X-App-Version: 2.4.1      the app's version (the API contract version is the /api/v1 in the path)
 X-Platform:    android | ios
 X-Device-Id:   <id created once per app install, kept in storage>
-X-Locale:      en | ar    the app's language: replies use it, and the device keeps it for notifications
+Accept-Language: en | ar  the app's language: replies use it, and the device keeps it for notifications
 ```
 
 - They tie each sign-in to its device, and on signed-in requests keep the device's app version, language and last-seen time current (no need to re-register after an app update or a language change).
-- `X-Locale` also sets the reply language (card type names); it wins over `Accept-Language`, which still works.
 - `POST /api/v1/devices/register` with `{ "fcmToken": "…" }`: after sign-in, when the app starts signed in, and when Firebase gives a new token (`onTokenRefresh`). Not on every request. `X-Device-Id` and `X-Platform` are required here (`INVALID_DEVICE_HEADERS` otherwise).
 - The member always comes from the access token; a user id in the body is ignored.
 - One record per member + device. An FCM token belongs to one install: if another member signs in on the same phone and registers, the previous member stops getting notifications there.
@@ -121,7 +126,8 @@ X-Locale:      en | ar    the app's language: replies use it, and the device kee
 
 - `members` — the same members the dashboard manages. App sign-ups have `source = 'mobile_app'`, status `waiting` until they get a card; `google_sub` links a Google account; `last_login_at`, `password_changed_at`.
 - `member_sessions` — one row per signed-in device; only a SHA-256 hash of the refresh token. Rows are revoked (`revoked_at`, `revoked_reason`), never deleted.
-- `member_password_resets` — reset codes, stored as an HMAC keyed with `JWT_SECRET`; used / replaced codes are marked, never deleted.
+- `member_otps` — one-time codes (sign-up, code sign-in, forgot password), stored as an HMAC keyed with `JWT_SECRET`; a pending sign-up's name and password hash wait here until the code is entered. Used / replaced codes are marked, never deleted. (`member_password_resets` holds the codes from before this.)
+- `members.email_verified_at` / `phone_verified_at` — when a code sent there was entered. `members.email` is optional: every member has an email or a phone.
 - `member_sign_ins` — every sign-in attempt: member, method, success / failure code, device, model, OS and app version, language, IP.
 - `api_error_logs` — every error from both APIs and the app (see 2a).
 - `member_devices` — one row per member + device (`device_id`, `platform`, `locale`, `app_version`, `fcm_token`, `last_seen_at`; `os_version` is no longer written). Unique per (member, device); an FCM token is active on at most one row. Inactive rows keep `inactive_reason` (`logout`, `signed_out`, `token_moved`), never deleted.
@@ -138,7 +144,8 @@ See [`.env.example`](.env.example). Key ones:
 | `JWT_SECRET` | ≥ 32 random characters, **different** from the Dashboard API's |
 | `ACCESS_TOKEN_MINUTES` / `REFRESH_TOKEN_DAYS` | Default 15 / 30 |
 | `GOOGLE_CLIENT_IDS` | Your Android, iOS and/or web OAuth client IDs, comma-separated. Empty = Google sign-in off (`GOOGLE_SIGN_IN_DISABLED`) |
-| `SMTP_*`, `MAIL_FROM` | For forgot-password codes; same settings as the Dashboard API |
+| `SMTP_*`, `MAIL_FROM` | One-time codes by email; same settings as the Dashboard API. In development without SMTP, codes go to the server log |
+| `SMS_PROVIDER`, `SMS_WEBHOOK_URL`, `SMS_WEBHOOK_TOKEN` | One-time codes by SMS. `webhook` POSTs `{ "to", "message" }` as JSON (Bearer token) to your SMS gateway adapter. Empty: log in development, unavailable in production |
 | `API_DOCS` | `on` / `off`; default on except in production |
 | `MIN_APP_VERSION_ANDROID` / `_IOS` | Older apps get `APP_UPDATE_REQUIRED`. Empty = no check |
 | `LATEST_APP_VERSION_ANDROID` / `_IOS`, `STORE_URL_*` | For `GET /app/version` ("update available", store link) |
@@ -147,11 +154,11 @@ See [`.env.example`](.env.example). Key ones:
 
 ```bash
 # API running with the test stand-ins, then from mobile-api/:
-SMTP_HOST=127.0.0.1 SMTP_PORT=2626 GOOGLE_JWKS_URL=http://127.0.0.1:2727/certs GOOGLE_CLIENT_IDS=test-client-id MIN_APP_VERSION_ANDROID=1.0.0 npm run dev
-API_URL=http://localhost:4100 TEST_SMTP_PORT=2626 TEST_GOOGLE_PORT=2727 TEST_MIN_APP_VERSION=1.0.0 TEST_DATABASE_URL=<DATABASE_URL> npm test
+SMTP_HOST=127.0.0.1 SMTP_PORT=2626 SMS_PROVIDER=webhook SMS_WEBHOOK_URL=http://127.0.0.1:2929/sms GOOGLE_JWKS_URL=http://127.0.0.1:2727/certs GOOGLE_CLIENT_IDS=test-client-id MIN_APP_VERSION_ANDROID=1.0.0 npm run dev
+API_URL=http://localhost:4100 TEST_SMTP_PORT=2626 TEST_SMS_PORT=2929 TEST_GOOGLE_PORT=2727 TEST_MIN_APP_VERSION=1.0.0 TEST_DATABASE_URL=<DATABASE_URL> npm test
 ```
 
-The test file starts its own mail catcher (to read reset codes) and a fake Google key server (to sign ID tokens), so no real inbox or Google account is needed. Without `TEST_SMTP_PORT` / `TEST_GOOGLE_PORT` those tests are skipped. The tests create members: use a disposable database.
+The test file starts its own mail catcher and SMS catcher (to read the codes) and a fake Google key server (to sign ID tokens), so no real inbox, SMS account or Google account is needed. `TEST_SMTP_PORT` is required (every test member signs up with an emailed code); without `TEST_SMS_PORT` / `TEST_GOOGLE_PORT` those tests are skipped. The tests create members: use a disposable database.
 
 ## 7. Adding endpoints
 

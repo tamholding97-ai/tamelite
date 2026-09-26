@@ -40,9 +40,11 @@ export const listMembersQuery = z.object({
 // neither). Status changes go through PATCH (suspend / reactivate / deactivate).
 const blankToNull = (v: unknown) => (v === "" || v === undefined ? null : v);
 
+// Members who signed up in the app with a mobile number may have no email: at least one of the
+// two (EMAIL_OR_PHONE_REQUIRED, checked in the service)
 export const updateMemberBody = z.object({
   name: personName,
-  email,
+  email: z.preprocess(blankToNull, email.nullable()),
   phone: z.preprocess(blankToNull, phone.nullable()),
   cardType: z.preprocess(blankToNull, z.string().trim().toLowerCase().max(40).nullable()),
 });

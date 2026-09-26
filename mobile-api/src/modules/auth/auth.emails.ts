@@ -1,43 +1,54 @@
 import { escapeHtml, type Mail } from "@/lib/mailer";
+import type { OtpPurpose } from "@/lib/otp-delivery";
 
-/** Forgot password: the 6-digit code, in English and Arabic. */
-export function resetCodeEmail(input: { name: string; email: string; code: string; minutes: number }): Mail {
+const TEXTS: Record<OtpPurpose, { en: { title: string; intro: string; subject: string }; ar: { title: string; intro: string; subject: string } }> = {
+  register: {
+    en: { title: "Confirm your email", intro: "Enter this code in the TAM Elite app to finish creating your account:", subject: "is your TAM Elite verification code" },
+    ar: { title: "تأكيد بريدك الإلكتروني", intro: "أدخل هذا الرمز في تطبيق TAM Elite لإكمال إنشاء حسابك:", subject: "رمز التحقق" },
+  },
+  login: {
+    en: { title: "Your sign-in code", intro: "Enter this code in the TAM Elite app to sign in:", subject: "is your TAM Elite sign-in code" },
+    ar: { title: "رمز تسجيل الدخول", intro: "أدخل هذا الرمز في تطبيق TAM Elite لتسجيل الدخول:", subject: "رمز تسجيل الدخول" },
+  },
+  reset_password: {
+    en: { title: "Reset your password", intro: "Enter this code in the TAM Elite app:", subject: "is your TAM Elite reset code" },
+    ar: { title: "إعادة تعيين كلمة المرور", intro: "أدخل هذا الرمز في تطبيق TAM Elite:", subject: "رمز إعادة التعيين" },
+  },
+};
+
+/** A one-time code (sign-up, sign-in or password reset), in English and Arabic. */
+export function otpEmail(input: { to: string; name: string | null; code: string; minutes: number; purpose: OtpPurpose }): Mail {
   const { name, code, minutes } = input;
-  const text = [
-    `Hello ${name},`,
-    "",
-    `Your TAM Elite password reset code is: ${code}`,
-    `It expires in ${minutes} minutes. If you didn't ask to reset your password, you can ignore this email.`,
-    "",
-    "---",
-    "",
-    `مرحبًا ${name}،`,
-    "",
-    `رمز إعادة تعيين كلمة المرور في TAM Elite هو: ${code}`,
-    `تنتهي صلاحيته خلال ${minutes} دقيقة. إذا لم تطلب إعادة تعيين كلمة المرور، يمكنك تجاهل هذه الرسالة.`,
-  ].join("\n");
+  const t = TEXTS[input.purpose];
+  const hello = { en: name ? `Hello ${name},` : "Hello,", ar: name ? `مرحبًا ${name}،` : "مرحبًا،" };
+  const ignore = {
+    en: `It expires in ${minutes} minutes. Don't share it with anyone. If you didn't ask for it, you can ignore this email.`,
+    ar: `تنتهي صلاحيته خلال ${minutes} دقائق. لا تشاركه مع أحد. إذا لم تطلبه، يمكنك تجاهل هذه الرسالة.`,
+  };
+
+  const text = [hello.en, "", `${t.en.intro} ${code}`, ignore.en, "", "---", "", hello.ar, "", `${t.ar.intro} ${code}`, ignore.ar].join("\n");
 
   const codeBox = `<p style="margin:16px 0;font-family:Consolas,Menlo,monospace;font-size:30px;font-weight:bold;letter-spacing:8px;text-align:center" dir="ltr">${code}</p>`;
   const html = `<!doctype html>
 <html><body style="margin:0;padding:24px;background:#eef2f5;font-family:Arial,Helvetica,sans-serif;color:#13232b">
   <div style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:14px;padding:28px">
     <div dir="ltr" lang="en">
-      <h1 style="margin:0 0 12px;font-size:20px">Reset your password</h1>
-      <p>Hello ${escapeHtml(name)},</p>
-      <p>Enter this code in the TAM Elite app:</p>
+      <h1 style="margin:0 0 12px;font-size:20px">${t.en.title}</h1>
+      <p>${escapeHtml(hello.en)}</p>
+      <p>${t.en.intro}</p>
       ${codeBox}
-      <p style="color:#5b6b7a">It expires in ${minutes} minutes. If you didn't ask to reset your password, you can ignore this email.</p>
+      <p style="color:#5b6b7a">${ignore.en}</p>
     </div>
     <hr style="border:0;border-top:1px solid #dde3ea;margin:24px 0">
     <div dir="rtl" lang="ar" style="text-align:right">
-      <h1 style="margin:0 0 12px;font-size:20px">إعادة تعيين كلمة المرور</h1>
-      <p>مرحبًا ${escapeHtml(name)}،</p>
-      <p>أدخل هذا الرمز في تطبيق TAM Elite:</p>
+      <h1 style="margin:0 0 12px;font-size:20px">${t.ar.title}</h1>
+      <p>${escapeHtml(hello.ar)}</p>
+      <p>${t.ar.intro}</p>
       ${codeBox}
-      <p style="color:#5b6b7a">تنتهي صلاحيته خلال ${minutes} دقيقة. إذا لم تطلب إعادة تعيين كلمة المرور، يمكنك تجاهل هذه الرسالة.</p>
+      <p style="color:#5b6b7a">${ignore.ar}</p>
     </div>
   </div>
 </body></html>`;
 
-  return { to: input.email, subject: `${code} is your TAM Elite reset code · رمز إعادة التعيين`, text, html };
+  return { to: input.to, subject: `${code} ${t.en.subject} · ${t.ar.subject}`, text, html };
 }

@@ -9,7 +9,7 @@ export interface Mail {
 }
 
 /** `sent: false` never throws: callers decide what to tell the admin. */
-export type MailResult = { sent: true } | { sent: false; reason: "not_configured" | "failed" };
+export type MailResult = { sent: true } | { sent: false; reason: "not_configured" | "failed" | "no_email" };
 
 let transporter: Transporter | null = null;
 

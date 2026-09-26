@@ -49,6 +49,7 @@ export async function runMembershipJobs(): Promise<MembershipJobSummary> {
   if (!isMailConfigured()) return { expired, reminders, emailNotConfigured: true, notifications };
 
   for (const m of endingSoon) {
+    if (!m.email) continue; // signed up with a mobile number only: the push and inbox reach them
     const lastDay = m.days_left === 0;
     const kind: ReminderKind = lastDay ? "renewal_last_day" : "renewal_15_days";
     const claim = await claimReminder(m.member_id, kind, m.membership_end, db);

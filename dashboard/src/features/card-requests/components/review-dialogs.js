@@ -128,7 +128,7 @@ export function TemporaryPasswordDialog({ issued, onClose }) {
       ) : (
         <p role="alert" className="mt-3 flex items-start gap-2 rounded-[var(--radius-control)] bg-warning-soft px-3 py-2 text-sm text-warning">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
-          {t(issued.emailDelivery?.error === "failed" ? "emailFailed" : "emailNotConfigured")}
+          {t({ failed: "emailFailed", no_email: "noEmail" }[issued.emailDelivery?.error] ?? "emailNotConfigured")}
         </p>
       )}
       <div className="mt-4 flex justify-end">

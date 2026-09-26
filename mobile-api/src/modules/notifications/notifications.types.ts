@@ -10,7 +10,7 @@ export interface NotificationRow {
   created_at: Date;
 }
 
-/** One inbox item, in the request's language (X-Locale / Accept-Language). */
+/** One inbox item, in the request's language (Accept-Language). */
 export interface InboxItem {
   id: string;
   /** card_approved | membership_renewed | renewal_reminder | membership_expired | admin_message */

@@ -122,8 +122,6 @@ export interface LogEntry {
   statusCode?: number | null;
   memberId?: string | null;
   client?: ClientInfo | null;
-  deviceModel?: string | null;
-  osVersion?: string | null;
   ip?: string | null;
   context?: Record<string, unknown>;
 }
@@ -154,8 +152,8 @@ export async function logError(entry: LogEntry) {
         entry.client?.deviceId ?? null,
         entry.client?.platform ?? null,
         entry.client?.appVersion ?? null,
-        entry.osVersion?.slice(0, 50) ?? null,
-        entry.deviceModel?.slice(0, 100) ?? null,
+        null, // os_version: no longer collected
+        null, // device_model: no longer collected
         entry.client?.locale ?? null,
         entry.ip ?? null,
         req?.headers.get("user-agent")?.slice(0, 500) ?? null,

@@ -35,8 +35,4 @@ export const password = z
 /** Optional label for the signed-in device, e.g. "Mona's phone". */
 export const deviceName = z.string().trim().max(100).optional();
 
-/** Recorded with each sign-in: the phone model ("Pixel 8", "iPhone 15 Pro") and its OS version ("15", "17.5"). */
-export const deviceModel = z.string().trim().max(100).optional();
-export const osVersion = z.string().trim().max(50).optional();
-
 export const toIso = (value: Date | string | null | undefined) => (value ? new Date(value).toISOString() : null);

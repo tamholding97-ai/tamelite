@@ -59,7 +59,8 @@ Fill them in (`nano dashboard-api/.env.production`, etc.):
 | | `FIREBASE_SERVICE_ACCOUNT_FILE` | `/home/tamelite/secrets/firebase-service-account.json` (upload with `scp`, then `chmod 600`) |
 | | `SEED_*` | first admin accounts (a strong `SEED_ADMIN_PASSWORD`, changed after first sign-in) |
 | `mobile-api/.env.production` | `JWT_SECRET` | a **different** `openssl rand -base64 48` |
-| | `GOOGLE_CLIENT_IDS`, `SMTP_*`, `MAIL_FROM` | as in development |
+| | `GOOGLE_CLIENT_IDS`, `SMTP_*`, `MAIL_FROM` | as in development. **SMTP is required**: sign-up and sign-in codes are emailed |
+| | `SMS_PROVIDER`, `SMS_WEBHOOK_URL`, `SMS_WEBHOOK_TOKEN` | once an SMS provider is chosen; until then members sign up with an email (SMS answers `OTP_DELIVERY_UNAVAILABLE`) |
 | | `MIN_APP_VERSION_*`, `LATEST_APP_VERSION_*`, `STORE_URL_*` | when the app is in the stores |
 | | `API_DOCS` | `off` unless you want Swagger public |
 
@@ -87,6 +88,8 @@ certbot --nginx -d admin.yourdomain.com -d api.yourdomain.com -d mobile-api.your
 ```
 
 Certbot adds HTTPS and renews the certificates automatically.
+
+The config also limits requests per client address before they reach the apps: 20 a second (bursts of 60) in general and 2 a second (bursts of 10) on `/api/v1/auth/`. A flooding address gets HTTP 429 with `{ "success": false, "code": "TOO_MANY_REQUESTS" }`. The apps add their own limits per account, email and number. If real users ever hit 429 (many phones share one mobile-network address), raise `rate` / `burst` in the file and run `nginx -t && systemctl reload nginx`.
 
 ## 6. Check
 

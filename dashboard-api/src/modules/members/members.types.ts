@@ -6,7 +6,7 @@ export type MemberSource = (typeof MEMBER_SOURCES)[number];
 export interface MemberRow {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
   phone: string | null;
   status: MemberStatus;
   source: MemberSource;
@@ -32,7 +32,7 @@ export interface MemberRow {
 export interface Member {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
   phone: string | null;
   status: MemberStatus;
   source: MemberSource;

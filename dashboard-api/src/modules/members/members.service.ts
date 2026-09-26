@@ -70,6 +70,7 @@ export async function getMember(id: string, locale: Locale) {
 /** Super admin: change a member's details. Email and mobile number stay unique among members. */
 export async function editMember(id: string, input: UpdateMemberBody, locale: Locale) {
   if (!isUuid(id)) throw notFound();
+  if (!input.email && !input.phone) throw new AppError("EMAIL_OR_PHONE_REQUIRED", "Enter an email or a mobile number");
   await withTransaction(async (tx) => {
     const member = await lockMember(id, tx);
     if (!member) throw notFound();

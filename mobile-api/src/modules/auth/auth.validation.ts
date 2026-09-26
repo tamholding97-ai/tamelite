@@ -1,45 +1,44 @@
 import { z } from "zod";
-import { deviceModel, deviceName, email, osVersion, password, personName, phone } from "@/utils/validation";
+import { deviceName, email, password, personName, phone } from "@/utils/validation";
 
-// The device details every sign-in records (member_sign_ins)
-const device = { deviceName, deviceModel, osVersion };
+// Members are identified by an email OR a mobile number: send exactly one of the two
+// (EMAIL_OR_PHONE_REQUIRED otherwise; checked in the service so the error has its own code).
+const contact = { email: email.optional(), phone: phone.optional() };
+const otpCode = z.string().trim().regex(/^\d{6}$/, "The code has 6 digits");
 
-export const registerBody = z.object({
-  name: personName,
-  email,
-  phone,
-  password,
-  ...device,
-});
+// Sign-up, step 1: sends a code to the email or number. The account exists after step 2.
+export const registerBody = z.object({ name: personName, ...contact, password });
+
+// Sign-up, step 2 / sign-in with a code
+export const verifyCodeBody = z.object({ ...contact, code: otpCode, deviceName });
 
 export const loginBody = z.object({
-  email,
+  ...contact,
   password: z.string().min(1, "Password is required").max(200),
-  ...device,
+  deviceName,
 });
+
+// Sign-in with a code, step 1 (also: forgot password)
+export const contactBody = z.object(contact);
 
 export const googleBody = z.object({
   /** The ID token from Google Sign-In on the phone */
   idToken: z.string().min(20, "idToken is required").max(5000),
-  ...device,
+  deviceName,
 });
 
 export const refreshBody = z.object({ refreshToken: z.string().min(20, "refreshToken is required").max(200) });
 
-export const forgotPasswordBody = z.object({ email });
-
-export const resetPasswordBody = z.object({
-  email,
-  code: z.string().trim().regex(/^\d{6}$/, "The code has 6 digits"),
-  newPassword: password,
-});
+export const resetPasswordBody = z.object({ ...contact, code: otpCode, newPassword: password });
 
 export const changePasswordBody = z.object({
   currentPassword: z.string().min(1, "Current password is required").max(200),
   newPassword: password,
 });
 
+export type ContactInput = z.infer<typeof contactBody>;
 export type RegisterBody = z.infer<typeof registerBody>;
+export type VerifyCodeBody = z.infer<typeof verifyCodeBody>;
 export type LoginBody = z.infer<typeof loginBody>;
 export type GoogleBody = z.infer<typeof googleBody>;
 export type ResetPasswordBody = z.infer<typeof resetPasswordBody>;

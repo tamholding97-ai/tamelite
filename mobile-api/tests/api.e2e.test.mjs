@@ -2,10 +2,13 @@
 //
 //   API_URL=http://localhost:4100 npm test
 //
-// Forgot password and Google sign-in need two stand-ins this file starts itself. Run the API with
-//   SMTP_HOST=127.0.0.1 SMTP_PORT=$TEST_SMTP_PORT                     (a mail catcher: reads the code)
+// Sign-up needs the emailed code, so a mail catcher is required; SMS codes and Google sign-in have
+// their own stand-ins. This file starts all three. Run the API with
+//   SMTP_HOST=127.0.0.1 SMTP_PORT=$TEST_SMTP_PORT                      (mail catcher, required)
+//   SMS_PROVIDER=webhook SMS_WEBHOOK_URL=http://127.0.0.1:$TEST_SMS_PORT/sms   (SMS catcher)
 //   GOOGLE_JWKS_URL=http://127.0.0.1:$TEST_GOOGLE_PORT/certs GOOGLE_CLIENT_IDS=test-client-id
-// and pass the same TEST_SMTP_PORT / TEST_GOOGLE_PORT here; without them those tests are skipped.
+// and pass the same TEST_SMTP_PORT / TEST_SMS_PORT / TEST_GOOGLE_PORT here; without the SMS and Google
+// ones those tests are skipped.
 // TEST_DATABASE_URL (the API's database) also checks the rows in api_error_logs / member_sign_ins, and
 // TEST_MIN_APP_VERSION (the API's MIN_APP_VERSION_ANDROID) checks the forced update.
 //
@@ -20,6 +23,8 @@ import pg from "pg";
 const API_URL = (process.env.API_URL || "http://localhost:4100").replace(/\/$/, "");
 const SMTP_PORT = Number(process.env.TEST_SMTP_PORT) || 0;
 const GOOGLE_PORT = Number(process.env.TEST_GOOGLE_PORT) || 0;
+const SMS_PORT = Number(process.env.TEST_SMS_PORT) || 0;
+if (!SMTP_PORT) throw new Error("Set TEST_SMTP_PORT (and SMTP_HOST/SMTP_PORT on the API): sign-up needs the emailed code");
 const DATABASE_URL = process.env.TEST_DATABASE_URL || "";
 const MIN_APP_VERSION = process.env.TEST_MIN_APP_VERSION || "";
 
@@ -67,17 +72,33 @@ const unique = () => `${Date.now().toString(36)}${(counter++).toString(36)}`;
 const uniquePhone = () => `+974${String(Date.now()).slice(-6)}${String(counter++ % 100).padStart(2, "0")}`;
 const PASSWORD = "Secret123!";
 
+/**
+ * Signs up with an email (code from the mail catcher), then adds a mobile number to the profile,
+ * so most tests have a member with both. `{ phone: null }` keeps them email-only.
+ */
 async function registerMember(overrides = {}) {
-  const body = { name: "App Member", email: `app.${unique()}@example.com`, phone: uniquePhone(), password: PASSWORD, deviceName: "Test phone", ...overrides };
-  const res = await call("POST", "/api/v1/auth/register", { body });
+  const { phone = uniquePhone(), ...rest } = overrides;
+  const body = { name: "App Member", email: `app.${unique()}@example.com`, password: PASSWORD, ...rest };
+  // Sign-ups are limited per client address (the API trusts X-Forwarded-For from its proxy)
+  const headers = { "X-Forwarded-For": `10.${counter % 250}.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` };
+  const sent = await call("POST", "/api/v1/auth/register", { body, headers });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  const code = await emailCode(body.email);
+  const res = await call("POST", "/api/v1/auth/register/verify", { body: { email: body.email, code, deviceName: "Test phone" }, headers });
   assert.equal(res.status, 201, JSON.stringify(res.body));
-  return { ...body, auth: res.body.data };
+  if (phone) {
+    const added = await call("PATCH", "/api/v1/profile", { token: res.body.data.accessToken, body: { phone } });
+    assert.equal(added.status, 200, JSON.stringify(added.body));
+  }
+  return { ...body, phone: phone ? phone.replace(/[^\d+]/g, "") : null, auth: res.body.data };
 }
 
 // ---------------------------------------------------------------- stand-ins: mail catcher, Google keys
 
 const inbox = []; // { to, raw }
+const smsInbox = []; // { to, message }
 let smtpServer;
+let smsServer;
 let googleServer;
 let googleKey;
 
@@ -124,6 +145,19 @@ function startSmtp(port) {
   return new Promise((resolve) => smtpServer.listen(port, "127.0.0.1", resolve));
 }
 
+function startSms(port) {
+  smsServer = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (c) => (raw += c));
+    req.on("end", () => {
+      smsInbox.push({ ...JSON.parse(raw), auth: req.headers.authorization ?? null });
+      res.setHeader("Content-Type", "application/json");
+      res.end('{"ok":true}');
+    });
+  });
+  return new Promise((resolve) => smsServer.listen(port, "127.0.0.1", resolve));
+}
+
 async function startGoogle(port) {
   const { publicKey, privateKey } = await generateKeyPair("RS256");
   const jwk = { ...(await exportJWK(publicKey)), kid: "test-key", alg: "RS256", use: "sig" };
@@ -147,30 +181,72 @@ function googleIdToken({ sub, email, name = "Google Person", verified = true, au
     .sign(googleKey);
 }
 
-/** The 6-digit code from the newest reset email to `email`. */
-async function latestResetCode(email) {
+/** The code from the newest email to `email` (after `skip` earlier ones). */
+async function emailCode(email, skip = 0) {
   for (let i = 0; i < 50; i++) {
-    const mail = [...inbox].reverse().find((m) => m.to === email.toLowerCase() && /reset code is: \d{6}/.test(m.raw));
-    if (mail) return mail.raw.match(/reset code is: (\d{6})/)[1];
+    const mails = inbox.filter((m) => m.to === email.toLowerCase());
+    if (mails.length > skip) {
+      // Quoted-printable may fold long lines: unfold before reading the code
+      const text = mails.at(-1).raw.replace(/=\r?\n/g, "");
+      return text.match(/TAM Elite app[^:]*: (\d{6})/)[1];
+    }
     await new Promise((r) => setTimeout(r, 100));
   }
-  throw new Error(`no reset email for ${email}`);
+  throw new Error(`no email for ${email}`);
+}
+const emailCount = (email) => inbox.filter((m) => m.to === email.toLowerCase()).length;
+
+/** The code from the newest SMS to `phone` (after `skip` earlier ones). */
+async function smsCode(phone, skip = 0) {
+  for (let i = 0; i < 50; i++) {
+    const messages = smsInbox.filter((m) => m.to === phone);
+    if (messages.length > skip) return messages.at(-1).message.match(/(\d{6})/)[1];
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`no SMS for ${phone}`);
 }
 
 before(async () => {
-  if (SMTP_PORT) await startSmtp(SMTP_PORT);
+  await startSmtp(SMTP_PORT);
+  if (SMS_PORT) await startSms(SMS_PORT);
   if (GOOGLE_PORT) await startGoogle(GOOGLE_PORT);
 });
 after(() => {
   smtpServer?.close();
+  smsServer?.close();
   googleServer?.close();
 });
 
 // ---------------------------------------------------------------- tests
 
 describe("register", () => {
+  test("email: a code first, then the account (waiting) and tokens", async () => {
+    const email = `two.step.${unique()}@example.com`;
+    const sent = await call("POST", "/api/v1/auth/register", { body: { name: "Two Step", email, password: PASSWORD } });
+    assert.equal(sent.status, 200, JSON.stringify(sent.body));
+    assert.deepEqual(sent.body.data, { otpSent: true, channel: "email", destination: `tw***@example.com`, expiresInSeconds: 600, resendAfterSeconds: 60 });
+    // No account until the code is entered
+    expectError(await call("POST", "/api/v1/auth/login", { body: { email, password: PASSWORD } }), 400, "INVALID_CREDENTIALS");
+    // Tapping again right away sends nothing new and answers the same, with the seconds left
+    const again = await call("POST", "/api/v1/auth/register", { body: { name: "Two Step", email, password: PASSWORD } });
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.ok(again.body.data.resendAfterSeconds > 0 && again.body.data.resendAfterSeconds <= 60);
+
+    const code = await emailCode(email);
+    const wrong = code === "000000" ? "111111" : "000000";
+    expectError(await call("POST", "/api/v1/auth/register/verify", { body: { email, code: wrong } }), 400, "OTP_INVALID");
+    const res = await call("POST", "/api/v1/auth/register/verify", { body: { email, code } });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    expectError(await call("POST", "/api/v1/auth/register/verify", { body: { email, code } }), 400, "OTP_INVALID"); // used
+    assert.equal(res.body.data.member.email, email);
+    assert.equal(res.body.data.member.phone, null);
+    assert.equal(res.body.data.member.emailVerified, true);
+    assert.equal(res.body.data.member.phoneVerified, false);
+    assert.equal((await call("POST", "/api/v1/auth/login", { body: { email, password: PASSWORD } })).status, 200);
+  });
+
   test("creates a waiting member and signs them in", async () => {
-    const m = await registerMember({ phone: "+974 55" + String(Date.now()).slice(-6) });
+    const m = await registerMember({ phone: null });
     const { auth } = m;
     assert.equal(auth.tokenType, "Bearer");
     assert.ok(auth.accessToken && auth.refreshToken);
@@ -178,7 +254,6 @@ describe("register", () => {
     assert.ok(Date.parse(auth.refreshTokenExpiresAt) > Date.now() + 29 * 86_400_000);
     assert.equal(auth.mustChangePassword, false);
     assert.equal(auth.member.email, m.email);
-    assert.equal(auth.member.phone, m.phone.replace(/\s/g, ""), "phone stored without spaces");
     assert.equal(auth.member.status, "waiting");
     assert.equal(auth.member.source, "mobile_app");
     assert.equal(auth.member.card.number, null);
@@ -187,19 +262,107 @@ describe("register", () => {
     assert.equal(auth.member.password_hash, undefined);
   });
 
-  test("email and mobile number must be free; field rules", async () => {
+  test("email or mobile number (exactly one) must be free; field rules", async () => {
     const m = await registerMember();
-    const body = { name: "Someone", email: `other.${unique()}@example.com`, phone: uniquePhone(), password: PASSWORD };
+    const body = { name: "Someone", email: `other.${unique()}@example.com`, password: PASSWORD };
     expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, email: m.email.toUpperCase() } }), 400, "EMAIL_ALREADY_EXISTS");
-    expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, phone: m.phone } }), 400, "PHONE_ALREADY_EXISTS");
+    expectError(await call("POST", "/api/v1/auth/register", { body: { name: "Someone", phone: m.phone, password: PASSWORD } }), 400, "PHONE_ALREADY_EXISTS");
+    expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, phone: uniquePhone() } }), 400, "EMAIL_OR_PHONE_REQUIRED");
+    expectError(await call("POST", "/api/v1/auth/register", { body: { name: "Someone", password: PASSWORD } }), 400, "EMAIL_OR_PHONE_REQUIRED");
     expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, email: "nope" } }), 400, "INVALID_EMAIL");
     for (const weak of ["Sh0rt!", "lowercase1!", "UPPERCASE1!", "NoNumbers!", "NoSymbol123", " Spaces12! "]) {
       expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, password: weak } }), 400, "WEAK_PASSWORD");
     }
     expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, password: undefined } }), 400, "VALIDATION_ERROR");
     expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, name: "x".repeat(101) } }), 400, "VALIDATION_ERROR");
-    expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, phone: "12345" } }), 400, "VALIDATION_ERROR");
+    expectError(await call("POST", "/api/v1/auth/register", { body: { name: "Someone", phone: "12345", password: PASSWORD } }), 400, "VALIDATION_ERROR");
     expectError(await call("POST", "/api/v1/auth/register", { body: "{not json" }), 400, "INVALID_REQUEST");
+  });
+});
+
+describe("mobile number and sign-in codes", { skip: !SMS_PORT && "set TEST_SMS_PORT (and SMS_PROVIDER=webhook on the API)" }, () => {
+  test("sign up with a mobile number: code by SMS, then password or code sign-in", async () => {
+    const phone = uniquePhone();
+    const spaced = `${phone.slice(0, 4)} ${phone.slice(4, 8)}-${phone.slice(8)}`;
+    const sent = await call("POST", "/api/v1/auth/register", { body: { name: "Phone Only", phone: spaced, password: PASSWORD }, headers: { "Accept-Language": "ar" } });
+    assert.equal(sent.status, 200, JSON.stringify(sent.body));
+    assert.equal(sent.body.data.channel, "sms");
+    assert.match(sent.body.data.destination, /^\+974\*+\d{3}$/);
+    const code = await smsCode(phone);
+    assert.match(smsInbox.at(-1).message, /رمز التحقق/, "SMS in the app's language");
+
+    const res = await call("POST", "/api/v1/auth/register/verify", { body: { phone: spaced, code } });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.equal(res.body.data.member.email, null);
+    assert.equal(res.body.data.member.phone, phone);
+    assert.equal(res.body.data.member.phoneVerified, true);
+
+    // Password sign-in with the number
+    assert.equal((await call("POST", "/api/v1/auth/login", { body: { phone, password: PASSWORD } })).status, 200);
+    expectError(await call("POST", "/api/v1/auth/login", { body: { phone, password: "Wrong1234!" } }), 400, "INVALID_CREDENTIALS");
+
+    // Code sign-in with the number
+    const before = smsInbox.filter((m) => m.to === phone).length;
+    const otp = await call("POST", "/api/v1/auth/otp/send", { body: { phone } });
+    assert.equal(otp.body.data.channel, "sms");
+    const signInCode = await smsCode(phone, before);
+    const wrong = signInCode === "000000" ? "111111" : "000000";
+    expectError(await call("POST", "/api/v1/auth/otp/verify", { body: { phone, code: wrong } }), 400, "OTP_INVALID");
+    const signedIn = await call("POST", "/api/v1/auth/otp/verify", { body: { phone, code: signInCode, deviceName: "SMS phone" } });
+    assert.equal(signedIn.status, 200, JSON.stringify(signedIn.body));
+    assert.equal(signedIn.body.data.member.id, res.body.data.member.id);
+
+    // Forgot password by SMS
+    const beforeReset = smsInbox.filter((m) => m.to === phone).length;
+    assert.equal((await call("POST", "/api/v1/auth/forgot-password", { body: { phone } })).body.data.channel, "sms");
+    const resetCode = await smsCode(phone, beforeReset);
+    assert.deepEqual((await call("POST", "/api/v1/auth/reset-password", { body: { phone, code: resetCode, newPassword: "Reset1234!" } })).body.data, { passwordReset: true });
+    assert.equal((await call("POST", "/api/v1/auth/login", { body: { phone, password: "Reset1234!" } })).status, 200);
+  });
+});
+
+describe("sign in with a code by email", () => {
+  test("same answer without an account; code signs in; 5 wrong tries end a code", async () => {
+    const nobody = await call("POST", "/api/v1/auth/otp/send", { body: { email: `nobody.${unique()}@example.com` } });
+    assert.equal(nobody.status, 200);
+    assert.equal(nobody.body.data.otpSent, true);
+
+    const m = await registerMember({ phone: null });
+    const before = emailCount(m.email);
+    assert.equal((await call("POST", "/api/v1/auth/otp/send", { body: { email: m.email.toUpperCase() } })).status, 200);
+    const code = await emailCode(m.email, before);
+    assert.equal((await call("POST", "/api/v1/auth/otp/send", { body: { email: m.email } })).status, 200); // double tap: no new code
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(emailCount(m.email), before + 1, "only one code emailed");
+    const wrong = code === "000000" ? "111111" : "000000";
+    for (let i = 0; i < 5; i++) await call("POST", "/api/v1/auth/otp/verify", { body: { email: m.email, code: wrong } });
+    expectError(await call("POST", "/api/v1/auth/otp/verify", { body: { email: m.email, code } }), 400, "OTP_INVALID");
+    expectError(await call("POST", "/api/v1/auth/otp/verify", { body: { email: m.email, phone: "+97455000000", code } }), 400, "EMAIL_OR_PHONE_REQUIRED");
+  });
+
+  test("five taps at the same moment send one code", async () => {
+    const m = await registerMember({ phone: null });
+    const before = emailCount(m.email);
+    const answers = await Promise.all(Array.from({ length: 5 }, () => call("POST", "/api/v1/auth/otp/send", { body: { email: m.email } })));
+    assert.ok(answers.every((a) => a.status === 200 && a.body.data.otpSent), JSON.stringify(answers.map((a) => a.body)));
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(emailCount(m.email), before + 1, "one email, not five");
+    const code = await emailCode(m.email, before);
+    assert.equal((await call("POST", "/api/v1/auth/otp/verify", { body: { email: m.email, code } })).status, 200, "and that code works");
+  });
+
+  test("a code sign-in works and is recorded", async () => {
+    const m = await registerMember({ phone: null });
+    const before = emailCount(m.email);
+    await call("POST", "/api/v1/auth/otp/send", { body: { email: m.email } });
+    const code = await emailCode(m.email, before);
+    const res = await call("POST", "/api/v1/auth/otp/verify", { body: { email: m.email, code } });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.data.member.id, m.auth.member.id);
+    if (DATABASE_URL) {
+      const [row] = await sql("SELECT method, success FROM member_sign_ins WHERE member_id = $1 ORDER BY created_at DESC LIMIT 1", [m.auth.member.id]);
+      assert.deepEqual({ ...row }, { method: "otp", success: true });
+    }
   });
 });
 
@@ -232,34 +395,34 @@ describe("login and profile", () => {
 
 describe("language", () => {
   // The reply language shows in localized content (card type names), which needs a member with a
-  // card from the dashboard; this only checks that any X-Locale value is safe.
-  test("any X-Locale / Accept-Language value is accepted safely", async () => {
+  // card from the dashboard; this only checks that any Accept-Language value is safe.
+  test("any Accept-Language value is accepted safely", async () => {
     const m = await registerMember();
     const bad = (headers) => call("POST", "/api/v1/auth/login", { body: { email: m.email, password: "Wrong1234" }, headers });
-    for (const headers of [{ "X-Locale": "ar" }, { "X-Locale": "AR-qa" }, { "X-Locale": "fr" }, { "Accept-Language": "ar" }]) {
+    for (const headers of [{ "Accept-Language": "ar" }, { "Accept-Language": "AR-qa,en;q=0.5" }, { "Accept-Language": "fr" }, { "Accept-Language": "" }]) {
       expectError(await bad(headers), 400, "INVALID_CREDENTIALS");
     }
   });
 });
 
 describe("replies in the app's language", () => {
-  test("errors and labels come back in Arabic with X-Locale: ar", async () => {
+  test("errors and labels come back in Arabic with Accept-Language: ar", async () => {
     const m = await registerMember();
-    const wrong = await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: "Wrong1234!" }, headers: { "X-Locale": "ar" } });
+    const wrong = await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: "Wrong1234!" }, headers: { "Accept-Language": "ar" } });
     expectError(wrong, 400, "INVALID_CREDENTIALS");
-    assert.equal(wrong.body.message, "البريد الإلكتروني أو كلمة المرور غير صحيحة.");
-    const en = await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: "Wrong1234!" }, headers: { "X-Locale": "en" } });
-    assert.equal(en.body.message, "Email or password is incorrect.");
+    assert.equal(wrong.body.message, "البريد الإلكتروني أو رقم الجوال أو كلمة المرور غير صحيحة.");
+    const en = await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: "Wrong1234!" }, headers: { "Accept-Language": "en" } });
+    assert.equal(en.body.message, "The email, mobile number or password is incorrect.");
 
-    const missing = await call("POST", "/api/v1/auth/register", { body: { email: `x.${unique()}@example.com` }, headers: { "X-Locale": "ar" } });
+    const missing = await call("POST", "/api/v1/auth/register", { body: { email: `x.${unique()}@example.com` }, headers: { "Accept-Language": "ar" } });
     expectError(missing, 400, "VALIDATION_ERROR");
     assert.equal(missing.body.message, "الاسم: مطلوب");
 
-    const profile = await call("GET", "/api/v1/profile", { token: m.auth.accessToken, headers: { "X-Locale": "ar" } });
+    const profile = await call("GET", "/api/v1/profile", { token: m.auth.accessToken, headers: { "Accept-Language": "ar" } });
     assert.equal(profile.body.data.statusLabel, "بانتظار البطاقة");
     assert.equal(profile.body.data.sourceLabel, "التسجيل عبر التطبيق");
 
-    const noAuth = await call("GET", "/api/v1/profile", { headers: { "X-Locale": "ar" } });
+    const noAuth = await call("GET", "/api/v1/profile", { headers: { "Accept-Language": "ar" } });
     expectError(noAuth, 401, "AUTH_REQUIRED");
     assert.equal(noAuth.body.message, "يرجى تسجيل الدخول.");
   });
@@ -316,45 +479,50 @@ describe("change password", () => {
   });
 });
 
-describe("forgot password", { skip: !SMTP_PORT && "set TEST_SMTP_PORT (and SMTP_HOST/PORT on the API) to run" }, () => {
+describe("forgot password", () => {
   test("unknown emails get the same answer", async () => {
     const res = await call("POST", "/api/v1/auth/forgot-password", { body: { email: `nobody.${unique()}@example.com` } });
-    assert.deepEqual(res.body.data, { sent: true, expiresInMinutes: 15 });
+    assert.equal(res.body.data.sent, true);
+    assert.equal(res.body.data.channel, "email");
   });
 
   test("code by email, wrong codes counted, new password signs everyone out", async () => {
     const m = await registerMember();
+    const before = emailCount(m.email);
     assert.equal((await call("POST", "/api/v1/auth/forgot-password", { body: { email: m.email } })).status, 200);
-    const code = await latestResetCode(m.email);
+    const code = await emailCode(m.email, before);
     assert.match(code, /^\d{6}$/);
 
     const wrong = code === "000000" ? "111111" : "000000";
     const url = "/api/v1/auth/reset-password";
-    expectError(await call("POST", url, { body: { email: m.email, code: wrong, newPassword: "Reset1234!" } }), 400, "RESET_CODE_INVALID");
+    expectError(await call("POST", url, { body: { email: m.email, code: wrong, newPassword: "Reset1234!" } }), 400, "OTP_INVALID");
     expectError(await call("POST", url, { body: { email: m.email, code: "12ab56", newPassword: "Reset1234!" } }), 400, "VALIDATION_ERROR");
 
     const done = await call("POST", url, { body: { email: m.email, code, newPassword: "Reset1234!" } });
     assert.deepEqual(done.body.data, { passwordReset: true });
     // Single use, and every device is signed out
-    expectError(await call("POST", url, { body: { email: m.email, code, newPassword: "Again1234!" } }), 400, "RESET_CODE_INVALID");
+    expectError(await call("POST", url, { body: { email: m.email, code, newPassword: "Again1234!" } }), 400, "OTP_INVALID");
     expectError(await call("POST", "/api/v1/auth/refresh", { body: { refreshToken: m.auth.refreshToken } }), 401, "REFRESH_TOKEN_INVALID");
     assert.equal((await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: "Reset1234!" } })).status, 200);
   });
 
   test("a code stops working after 5 wrong tries, and a new request replaces the old code", async () => {
     const m = await registerMember();
+    const count = emailCount(m.email);
     await call("POST", "/api/v1/auth/forgot-password", { body: { email: m.email } });
-    const first = await latestResetCode(m.email);
+    const first = await emailCode(m.email, count);
     const wrong = first === "000000" ? "111111" : "000000";
     for (let i = 0; i < 5; i++) {
       await call("POST", "/api/v1/auth/reset-password", { body: { email: m.email, code: wrong, newPassword: "Reset1234!" } });
     }
-    expectError(await call("POST", "/api/v1/auth/reset-password", { body: { email: m.email, code: first, newPassword: "Reset1234!" } }), 400, "RESET_CODE_INVALID");
+    expectError(await call("POST", "/api/v1/auth/reset-password", { body: { email: m.email, code: first, newPassword: "Reset1234!" } }), 400, "OTP_INVALID");
 
-    const before = inbox.length;
-    await call("POST", "/api/v1/auth/forgot-password", { body: { email: m.email } });
-    while (inbox.length === before) await new Promise((r) => setTimeout(r, 50));
-    const second = await latestResetCode(m.email);
+    // A new code after the resend wait (the old one is replaced)
+    await sql?.("UPDATE member_otps SET created_at = created_at - interval '2 minutes' WHERE destination = $1", [m.email]).catch(() => {});
+    const before = emailCount(m.email);
+    const again = await call("POST", "/api/v1/auth/forgot-password", { body: { email: m.email } });
+    if (again.body.data.resendAfterSeconds < 60) return; // without TEST_DATABASE_URL the wait can't be skipped
+    const second = await emailCode(m.email, before);
     assert.equal((await call("POST", "/api/v1/auth/reset-password", { body: { email: m.email, code: second, newPassword: "Reset1234!" } })).status, 200);
   });
 });
@@ -414,7 +582,7 @@ const deviceHeaders = (deviceId, extra = {}) => ({
   "X-Device-Id": deviceId,
   "X-Platform": "android",
   "X-App-Version": "2.4.1",
-  "X-Locale": "en",
+  "Accept-Language": "en",
   ...extra,
 });
 const fcm = () => `fcm-${unique()}-${"x".repeat(40)}`;
@@ -462,12 +630,12 @@ describe("devices (FCM)", () => {
     const phone = `phone-${unique()}`;
     const tablet = `tablet-${unique()}`;
     await call("POST", "/api/v1/devices/register", { token, body: { fcmToken: fcm() }, headers: deviceHeaders(phone) });
-    await call("POST", "/api/v1/devices/register", { token, body: { fcmToken: fcm() }, headers: deviceHeaders(tablet, { "X-Platform": "ios", "X-Locale": "ar" }) });
+    await call("POST", "/api/v1/devices/register", { token, body: { fcmToken: fcm() }, headers: deviceHeaders(tablet, { "X-Platform": "ios", "Accept-Language": "ar" }) });
 
     // The app updated itself: any signed-in request with the new header updates the device
-    await call("GET", "/api/v1/profile", { token, headers: deviceHeaders(phone, { "X-App-Version": "3.0.0", "X-Locale": "ar" }) });
+    await call("GET", "/api/v1/profile", { token, headers: deviceHeaders(phone, { "X-App-Version": "3.0.0", "Accept-Language": "ar" }) });
     // Only X-Device-Id here: every header sent is taken as the app's current state
-    const devices = await myDevices(token, { "X-Device-Id": phone });
+    const devices = await myDevices(token, { "X-Device-Id": phone, "Accept-Language": "ar" });
     assert.equal(devices.length, 2);
     const byId = Object.fromEntries(devices.map((d) => [d.deviceId, d]));
     assert.equal(byId[phone].appVersion, "3.0.0");
@@ -601,8 +769,8 @@ describe("app version and error tracking", () => {
     const m = await registerMember();
     const res = await call("POST", "/api/v1/app/errors", {
       token: m.auth.accessToken,
-      headers: { "X-Device-Id": deviceId, "X-Platform": "android", "X-App-Version": "2.4.1", "X-Locale": "ar" },
-      body: { level: "crash", code: "PROFILE_PARSE_FAILED", message: "type 'Null' is not a subtype of type 'String'", screen: "ProfileScreen", deviceModel: "Pixel 8", osVersion: "15" },
+      headers: { "X-Device-Id": deviceId, "X-Platform": "android", "X-App-Version": "2.4.1", "Accept-Language": "ar" },
+      body: { level: "crash", code: "PROFILE_PARSE_FAILED", message: "type 'Null' is not a subtype of type 'String'", screen: "ProfileScreen" },
     });
     assert.equal(res.status, 201, JSON.stringify(res.body));
     expectError(await call("POST", "/api/v1/app/errors", { body: { level: "boom" } }), 400, "VALIDATION_ERROR");
@@ -612,8 +780,6 @@ describe("app version and error tracking", () => {
     assert.equal(row.category, "client_crash");
     assert.equal(row.severity, "critical");
     assert.equal(row.member_id, m.auth.member.id);
-    assert.equal(row.device_model, "Pixel 8");
-    assert.equal(row.os_version, "15");
     assert.equal(row.app_version, "2.4.1");
     assert.equal(row.locale, "ar");
     assert.equal(row.context.screen, "ProfileScreen");
@@ -621,7 +787,7 @@ describe("app version and error tracking", () => {
 
   test("API errors are logged with their category and the app details", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, async () => {
     const deviceId = `log-${unique()}`;
-    const headers = { "X-Device-Id": deviceId, "X-Platform": "ios", "X-App-Version": "3.1.0", "X-Locale": "en" };
+    const headers = { "X-Device-Id": deviceId, "X-Platform": "ios", "X-App-Version": "3.1.0", "Accept-Language": "en" };
     await call("POST", "/api/v1/auth/login", { body: { email: `ghost.${unique()}@example.com`, password: "Whatever1!" }, headers });
     await call("GET", "/api/v1/profile", { headers });
     await call("POST", "/api/v1/auth/register", { body: { name: "No Email" }, headers });
@@ -637,19 +803,18 @@ describe("app version and error tracking", () => {
     assert.ok(rows.every((r) => r.api_version === "v1" && r.platform === "ios" && r.app_version === "3.1.0"));
   });
 
-  test("every sign-in is recorded with the device, OS and app version", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, async () => {
+  test("every sign-in is recorded with the device and app version", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, async () => {
     const deviceId = `signin-${unique()}`;
-    const headers = { "X-Device-Id": deviceId, "X-Platform": "android", "X-App-Version": "2.5.0", "X-Locale": "ar" };
+    const headers = { "X-Device-Id": deviceId, "X-Platform": "android", "X-App-Version": "2.5.0", "Accept-Language": "ar" };
     const m = await registerMember();
     await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: "Wrong1234!" }, headers });
-    const ok = await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: PASSWORD, deviceModel: "Galaxy S24", osVersion: "14" }, headers });
+    const ok = await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: PASSWORD }, headers });
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
     const rows = await sql("SELECT * FROM member_sign_ins WHERE device_id = $1 ORDER BY created_at", [deviceId]);
     assert.deepEqual(rows.map((r) => [r.method, r.success, r.failure_code]), [["password", false, "INVALID_CREDENTIALS"], ["password", true, null]]);
     const good = rows[1];
     assert.equal(good.member_id, m.auth.member.id);
-    assert.equal(good.device_model, "Galaxy S24");
-    assert.equal(good.os_version, "14");
+    assert.equal(good.device_model, null, "no longer collected");
     assert.equal(good.app_version, "2.5.0");
     assert.equal(good.platform, "android");
     assert.equal(good.locale, "ar");
@@ -708,6 +873,9 @@ describe("docs", () => {
     assert.equal(spec.openapi, "3.0.3");
     for (const path of [
       "/api/v1/auth/register",
+      "/api/v1/auth/register/verify",
+      "/api/v1/auth/otp/send",
+      "/api/v1/auth/otp/verify",
       "/api/v1/auth/login",
       "/api/v1/auth/google",
       "/api/v1/auth/refresh",

@@ -76,7 +76,7 @@ export function expireEndedMemberships(q: Queryable) {
 export interface ReminderCandidate {
   member_id: string;
   name: string;
-  email: string;
+  email: string | null;
   card_number: string | null;
   membership_end: string;
   days_left: number;
