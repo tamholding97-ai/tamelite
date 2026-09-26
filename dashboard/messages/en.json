@@ -83,7 +83,46 @@
     "demoHint": "Demo account:",
     "brandLine": "Members, cards, partners and payments for TAM Elite in one place.",
     "brandSub": "Available in English and Arabic.",
-    "sessionExpired": "Your session ended. Sign in again to continue."
+    "sessionExpired": "Your session ended. Sign in again to continue.",
+    "forgotLink": "Forgot password?",
+    "backToSignIn": "Back to sign in",
+    "newPassword": "New password",
+    "confirmPassword": "Confirm new password",
+    "accountMenu": "Account menu",
+    "forgot": {
+      "title": "Forgot your password?",
+      "subtitle": "Enter your admin email and we'll send you a link to choose a new password.",
+      "submit": "Send reset link",
+      "sentTitle": "Check your email",
+      "sent": "If {email} belongs to an active admin account, a reset link is on its way. It works once, for 30 minutes. Check your spam folder if it doesn't arrive."
+    },
+    "reset": {
+      "title": "Choose a new password",
+      "subtitle": "Enter a new password for your dashboard account.",
+      "submit": "Save new password",
+      "doneTitle": "Password changed",
+      "done": "Your password has been changed and you've been signed out on every device. Sign in with your new password.",
+      "invalidTitle": "This link doesn't work",
+      "invalid": "It has expired, was already used, or a newer link was sent. Ask for a new one.",
+      "requestNew": "Send a new link"
+    },
+    "changePassword": {
+      "menu": "Change password",
+      "title": "Change password",
+      "description": "You'll stay signed in here. Other devices and browsers will be signed out.",
+      "current": "Current password",
+      "submit": "Change password",
+      "done": "Password changed. Other sessions have been signed out."
+    },
+    "rules": {
+      "length": "8 to 72 characters",
+      "upper": "An uppercase letter",
+      "lower": "A lowercase letter",
+      "number": "A number",
+      "symbol": "A symbol, e.g. ! @ # ?",
+      "met": "(done)",
+      "notMet": "(missing)"
+    }
   },
   "validation": {
     "required": "This field is required.",
@@ -92,7 +131,9 @@
     "min": "Must be at least {min}.",
     "max": "Must be {max} or less.",
     "phone": "Enter a valid mobile number (7–15 digits).",
-    "maxLength": "Use {max} characters or fewer."
+    "maxLength": "Use {max} characters or fewer.",
+    "passwordMismatch": "The passwords don't match.",
+    "weakPassword": "Use a stronger password (see the checklist)."
   },
   "errors": {
     "UNKNOWN_ERROR": "Something went wrong. Try again in a moment.",
@@ -138,7 +179,11 @@
     "MEMBER_HAS_NO_CARD": "Give this member a card type before renewing.",
     "MEMBER_CANNOT_RECEIVE": "Suspended and deactivated members don't receive notifications.",
     "NOTIFICATION_NOT_FOUND": "Message not found.",
-    "MEMBERSHIP_PERIOD_REQUIRED": "Choose a membership period for a paid card type."
+    "MEMBERSHIP_PERIOD_REQUIRED": "Choose a membership period for a paid card type.",
+    "CURRENT_PASSWORD_INCORRECT": "Current password is incorrect.",
+    "PASSWORD_UNCHANGED": "The new password must be different from the current one.",
+    "WEAK_PASSWORD": "Use a stronger password (see the checklist).",
+    "RESET_LINK_INVALID": "This link has expired or was already used. Ask for a new one."
   },
   "overview": {
     "loadFailed": "Overview didn't load",

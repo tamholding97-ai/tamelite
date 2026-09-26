@@ -20,16 +20,16 @@ export async function signAccessToken(userId: string) {
   return { token, expiresIn };
 }
 
-/** Returns the user id, or throws 401 TOKEN_EXPIRED / TOKEN_INVALID. */
-export async function verifyAccessToken(token: string): Promise<string> {
+/** Returns the user id and when the token was issued (seconds), or throws 401 TOKEN_EXPIRED / TOKEN_INVALID. */
+export async function verifyAccessToken(token: string): Promise<{ userId: string; issuedAt: number }> {
   try {
     const { payload } = await jwtVerify(token, secret(), {
       issuer: ISSUER,
       audience: AUDIENCE,
       algorithms: ["HS256"],
     });
-    if (!payload.sub) throw Errors.tokenInvalid();
-    return payload.sub;
+    if (!payload.sub || typeof payload.iat !== "number") throw Errors.tokenInvalid();
+    return { userId: payload.sub, issuedAt: payload.iat };
   } catch (error) {
     if (error instanceof joseErrors.JWTExpired) throw Errors.tokenExpired();
     throw Errors.tokenInvalid();

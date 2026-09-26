@@ -69,6 +69,12 @@ export function AuthProvider({ children }) {
     return me;
   }, []);
 
+  // Other sessions end; this one continues with the new token the API returns
+  const changePassword = useCallback(async (currentPassword, newPassword) => {
+    const { accessToken } = await authService.changePassword(currentPassword, newPassword);
+    setToken(accessToken);
+  }, []);
+
   // Re-read the signed-in user, e.g. after their role's permissions change
   const refresh = useCallback(async () => {
     const me = await authService.me();
@@ -98,8 +104,8 @@ export function AuthProvider({ children }) {
   );
 
   const value = useMemo(
-    () => ({ user, status, login, logout, refresh, can }),
-    [user, status, login, logout, refresh, can],
+    () => ({ user, status, login, logout, refresh, can, changePassword }),
+    [user, status, login, logout, refresh, can, changePassword],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

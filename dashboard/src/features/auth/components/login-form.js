@@ -4,7 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useTranslations } from "next-intl";
-import { useRouter } from "@/i18n/navigation";
+import { Link, useRouter } from "@/i18n/navigation";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -63,6 +63,9 @@ export function LoginForm() {
           {...register("password")}
         />
       </Field>
+      <Link href="/forgot-password" className="-mt-2 self-end text-[13px] font-medium text-brand hover:underline">
+        {t("auth.forgotLink")}
+      </Link>
 
       {errors.root && (
         <p role="alert" className="rounded-[var(--radius-control)] bg-danger-soft px-3 py-2 text-sm text-danger">

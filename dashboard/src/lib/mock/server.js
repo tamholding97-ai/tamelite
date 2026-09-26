@@ -127,6 +127,34 @@ const routes = [
     },
   },
   {
+    method: "POST",
+    pattern: /^\/api\/v1\/auth\/change-password$/,
+    handler: ({ token, body }) => {
+      if (!currentUser(token)) return fail("TOKEN_INVALID", "Access token invalid", 401);
+      if (body?.currentPassword !== db.DEMO_CREDENTIALS.password) return fail("CURRENT_PASSWORD_INCORRECT", "Current password is incorrect");
+      if (body.newPassword === body.currentPassword) return fail("PASSWORD_UNCHANGED", "The new password must be different");
+      db.DEMO_CREDENTIALS.password = body.newPassword; // demo accounts share one password
+      return ok({ passwordChanged: true, accessToken: token, tokenType: "Bearer", expiresIn: 28800 });
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/v1\/auth\/forgot-password$/,
+    public: true,
+    handler: () => ok({ sent: true }),
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/v1\/auth\/reset-password$/,
+    public: true,
+    // Demo: the link /reset-password?token=demo-reset-token-0000000000 works
+    handler: ({ body }) => {
+      if (body?.token !== "demo-reset-token-0000000000") return fail("RESET_LINK_INVALID", "This link has expired or was already used");
+      db.DEMO_CREDENTIALS.password = body.newPassword;
+      return ok({ passwordReset: true });
+    },
+  },
+  {
     method: "GET",
     pattern: /^\/api\/v1\/auth\/me$/,
     handler: ({ token, locale }) => {

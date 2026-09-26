@@ -1,8 +1,10 @@
 import type { NextRequest } from "next/server";
 import { parseBody, publicRoute, route } from "@/middleware/route";
 import { ok } from "@/lib/response";
-import { login as loginUser, me as currentUser } from "./auth.service";
-import { loginBody } from "./auth.validation";
+import { changePassword as changeMyPassword, forgotPassword as sendResetLink, login as loginUser, me as currentUser, resetPassword as setNewPassword } from "./auth.service";
+import { changePasswordBody, forgotPasswordBody, loginBody, resetPasswordBody } from "./auth.validation";
+
+const NEW_PASSWORD = { newPassword: "WEAK_PASSWORD" };
 
 function clientIp(req: NextRequest) {
   return req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || req.headers.get("x-real-ip") || "unknown";
@@ -16,3 +18,19 @@ export const login = publicRoute(async ({ req }) => {
 
 // GET /api/v1/auth/me  -> the signed-in admin, their role and permission keys
 export const me = route(async ({ user, locale }) => ok(currentUser(user, locale)));
+
+// POST /api/v1/auth/change-password  { currentPassword, newPassword }  (signed in)
+// -> { passwordChanged, accessToken, … }: other sessions end, this one continues with the new token
+export const changePassword = route(async ({ req, user }) =>
+  ok(await changeMyPassword(user, await parseBody(req, changePasswordBody, NEW_PASSWORD))),
+);
+
+// POST /api/v1/auth/forgot-password  { email }  -> always { sent: true }; active admins get a link by email
+export const forgotPassword = publicRoute(async ({ req, locale }) =>
+  ok(await sendResetLink(await parseBody(req, forgotPasswordBody), clientIp(req), locale)),
+);
+
+// POST /api/v1/auth/reset-password  { token, newPassword }  -> { passwordReset: true }, then sign in
+export const resetPassword = publicRoute(async ({ req }) =>
+  ok(await setNewPassword(await parseBody(req, resetPasswordBody, NEW_PASSWORD), clientIp(req))),
+);

@@ -36,6 +36,9 @@ Every protected endpoint needs `Authorization: Bearer <accessToken>` from login.
 | `GET /health` | public | Checks the database connection |
 | `POST /auth/login` | public | `{ email, password }` → `{ accessToken, tokenType, expiresIn, user }`. Rate limited per IP + email |
 | `GET /auth/me` | signed in | Admin, role and `permissions` keys |
+| `POST /auth/change-password` | signed in | `{ currentPassword, newPassword }` → `{ passwordChanged, accessToken, … }`. Other sessions end; the dashboard keeps going with the new token. `CURRENT_PASSWORD_INCORRECT`, `PASSWORD_UNCHANGED`, `WEAK_PASSWORD` |
+| `POST /auth/forgot-password` | public | `{ email }` → always `{ sent: true }`. Active admins get a link to `DASHBOARD_URL/<locale>/reset-password?token=…`, valid once for 30 minutes (needs SMTP) |
+| `POST /auth/reset-password` | public | `{ token, newPassword }` → `{ passwordReset: true }`. Every session of that admin ends. `RESET_LINK_INVALID`, `WEAK_PASSWORD` |
 | `GET /dashboard/overview` | signed in | KPIs, 9-month growth, subscriptions, pending card requests |
 | `GET /users` | `users.view` | Admins. `page`, `pageSize` (≤100), `search`, `roleId`, `status` |
 | `POST /users` | `users.create` | `{ name, email, roleId }` → invited admin (201) |

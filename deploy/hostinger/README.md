@@ -54,6 +54,7 @@ Fill them in (`nano dashboard-api/.env.production`, etc.):
 | | `NEXT_PUBLIC_USE_MOCKS` | `false` |
 | `dashboard-api/.env.production` | `JWT_SECRET` | `openssl rand -base64 48` |
 | | `CORS_ORIGINS` | `https://admin.example.com` |
+| | `DASHBOARD_URL` | `https://admin.example.com` (links in "forgot password" emails) |
 | | `SMTP_*`, `MAIL_FROM` | your mail provider (Hostinger email works: `smtp.hostinger.com`, port 465, `SMTP_SECURE=true`) |
 | | `FIREBASE_SERVICE_ACCOUNT_FILE` | `/home/tamelite/secrets/firebase-service-account.json` (upload with `scp`, then `chmod 600`) |
 | | `SEED_*` | first admin accounts (a strong `SEED_ADMIN_PASSWORD`, changed after first sign-in) |

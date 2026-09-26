@@ -780,3 +780,73 @@ describe("dashboard overview and misc", () => {
     assert.equal(other.headers.get("access-control-allow-origin"), null);
   });
 });
+
+// Needs TEST_DATABASE_URL (the API's database): the test makes its own active admin and reads the
+// reset rows, so the seeded accounts other tests use keep their password and sessions.
+describe("admin passwords", { skip: !process.env.TEST_DATABASE_URL && "set TEST_DATABASE_URL" }, () => {
+  let pool;
+  const sql = async (text, values) => {
+    const { default: pg } = await import("pg");
+    pool ??= new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 2 });
+    return (await pool.query(text, values)).rows;
+  };
+  const sha256 = async (value) => (await import("node:crypto")).createHash("sha256").update(value).digest("hex");
+
+  test("forgot password, reset link, sign in, change password; old sessions end", async () => {
+    const roles = (await call("GET", "/api/v1/roles", { token: admin })).body.data;
+    const email = `pw.${Date.now()}@tamelite.com`;
+    const created = await call("POST", "/api/v1/users", { token: admin, body: { name: "Password Admin", email, roleId: roles.find((r) => r.key !== "super_admin").id } });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const id = created.body.data.id;
+    try {
+      // Invited admins (no password yet) get no link; the answer is the same either way
+      assert.deepEqual((await call("POST", "/api/v1/auth/forgot-password", { body: { email } })).body.data, { sent: true });
+      assert.equal((await sql("SELECT count(*)::int AS n FROM admin_password_resets WHERE user_id = $1", [id]))[0].n, 0);
+      assert.deepEqual((await call("POST", "/api/v1/auth/forgot-password", { body: { email: `nobody.${Date.now()}@tamelite.com` } })).body.data, { sent: true });
+
+      await sql("UPDATE users SET status = 'active' WHERE id = $1", [id]);
+      assert.deepEqual((await call("POST", "/api/v1/auth/forgot-password", { body: { email: email.toUpperCase() } })).body.data, { sent: true });
+      const [first] = await sql("SELECT expires_at - created_at AS ttl, used_at, invalidated_at FROM admin_password_resets WHERE user_id = $1", [id]);
+      assert.equal(first.ttl.minutes, 30);
+
+      // A link with a known token (the real one is only in the email); the first is replaced by it
+      const token = `test-${Date.now()}-${Math.random().toString(36).slice(2)}-token`;
+      await sql("UPDATE admin_password_resets SET invalidated_at = now() WHERE user_id = $1 AND invalidated_at IS NULL", [id]);
+      await sql("INSERT INTO admin_password_resets (user_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '30 minutes')", [id, await sha256(token)]);
+
+      const reset = (newPassword, t = token) => call("POST", "/api/v1/auth/reset-password", { body: { token: t, newPassword } });
+      expectError(await reset("weakpass1"), 400, "WEAK_PASSWORD");
+      expectError(await reset("Strong#Pass1", "x".repeat(40)), 400, "RESET_LINK_INVALID");
+      assert.deepEqual((await reset("Strong#Pass1")).body.data, { passwordReset: true });
+      expectError(await reset("Other#Pass2"), 400, "RESET_LINK_INVALID"); // works once
+
+      const signIn = (password) => call("POST", "/api/v1/auth/login", { body: { email, password } });
+      const session1 = (await signIn("Strong#Pass1")).body.data.accessToken;
+      const session2 = (await signIn("Strong#Pass1")).body.data.accessToken;
+      assert.ok(session1 && session2);
+
+      const change = (body, t = session1) => call("POST", "/api/v1/auth/change-password", { token: t, body });
+      expectError(await change({ currentPassword: "Wrong#Pass1", newPassword: "Newer#Pass3" }), 400, "CURRENT_PASSWORD_INCORRECT");
+      expectError(await change({ currentPassword: "Strong#Pass1", newPassword: "Strong#Pass1" }), 400, "PASSWORD_UNCHANGED");
+      expectError(await change({ currentPassword: "Strong#Pass1", newPassword: "nosymbol123A" }), 400, "WEAK_PASSWORD");
+      expectError(await call("POST", "/api/v1/auth/change-password", { body: { currentPassword: "Strong#Pass1", newPassword: "Newer#Pass3" } }), 401, "AUTH_REQUIRED");
+
+      const changed = await change({ currentPassword: "Strong#Pass1", newPassword: "Newer#Pass3" });
+      assert.equal(changed.status, 200, JSON.stringify(changed.body));
+      assert.equal(changed.body.data.passwordChanged, true);
+      // The other session ends; this one continues with the new token
+      expectError(await call("GET", "/api/v1/auth/me", { token: session2 }), 401, "TOKEN_INVALID");
+      expectError(await call("GET", "/api/v1/auth/me", { token: session1 }), 401, "TOKEN_INVALID");
+      assert.equal((await call("GET", "/api/v1/auth/me", { token: changed.body.data.accessToken })).body.data.email, email);
+
+      expectError(await signIn("Strong#Pass1"), 400, "INVALID_CREDENTIALS");
+      assert.equal((await signIn("Newer#Pass3")).status, 200);
+      // A password change also cancels unused reset links
+      const [row] = await sql("SELECT used_at IS NOT NULL AS used FROM admin_password_resets WHERE token_hash = $1", [await sha256(token)]);
+      assert.equal(row.used, true);
+    } finally {
+      await sql("UPDATE users SET status = 'suspended' WHERE id = $1", [id]); // never deleted
+      await pool?.end();
+    }
+  });
+});

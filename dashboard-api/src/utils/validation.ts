@@ -26,6 +26,20 @@ export const phone = z
   .transform(normalizePhone)
   .refine((v) => /^\+?\d{7,15}$/.test(v), "Invalid phone number");
 
+/**
+ * A strong password: 8-72 characters (bcrypt uses the first 72 bytes) with an uppercase letter, a
+ * lowercase letter, a number and a symbol, and no spaces at either end.
+ */
+export const strongPassword = z
+  .string()
+  .min(8, "Password must be at least 8 characters")
+  .max(72, "Password can't be longer than 72 characters")
+  .refine((v) => /[A-Z]/.test(v), "Password needs an uppercase letter")
+  .refine((v) => /[a-z]/.test(v), "Password needs a lowercase letter")
+  .refine((v) => /\d/.test(v), "Password needs a number")
+  .refine((v) => /[^A-Za-z0-9]/.test(v), "Password needs a symbol")
+  .refine((v) => v === v.trim(), "Password can't start or end with a space");
+
 /** A person's full name: 2-100 characters (the database enforces the same). */
 export const personName = z.string().trim().min(2, "Name is required").max(100, "Name can't be longer than 100 characters");
 

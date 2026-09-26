@@ -46,6 +46,8 @@ const schema = z.object({
   FIREBASE_SERVICE_ACCOUNT_FILE: z.preprocess(blankToUndefined, z.string().optional()),
   FIREBASE_SERVICE_ACCOUNT_JSON: z.preprocess(blankToUndefined, z.string().optional()),
   FCM_API_BASE: z.preprocess(blankToUndefined, z.string().url().default("https://fcm.googleapis.com")),
+  // The dashboard's address, for links in emails (password reset). Defaults to the first CORS origin.
+  DASHBOARD_URL: z.preprocess(blankToUndefined, z.string().trim().url().optional()),
   // Optional link to the mobile app, included in welcome emails
   MEMBER_APP_URL: z.string().trim().url().optional().or(z.literal("")),
 });

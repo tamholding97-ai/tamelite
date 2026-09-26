@@ -1,19 +1,15 @@
 "use client";
 
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { Bell, Menu } from "lucide-react";
-import { Avatar } from "@/components/ui/avatar";
-import { useAuth } from "@/features/auth/auth-provider";
 import { usePathname } from "@/i18n/navigation";
-import { shortName } from "@/lib/initials";
 import { LanguageSwitcher } from "./language-switcher";
 import { findRoute } from "./nav-items";
+import { UserMenu } from "./user-menu";
 
 export function Topbar({ onMenu }) {
   const t = useTranslations();
-  const locale = useLocale();
   const pathname = usePathname();
-  const { user } = useAuth();
 
   const route = findRoute(pathname);
   const title = route
@@ -45,13 +41,7 @@ export function Topbar({ onMenu }) {
           <span className="absolute end-2 top-2 size-2 rounded-full bg-gold ring-2 ring-topbar" aria-hidden />
         </button>
         <div className="h-7 w-px bg-line" aria-hidden />
-        <div className="flex items-center gap-2.5">
-          <Avatar name={user?.name} variant="solid" />
-          <div className="hidden leading-tight sm:block">
-            <p className="text-[13px] font-bold">{shortName(user?.name, locale)}</p>
-            <p className="text-xs text-muted">{user?.role?.name}</p>
-          </div>
-        </div>
+        <UserMenu />
       </div>
     </header>
   );

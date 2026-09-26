@@ -13,9 +13,13 @@ export async function authenticate(req: NextRequest): Promise<AuthUser> {
   const [scheme, token] = header.split(" ");
   if (scheme?.toLowerCase() !== "bearer" || !token) throw Errors.authRequired();
 
-  const userId = await verifyAccessToken(token);
+  const { userId, issuedAt } = await verifyAccessToken(token);
   const user = await findAuthUserById(userId);
   if (!user) throw Errors.tokenInvalid();
+  // Signed in before the password was last changed or reset: that session is over
+  if (user.password_changed_at && issuedAt < Math.floor(user.password_changed_at.getTime() / 1000)) {
+    throw Errors.tokenInvalid();
+  }
   if (user.status === "suspended") throw new AppError("ACCOUNT_SUSPENDED", "Account is suspended", 401);
   if (user.status !== "active") throw Errors.tokenInvalid();
   return user;
