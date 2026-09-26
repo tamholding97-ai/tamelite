@@ -9,7 +9,9 @@ BRANCH=${1:-main}
 cd "$(dirname "$0")/../.."
 
 for app in dashboard dashboard-api mobile-api; do
-  [ -f "$app/.env.local" ] || { echo "Missing $app/.env.local (see deploy/hostinger/README.md)"; exit 1; }
+  [ -f "$app/.env.production" ] || { echo "Missing $app/.env.production (see deploy/hostinger/README.md)"; exit 1; }
+  # Next.js lets .env.local override .env.production, so a leftover one would silently win
+  [ ! -f "$app/.env.local" ] || { echo "Remove $app/.env.local: the server uses .env.production only"; exit 1; }
 done
 
 git fetch origin
@@ -19,12 +21,12 @@ git pull --ff-only origin "$BRANCH"
 npm ci
 
 # A database backup before every migration (kept 14 days)
-DB_URL=$(grep '^DATABASE_URL=' dashboard-api/.env.local | cut -d= -f2-)
+DB_URL=$(grep '^DATABASE_URL=' dashboard-api/.env.production | cut -d= -f2-)
 mkdir -p ~/backups
 pg_dump "$DB_URL" -Fc -f ~/backups/tamelite-$(date +%Y%m%d-%H%M%S).dump
 find ~/backups -name 'tamelite-*.dump' -mtime +14 -delete
 
-npm run db:migrate
+NODE_ENV=production npm run db:migrate
 
 npm run build -w dashboard
 npm run build -w dashboard-api

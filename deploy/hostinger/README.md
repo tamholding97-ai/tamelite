@@ -37,25 +37,27 @@ The repository is private: give the server read access with a **deploy key** (`s
 su - tamelite
 git clone git@github.com:Tam-Holding-Group/tamelite.git ~/tamelite
 cd ~/tamelite
-cp dashboard/.env.example dashboard/.env.local
-cp dashboard-api/.env.example dashboard-api/.env.local
-cp mobile-api/.env.example mobile-api/.env.local
-chmod 600 */.env.local
+cp dashboard/.env.example dashboard/.env.production
+cp dashboard-api/.env.example dashboard-api/.env.production
+cp mobile-api/.env.example mobile-api/.env.production
+chmod 600 */.env.production
 ```
 
-Fill them in (`nano dashboard-api/.env.local`, etc.):
+The server uses `.env.production` only (`.env.local` stays for development). Next.js lets `.env.local` override `.env.production`, so `deploy.sh` refuses to run while a `.env.local` exists on the server.
+
+Fill them in (`nano dashboard-api/.env.production`, etc.):
 
 | File | Setting | Value |
 | --- | --- | --- |
 | `dashboard-api` and `mobile-api` | `DATABASE_URL` | from step 2 (the same database) |
-| `dashboard/.env.local` | `NEXT_PUBLIC_API_URL` | `https://api.example.com` (baked in at build time) |
+| `dashboard/.env.production` | `NEXT_PUBLIC_API_URL` | `https://api.example.com` (baked in at build time) |
 | | `NEXT_PUBLIC_USE_MOCKS` | `false` |
-| `dashboard-api/.env.local` | `JWT_SECRET` | `openssl rand -base64 48` |
+| `dashboard-api/.env.production` | `JWT_SECRET` | `openssl rand -base64 48` |
 | | `CORS_ORIGINS` | `https://admin.example.com` |
 | | `SMTP_*`, `MAIL_FROM` | your mail provider (Hostinger email works: `smtp.hostinger.com`, port 465, `SMTP_SECURE=true`) |
 | | `FIREBASE_SERVICE_ACCOUNT_FILE` | `/home/tamelite/secrets/firebase-service-account.json` (upload with `scp`, then `chmod 600`) |
 | | `SEED_*` | first admin accounts (a strong `SEED_ADMIN_PASSWORD`, changed after first sign-in) |
-| `mobile-api/.env.local` | `JWT_SECRET` | a **different** `openssl rand -base64 48` |
+| `mobile-api/.env.production` | `JWT_SECRET` | a **different** `openssl rand -base64 48` |
 | | `GOOGLE_CLIENT_IDS`, `SMTP_*`, `MAIL_FROM` | as in development |
 | | `MIN_APP_VERSION_*`, `LATEST_APP_VERSION_*`, `STORE_URL_*` | when the app is in the stores |
 | | `API_DOCS` | `off` unless you want Swagger public |
@@ -67,7 +69,7 @@ Never commit these files or the Firebase key.
 ```bash
 cd ~/tamelite
 bash deploy/hostinger/deploy.sh main     # install, back up + migrate the DB, build, start
-npm run db:seed                          # first time only: creates the SEED_* admin accounts
+NODE_ENV=production npm run db:seed      # first time only: creates the SEED_* admin accounts
 pm2 startup systemd -u tamelite --hp /home/tamelite   # prints one command: run it as root
 pm2 save
 ```

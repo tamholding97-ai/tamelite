@@ -2,7 +2,7 @@
 # One-time setup of a fresh Hostinger VPS (Ubuntu 24.04 template), run as root:
 #   bash setup-server.sh
 # Installs Node.js 22, PostgreSQL 16, nginx, certbot, PM2, a firewall, and creates the database.
-# Prints the database password once: put it in the apps' .env.local files (see README).
+# Prints the database password once: put it in the apps' .env.production files (see README).
 set -euo pipefail
 
 DB_NAME=tamelite
@@ -47,7 +47,7 @@ dpkg-reconfigure -f noninteractive unattended-upgrades
 install -d -o "$APP_USER" -g "$APP_USER" -m 700 /home/$APP_USER/secrets /home/$APP_USER/backups
 
 echo
-echo "Done. Use this in every app's .env.local (shown once, keep it safe):"
+echo "Done. Use this in every app's .env.production (shown once, keep it safe):"
 echo "  DATABASE_URL=postgresql://$DB_USER:$DB_PASS@127.0.0.1:5432/$DB_NAME"
 echo
 echo "Next: follow deploy/hostinger/README.md from step 3 as the '$APP_USER' user."

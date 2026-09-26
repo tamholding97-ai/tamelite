@@ -1,6 +1,6 @@
 // PM2 processes for a Hostinger VPS: `pm2 start deploy/hostinger/ecosystem.config.cjs` from the repo root.
 // One instance each (fork mode): the rate limiters live in memory, and the Dashboard API runs the
-// membership job itself. Each app reads its own .env.local (never committed).
+// membership job itself. Each app reads its own .env.production (never committed).
 
 const root = __dirname.replace(/[\\/]deploy[\\/]hostinger$/, "");
 const app = (name, dir, port) => ({

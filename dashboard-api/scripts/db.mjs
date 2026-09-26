@@ -6,7 +6,8 @@
 //   node scripts/db.mjs seed [--demo]    baseline seeds + starting accounts; --demo adds sample data
 //   node scripts/db.mjs reset            roll back everything, migrate, seed (dev only)
 //
-// Reads DATABASE_URL (and SEED_*) from the environment or dashboard-api/.env.local.
+// Reads DATABASE_URL (and SEED_*) from the environment, or from dashboard-api/.env.production when
+// NODE_ENV=production (the live server) and dashboard-api/.env.local otherwise.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,13 +19,14 @@ const databaseDir = join(root, "..", "database");
 const migrationsDir = join(databaseDir, "migrations");
 const seedsDir = join(databaseDir, "seeds");
 
-for (const file of [".env.local", ".env"]) {
+const envFile = process.env.NODE_ENV === "production" ? ".env.production" : ".env.local";
+for (const file of [envFile, ".env"]) {
   const path = join(root, file);
   if (existsSync(path)) process.loadEnvFile(path);
 }
 
 if (!process.env.DATABASE_URL) {
-  console.error("DATABASE_URL is not set. Copy .env.example to .env.local and fill it in.");
+  console.error(`DATABASE_URL is not set. Copy .env.example to ${envFile} and fill it in.`);
   process.exit(1);
 }
 
