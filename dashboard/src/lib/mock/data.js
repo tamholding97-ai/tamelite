@@ -19,9 +19,9 @@ export const cardTypes = [
 
 // Registered members (mobile app sign-ups and approved card requests)
 export const members = [
-  { id: "m1", name: "Mona Saeed", email: "mona@example.com", phone: "+974 5512 3344", status: "active", source: "mobile_app", cardType: "vip", cardActivatedAt: "2026-09-11T14:00:00Z", mustChangePassword: false, createdAt: "2026-08-02T10:00:00Z", cardNumber: "TE000000018", membershipPeriod: "1_month", membershipStart: "2026-09-11", membershipEnd: "2026-10-10" },
-  { id: "m2", name: "Ahmed Hassan", email: "ahmed@example.com", phone: "+974 5533 7788", status: "active", source: "admin_request", cardType: "premium", cardActivatedAt: "2026-09-14T15:00:00Z", mustChangePassword: true, createdAt: "2026-09-14T15:00:00Z", cardNumber: "TE000000026", membershipPeriod: "1_year", membershipStart: "2026-09-14", membershipEnd: "2027-09-13" },
-  { id: "m3", name: "Khalid Ibrahim", email: "khalid@example.com", phone: "+974 5566 1122", status: "waiting", source: "mobile_app", cardType: null, cardActivatedAt: null, mustChangePassword: false, createdAt: "2026-09-12T09:00:00Z" },
+  { id: "m1", name: "Mona Saeed", email: "mona@example.com", phone: "+974 5512 3344", status: "active", source: "mobile_app", cardType: "vip", cardActivatedAt: "2026-09-11T14:00:00Z", mustChangePassword: false, createdAt: "2026-08-02T10:00:00Z", cardNumber: "TE000000018", membershipPeriod: "1_month", membershipStart: "2026-09-11", membershipEnd: "2026-10-10", lastActiveAt: new Date(Date.now() - 2 * 60_000).toISOString(), timeOnAppSeconds: 19_560 },
+  { id: "m2", name: "Ahmed Hassan", email: "ahmed@example.com", phone: "+974 5533 7788", status: "active", source: "admin_request", cardType: "premium", cardActivatedAt: "2026-09-14T15:00:00Z", mustChangePassword: true, createdAt: "2026-09-14T15:00:00Z", cardNumber: "TE000000026", membershipPeriod: "1_year", membershipStart: "2026-09-14", membershipEnd: "2027-09-13", lastActiveAt: new Date(Date.now() - 3 * 86_400_000).toISOString(), timeOnAppSeconds: 2_700 },
+  { id: "m3", name: "Khalid Ibrahim", email: "khalid@example.com", phone: "+974 5566 1122", status: "waiting", source: "mobile_app", cardType: null, cardActivatedAt: null, mustChangePassword: false, createdAt: "2026-09-12T09:00:00Z", lastActiveAt: null, timeOnAppSeconds: 0 },
 ];
 
 export const permissions = [

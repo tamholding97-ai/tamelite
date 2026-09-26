@@ -15,6 +15,8 @@ import {
 import type { Member, MemberRow } from "./members.types";
 import type { ChangeMemberStatusBody, ListMembersQuery, RenewMemberBody, UpdateMemberBody } from "./members.validation";
 import { startMembershipPeriod } from "@/modules/membership/membership.repository";
+import { membershipRenewed } from "@/modules/notifications/notifications.templates";
+import { notifyMember } from "@/modules/notifications/notifications.service";
 
 const notFound = () => new AppError("MEMBER_NOT_FOUND", "Member not found");
 const deactivatedError = () => new AppError("MEMBER_DEACTIVATED", "This member has been deactivated");
@@ -50,6 +52,8 @@ const present = (row: MemberRow, locale: Locale): Member => ({
   membershipStart: row.membership_start,
   membershipEnd: row.membership_end,
   daysLeft: row.days_left,
+  lastActiveAt: toIso(row.last_active_at),
+  timeOnAppSeconds: row.app_time_seconds ?? 0,
 });
 
 export async function getMembers(query: ListMembersQuery, locale: Locale) {
@@ -127,7 +131,7 @@ export async function renewMember(id: string, input: RenewMemberBody, renewedBy:
     if (member.membership_period === "lifetime") {
       throw new AppError("MEMBERSHIP_IS_LIFETIME", "This member has a lifetime membership; there's nothing to renew");
     }
-    await startMembershipPeriod({ memberId: id, period: input.period, source: "renewal", createdBy: renewedBy }, tx);
-  });
+    return startMembershipPeriod({ memberId: id, period: input.period, source: "renewal", createdBy: renewedBy }, tx);
+  }).then((period) => notifyMember(id, "membership_renewed", membershipRenewed({ endDate: period.endDate })));
   return getMember(id, locale);
 }

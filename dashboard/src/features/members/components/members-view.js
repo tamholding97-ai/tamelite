@@ -25,6 +25,7 @@ import { CardTypeBadge } from "@/features/card-requests/components/card-badges";
 import { useCardTypes } from "@/features/card-types/hooks/use-card-types";
 import { useMembers } from "../hooks/use-members";
 import { MemberDialog } from "./member-dialog";
+import { LastActiveCell, TimeOnAppCell } from "./activity-cells";
 import { EndDateCell, MembershipCell } from "./membership-cell";
 import { MemberStatusDialog } from "./member-status-dialog";
 import { RenewDialog } from "./renew-dialog";
@@ -171,6 +172,8 @@ export function MembersView() {
                   <SortableTh column="membershipStart" {...sortProps}>{t("members.columns.membership")}</SortableTh>
                   <SortableTh column="membershipEnd" {...sortProps}>{t("members.columns.endDate")}</SortableTh>
                   <SortableTh column="status" {...sortProps}>{t("members.columns.status")}</SortableTh>
+                  <SortableTh column="lastActive" {...sortProps}>{t("members.columns.lastActive")}</SortableTh>
+                  <SortableTh column="timeOnApp" {...sortProps}>{t("members.columns.timeOnApp")}</SortableTh>
                   <SortableTh column="source" {...sortProps}>{t("members.columns.source")}</SortableTh>
                   <SortableTh column="createdAt" {...sortProps}>{t("members.columns.joined")}</SortableTh>
                   {canManage && (
@@ -228,6 +231,12 @@ export function MembersView() {
                                 })}
                           </p>
                         )}
+                      </Td>
+                      <Td>
+                        <LastActiveCell at={member.lastActiveAt} />
+                      </Td>
+                      <Td>
+                        <TimeOnAppCell seconds={member.timeOnAppSeconds} />
                       </Td>
                       <Td className="whitespace-nowrap text-[13px]">
                         <span className="inline-flex items-center gap-1.5 text-muted">

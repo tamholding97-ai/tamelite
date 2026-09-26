@@ -4,9 +4,13 @@ import { AppError } from "@/lib/errors";
 import { localized } from "@/lib/locale";
 import { sendMail } from "@/lib/mailer";
 import { generateTemporaryPassword, hashPassword } from "@/lib/password";
+import type { MembershipPeriod } from "@/config/constants";
+import { findCardTypeByKey } from "@/modules/card-types/card-types.repository";
 import { requireActiveCardType } from "@/modules/card-types/card-types.service";
 import { findMemberConflict, lockMember, setTemporaryPassword } from "@/modules/members/members.repository";
 import { startMembershipPeriod } from "@/modules/membership/membership.repository";
+import { cardApproved } from "@/modules/notifications/notifications.templates";
+import { notifyMember } from "@/modules/notifications/notifications.service";
 import { isUuid, toIso } from "@/utils/validation";
 import {
   activateMemberCard,
@@ -97,8 +101,19 @@ export async function getCardRequest(id: string, locale: Locale) {
   return present(row, locale);
 }
 
+/**
+ * A free card type (price 0) never expires: its membership is always lifetime and no period is
+ * chosen. Paid card types need a period.
+ */
+function periodFor(cardType: { price: string | number }, chosen: MembershipPeriod | undefined): MembershipPeriod {
+  if (Number(cardType.price) === 0) return "lifetime";
+  if (!chosen) throw new AppError("MEMBERSHIP_PERIOD_REQUIRED", "Choose a membership period for a paid card type");
+  return chosen;
+}
+
 export async function addCardRequest(input: CreateCardRequestBody, requestedBy: string, locale: Locale) {
-  await requireActiveCardType(input.cardType);
+  const cardType = await requireActiveCardType(input.cardType);
+  const membershipPeriod = periodFor(cardType, input.membershipPeriod);
   if (input.memberId && !(await memberExists(input.memberId))) {
     throw new AppError("MEMBER_NOT_FOUND", "Member not found");
   }
@@ -113,7 +128,7 @@ export async function addCardRequest(input: CreateCardRequestBody, requestedBy: 
 
   let id: string;
   try {
-    id = await insertCardRequest({ ...input, requestedBy });
+    id = await insertCardRequest({ ...input, membershipPeriod, requestedBy });
   } catch (error) {
     throw conflictError(error);
   }
@@ -130,7 +145,10 @@ export async function editCardRequest(id: string, input: UpdateCardRequestBody, 
     if (request.status !== "pending") {
       throw new AppError("CARD_REQUEST_NOT_EDITABLE", "Only pending card requests can be edited");
     }
-    if (input.cardType !== request.card_type) await requireActiveCardType(input.cardType);
+    // A type the request already has stays allowed even if it has since been deactivated
+    const cardType = input.cardType !== request.card_type ? await requireActiveCardType(input.cardType) : await findCardTypeByKey(input.cardType, tx);
+    if (!cardType) throw new AppError("CARD_TYPE_NOT_FOUND", "Card type not found");
+    const membershipPeriod = periodFor(cardType, input.membershipPeriod);
 
     const member = await findMemberConflict(input.email, input.phone, request.member_id, tx);
     if (member.email) throw CONFLICTS.memberEmail();
@@ -139,7 +157,7 @@ export async function editCardRequest(id: string, input: UpdateCardRequestBody, 
     if (pending.email) throw CONFLICTS.pendingEmail();
     if (pending.phone) throw CONFLICTS.pendingPhone();
 
-    await updateCardRequest(id, input, tx).catch((error) => {
+    await updateCardRequest(id, { ...input, membershipPeriod }, tx).catch((error) => {
       throw conflictError(error);
     });
   });
@@ -258,6 +276,21 @@ export async function reviewCardRequest(
       }),
     );
     emailDelivery = result.sent ? { sent: true, error: null } : { sent: false, error: result.reason };
+  }
+
+  // In-app inbox + push ("Your card is ready"); for a brand-new member it waits in the inbox
+  if (outcome.member) {
+    await notifyMember(
+      outcome.member.id,
+      "card_approved",
+      cardApproved({
+        cardEn: row.card_type_name_en ?? row.card_type,
+        cardAr: row.card_type_name_ar ?? row.card_type,
+        cardNumber: outcome.member.cardNumber,
+        endDate: outcome.membership?.endDate ?? null,
+      }),
+      `card_approved:${id}`,
+    );
   }
 
   return { ...present(row, locale), ...outcome, emailDelivery };

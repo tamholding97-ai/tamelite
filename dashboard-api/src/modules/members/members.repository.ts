@@ -11,7 +11,8 @@ const SELECT = `
          m.card_activated_at, m.must_change_password, m.created_at,
          m.status_changed_at, m.status_changed_by, sc.name AS status_changed_by_name,
          m.card_number, m.membership_period, m.membership_start::text AS membership_start,
-         m.membership_end::text AS membership_end, (m.membership_end - CURRENT_DATE) AS days_left
+         m.membership_end::text AS membership_end, (m.membership_end - CURRENT_DATE) AS days_left,
+         m.last_active_at, m.app_time_seconds::int AS app_time_seconds
   FROM members m
   LEFT JOIN card_types ct ON ct.key = m.plan
   LEFT JOIN users sc ON sc.id = m.status_changed_by`;
@@ -25,6 +26,8 @@ const SORT_SQL: Record<ListMembersQuery["sortBy"], string> = {
   membershipEnd: "COALESCE(m.membership_end, 'infinity'::date)", // lifetime sorts last
   status: "CASE m.status WHEN 'active' THEN 1 WHEN 'waiting' THEN 2 WHEN 'suspended' THEN 3 WHEN 'expired' THEN 4 ELSE 5 END",
   source: "m.source",
+  lastActive: "m.last_active_at",
+  timeOnApp: "m.app_time_seconds",
   createdAt: "m.created_at",
 };
 

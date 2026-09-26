@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Field } from "@/components/ui/field";
 import { Input, Select } from "@/components/ui/input";
 import { useErrorMessage } from "@/hooks/use-error-message";
@@ -44,6 +45,7 @@ export function MemberDialog({ member, onClose }) {
 
   const {
     register,
+    control,
     handleSubmit,
     reset,
     setError,
@@ -94,15 +96,18 @@ export function MemberDialog({ member, onClose }) {
           <Input id="m-email" type="email" dir="ltr" autoComplete="off" aria-invalid={!!errors.email} {...register("email")} />
         </Field>
         <Field label={t("members.fields.phone")} htmlFor="m-phone" error={errors.phone?.message}>
-          <Input
-            id="m-phone"
-            type="tel"
-            dir="ltr"
-            inputMode="tel"
-            placeholder="+974 5555 1234"
-            autoComplete="off"
-            aria-invalid={!!errors.phone}
-            {...register("phone")}
+          <Controller
+            name="phone"
+            control={control}
+            render={({ field }) => (
+              <PhoneInput
+                id="m-phone"
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                invalid={!!errors.phone}
+              />
+            )}
           />
         </Field>
         <Field label={t("members.fields.cardType")} htmlFor="m-type" error={errors.cardType?.message}>

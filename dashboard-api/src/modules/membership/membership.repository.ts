@@ -61,17 +61,16 @@ export async function startMembershipPeriod(
 
 // ---------------------------------------------------------------- daily job queries
 
-/** Active memberships whose end date has passed become expired. Returns how many. */
-export async function expireEndedMemberships(q: Queryable) {
-  const rows = await queryRows<{ id: string }>(
+/** Active memberships whose end date has passed become expired. Returns those members. */
+export function expireEndedMemberships(q: Queryable) {
+  return queryRows<{ id: string; membership_end: string }>(
     `UPDATE members
      SET status = 'expired', status_changed_at = now(), status_changed_by = NULL
      WHERE status = 'active' AND membership_end < CURRENT_DATE
-     RETURNING id`,
+     RETURNING id, membership_end::text AS membership_end`,
     [],
     q,
   );
-  return rows.length;
 }
 
 export interface ReminderCandidate {

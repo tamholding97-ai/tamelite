@@ -24,6 +24,8 @@ export interface MemberRow {
   membership_start: string | null; // YYYY-MM-DD
   membership_end: string | null;
   days_left: number | null;
+  last_active_at: Date | null;
+  app_time_seconds: number;
 }
 
 /** A registered member: signed up in the mobile app, or added by an admin and approved. */
@@ -49,4 +51,8 @@ export interface Member {
   membershipEnd: string | null;
   /** Days until membershipEnd (0 = last day, negative = ended); null without an end date */
   daysLeft: number | null;
+  /** Last signed-in request from the app; null if never */
+  lastActiveAt: string | null;
+  /** Total time with the app open, from the usage the app reports */
+  timeOnAppSeconds: number;
 }

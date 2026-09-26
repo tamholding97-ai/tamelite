@@ -162,7 +162,7 @@ const routes = [
         items = items.filter(
           (r) =>
             [r.name, r.email, r.phone].some((v) => v?.toLowerCase().includes(search)) ||
-            (digits.length >= 3 && phoneKey(r.phone)?.includes(digits)),
+            (digits.length >= 3 && /^[\d\s()+-]+$/.test(search) && phoneKey(r.phone)?.includes(digits)),
         );
       }
       // Same sort keys and default (date, oldest first) as dashboard-api
@@ -174,8 +174,10 @@ const routes = [
         requestedAt: (r) => r.requestedAt,
         status: (r) => STATUS_ORDER[r.status] ?? 9,
       }[query.get("sortBy")] ?? ((r) => r.requestedAt);
-      const dir = query.get("sortDir") === "desc" ? -1 : 1;
+      const dir = query.get("sortDir") === "asc" ? 1 : -1; // newest first by default
+      const pendingFirst = query.get("pendingFirst") !== "false";
       items = [...items].sort((a, b) => {
+        if (pendingFirst && (a.status === "pending") !== (b.status === "pending")) return a.status === "pending" ? -1 : 1;
         const [x, y] = [sortKey(a), sortKey(b)];
         return (x < y ? -1 : x > y ? 1 : a.requestedAt.localeCompare(b.requestedAt)) * dir;
       });
@@ -514,6 +516,8 @@ const routes = [
         membershipEnd: (m) => m.membershipEnd ?? "9999-12-31",
         status: (m) => STATUS_RANK[m.status] ?? 9,
         source: (m) => m.source,
+        lastActive: (m) => m.lastActiveAt ?? "",
+        timeOnApp: (m) => m.timeOnAppSeconds ?? 0,
         createdAt: (m) => m.createdAt,
       }[query.get("sortBy")] ?? ((m) => m.createdAt);
       const dir = query.get("sortDir") === "desc" ? -1 : 1;

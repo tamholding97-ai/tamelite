@@ -135,7 +135,10 @@
     "CARD_REQUEST_PERIOD_MISSING": "Choose a membership period for this request (edit it) before approving.",
     "MEMBERSHIP_EXPIRED": "This membership has ended. Renew it to reactivate the member.",
     "MEMBERSHIP_IS_LIFETIME": "This member has a lifetime membership; there's nothing to renew.",
-    "MEMBER_HAS_NO_CARD": "Give this member a card type before renewing."
+    "MEMBER_HAS_NO_CARD": "Give this member a card type before renewing.",
+    "MEMBER_CANNOT_RECEIVE": "Suspended and deactivated members don't receive notifications.",
+    "NOTIFICATION_NOT_FOUND": "Message not found.",
+    "MEMBERSHIP_PERIOD_REQUIRED": "Choose a membership period for a paid card type."
   },
   "overview": {
     "loadFailed": "Overview didn't load",
@@ -366,12 +369,14 @@
       "emailNotConfigured": "Email isn't set up on the server, so nothing was sent. Copy the password and share it with them yourself.",
       "email": "Email",
       "password": "Temporary password",
-      "copy": "Copy",
-      "copied": "Copied",
+      "copy": "Copy email & password",
+      "copied": "Email & password copied",
       "copyFailed": "Couldn't copy. Select the password and copy it by hand.",
       "done": "Done",
       "resentTitle": "New temporary password issued",
-      "resentDescription": "{name}'s previous temporary password no longer works. This one is shown only once."
+      "resentDescription": "{name}'s previous temporary password no longer works. This one is shown only once.",
+      "copyTooltip": "Copies both, ready to paste into a message to the member",
+      "oneTimeWarning": "This is the only time this password is shown. It can't be viewed again after you close this window, so copy it now."
     },
     "filters": {
       "dateFrom": "Requested from",
@@ -448,7 +453,9 @@
       "joined": "Joined",
       "cardNumber": "Card number",
       "membership": "Membership",
-      "endDate": "End date"
+      "endDate": "End date",
+      "lastActive": "Last active",
+      "timeOnApp": "Time on app"
     },
     "filters": {
       "dateFrom": "Joined from",
@@ -503,6 +510,12 @@
       "submit": "Renew",
       "done": "{name}'s membership renewed until {end}",
       "doneLifetime": "{name} now has a lifetime membership"
+    },
+    "activity": {
+      "never": "Never",
+      "now": "Active now",
+      "underAMinute": "< 1 min",
+      "timeOnAppHelp": "Total time the member has had the app open, as reported by the app."
     }
   },
   "cardTypes": {
@@ -570,6 +583,84 @@
     "daysLeft": "{count, plural, one {# day left} other {# days left}}",
     "range": "{start} – {end}",
     "since": "From {start}",
-    "noEnd": "No end date"
+    "noEnd": "No end date",
+    "freeIsLifetime": "Free cards don't expire: this membership is lifetime, so no period is needed."
+  },
+  "notificationsPage": {
+    "title": "Notifications",
+    "description": "Send messages to members' phones. Each message also goes to their in-app inbox.",
+    "pushNotConfigured": "Push notifications aren't set up yet (no Firebase service-account key on the server). Messages are saved to members' in-app inbox only, until the key is added.",
+    "compose": {
+      "title": "New message",
+      "description": "Write it in both languages: each member gets it in their app's language.",
+      "titleEn": "Title (English)",
+      "titleAr": "Title (Arabic)",
+      "bodyEn": "Message (English)",
+      "bodyAr": "Message (Arabic)",
+      "audience": "Send to",
+      "cardType": "Card type",
+      "chooseCardType": "Choose a card type",
+      "member": "Member",
+      "memberSearch": "Search by name, email or card number",
+      "noMemberFound": "No member found",
+      "clearMember": "Choose another member",
+      "chooseMember": "Choose the member to send to.",
+      "noRecipients": "No members match this audience (suspended and deactivated members don't receive messages).",
+      "send": "Send",
+      "sendTooltip": "Review and send the message",
+      "sent": "{count, plural, one {Sent to # member} other {Sent to # members}}"
+    },
+    "audience": {
+      "all": "All members",
+      "card_type": "Members with a card type",
+      "member": "One member",
+      "cardTypeNamed": "{name} members",
+      "memberNamed": "{name}"
+    },
+    "confirm": {
+      "title": "Send this message?",
+      "body": "{count, plural, one {It goes to # member's phone and in-app inbox.} other {It goes to # members' phones and in-app inbox.}}",
+      "bodyInboxOnly": "{count, plural, one {It goes to # member's in-app inbox (push isn't set up yet).} other {It goes to # members' in-app inbox (push isn't set up yet).}}",
+      "cancel": "Cancel",
+      "send": "{count, plural, one {Send to # member} other {Send to # members}}"
+    },
+    "history": {
+      "title": "Sent messages",
+      "description": "Newest first. Automatic notifications (card approved, renewals, reminders) aren't listed here.",
+      "loadFailed": "Couldn't load sent messages",
+      "empty": "No messages sent yet",
+      "sending": "Sending…",
+      "pushed": "{count, plural, one {# reached by push} other {# reached by push}}",
+      "noDevice": "{count, plural, other {# in the inbox only}}",
+      "failed": "{count, plural, one {# not delivered} other {# not delivered}}",
+      "columns": {
+        "sent": "Sent",
+        "message": "Message",
+        "audience": "Audience",
+        "recipients": "Recipients",
+        "delivery": "Delivery",
+        "sentBy": "Sent by"
+      },
+      "openMessage": "Open message: {title}"
+    },
+    "detail": {
+      "pageTitle": "Sent message",
+      "back": "Back to sent messages",
+      "backTooltip": "Return to the list where you left it",
+      "english": "English",
+      "arabic": "Arabic",
+      "details": "Details",
+      "sentAt": "Sent",
+      "sentBy": "Sent by",
+      "audience": "Audience",
+      "recipients": "Recipients",
+      "delivery": "Delivery",
+      "finishedAt": "Delivery finished",
+      "notFound": "This message doesn't exist",
+      "loadFailed": "Couldn't load the message"
+    }
+  },
+  "phoneInput": {
+    "countryCode": "Country code"
   }
 }

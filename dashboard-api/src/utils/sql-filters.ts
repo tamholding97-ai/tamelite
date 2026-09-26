@@ -39,8 +39,10 @@ export function anyTextFilter(q: Where, columns: { name: string; email: string; 
   q.values.push(likePattern(value));
   const i = q.values.length;
   const text = `${columns.name} ILIKE $${i} OR ${columns.email} ILIKE $${i} OR ${columns.phone} ILIKE $${i}`;
+  // Only a phone-like query ("5555 1234", "+974-5555") also matches phones on digits; otherwise
+  // digits inside a name or email ("user474") would match unrelated phone numbers
   const digits = value.replace(/\D/g, "");
-  if (digits.length >= 3) {
+  if (digits.length >= 3 && /^[\d\s()+-]+$/.test(value)) {
     q.values.push(`%${digits}%`);
     q.where.push(`(${text} OR ${PHONE_KEY(columns.phone)} LIKE $${q.values.length})`);
   } else {

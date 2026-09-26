@@ -37,19 +37,41 @@ Every protected endpoint needs `Authorization: Bearer <accessToken>` from login.
 | `POST /auth/login` | public | `{ email, password }` → `{ accessToken, tokenType, expiresIn, user }`. Rate limited per IP + email |
 | `GET /auth/me` | signed in | Admin, role and `permissions` keys |
 | `GET /dashboard/overview` | signed in | KPIs, 9-month growth, subscriptions, pending card requests |
-| `GET /users` | `users.view` | Admins. `page`, `pageSize` (≤50), `search`, `roleId`, `status` |
+| `GET /users` | `users.view` | Admins. `page`, `pageSize` (≤100), `search`, `roleId`, `status` |
 | `POST /users` | `users.create` | `{ name, email, roleId }` → invited admin (201) |
 | `PATCH /users/:id` | `users.suspend` for `status`, `users.edit` for `roleId` | Can't change yourself or remove the last active super admin |
 | `GET /roles` | `roles.view` | With `userCount` / `permissionCount` |
 | `GET /permissions` | `roles.view` | `{ permissions, roles, matrix }` |
 | `PUT /permissions` | `roles.manage` | `{ matrix: { [roleId]: keys[] } }`; super admin always keeps everything |
 | `GET /settings` · `PUT /settings` | `settings.view` · `settings.manage` | `{ organizationName, supportEmail, defaultLocale, sessionTimeoutMinutes }` |
-| `GET /card-requests` | `cardRequests.view` | `status`, `cardType`, `limit` (≤100), `offset` → `{ items, total, limit, offset }` |
-| `POST /card-requests` | `cardRequests.create` | `{ name, email, cardType, phone?, memberId?, note? }` (201). One pending request per email |
+| `GET /card-requests` | `cardRequests.view` | `status`, `cardType`, `name`, `email`, `phone`, `dateFrom`, `dateTo`, `sortBy`, `sortDir`, `limit` (≤100), `offset`. Deleted ones only with `status=deleted` (`cardRequests.manage`) |
+| `POST /card-requests` | `cardRequests.create` | `{ name, email, phone, cardType, membershipPeriod, memberId?, note? }` (201). Email / phone unique per member and pending request |
 | `GET /card-requests/:id` | `cardRequests.view` | |
-| `PATCH /card-requests/:id` | `cardRequests.review` | `{ status: "approved" \| "rejected", note? }`, once. Approving activates the linked member's card |
+| `PUT /card-requests/:id` | `cardRequests.manage` | Edit a pending request |
+| `DELETE /card-requests/:id` | `cardRequests.manage` | Marks it deleted (the row is kept) |
+| `PATCH /card-requests/:id` | `cardRequests.review` | `{ status: "approved" \| "rejected", note? }`, once. Approving registers the member (temporary password, emailed), starts the membership period and notifies them |
+| `POST /card-requests/:id/resend-password` | `cardRequests.manage` | New temporary password, emailed, while the member hasn't set their own |
+| `GET /card-types` · `POST` · `PATCH /:id` · `DELETE /:id` | signed in · `cardTypes.manage` | Card types; one in use can't be deleted |
+| `GET /members` · `GET /members/:id` | `members.view` | Filters, sorting, pagination. Deactivated only with `status=deactivated` (`members.manage`) |
+| `PUT /members/:id` · `PATCH /members/:id` | `members.manage` | Edit details · `{ status: suspended \| active \| deactivated }` |
+| `POST /members/:id/renew` | `members.manage` | `{ period }`: next period after the current end date (or today); notifies the member |
+| `GET /notifications` · `POST /notifications` | `notifications.send` | Messages sent from the dashboard · send `{ titleEn, titleAr, bodyEn, bodyAr, audience: all \| card_type \| member, cardType?, memberId? }` |
+| `GET /notifications/:id` | `notifications.send` | One sent message with its delivery results |
+| `GET /notifications/audience` | `notifications.send` | How many members a message would reach, and whether push is set up |
+| `POST /jobs/membership` | `members.manage` | Run the hourly membership job now (expiry, reminders) |
 
-Errors follow the root README: `400` with a `code` for every normal error (`VALIDATION_ERROR`, `PERMISSION_DENIED`, `INVALID_CREDENTIALS`, `EMAIL_ALREADY_EXISTS`, `CARD_REQUEST_ALREADY_REVIEWED`, …), `401` only for `AUTH_REQUIRED`, `TOKEN_INVALID`, `TOKEN_EXPIRED` and `ACCOUNT_SUSPENDED` (session of a suspended admin), `500 INTERNAL_SERVER_ERROR` with details only in the server log.
+Errors follow the root README: `400` with a `code` for every normal error (`VALIDATION_ERROR`, `PERMISSION_DENIED`, `INVALID_CREDENTIALS`, `EMAIL_ALREADY_EXISTS`, `CARD_REQUEST_ALREADY_REVIEWED`, …), `401` only for `AUTH_REQUIRED`, `TOKEN_INVALID`, `TOKEN_EXPIRED` and `ACCOUNT_SUSPENDED` (session of a suspended admin), `500 INTERNAL_SERVER_ERROR` with details only in the server log. Every error response is also written to `api_error_logs` (`source = 'dashboard_api'`, with category, admin, path and, for database errors and bugs, the internal detail and stack); see the Mobile API README §2a for the categories and example queries.
+
+### Push notifications
+
+Every notification is saved in the member's in-app inbox (`notifications` table; the Mobile API serves it at `/api/v1/notifications`) and pushed through Firebase Cloud Messaging to the member's active devices (`member_devices`), each in its own language (`X-Locale` from the app).
+
+- **Automatic:** card approved, membership renewed, renewal reminders (15 days before and on the last day, from the hourly job, once per period), membership expired.
+- **From the dashboard:** the Notifications page sends a message to all members, one card type, or one member.
+- Suspended and deactivated members get nothing. A token Firebase reports as dead switches its device off (`inactive_reason = token_invalid`).
+- Delivery runs after the request answers, and the result is stored per notification (`push_status`, `push_sent`, `push_failed`) and per message (`notification_broadcasts`).
+- **Set up:** Firebase console → Project settings → Service accounts → *Generate new private key*, then `FIREBASE_SERVICE_ACCOUNT_FILE=/path/to/key.json` (or its content in `FIREBASE_SERVICE_ACCOUNT_JSON`). Without it everything still works, inbox only.
+- Code: `src/lib/fcm.ts` (Firebase HTTP v1 sender), `src/modules/notifications/` (templates, delivery, admin messages). Migration `020_notifications`.
 
 Permissions are loaded from the database on every request, so changing a role takes effect immediately. Invited admins (`status: invited`) can't sign in yet — accepting an invite (email + set password) is not built.
 

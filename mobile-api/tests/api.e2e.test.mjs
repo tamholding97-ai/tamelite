@@ -1,0 +1,734 @@
+// End-to-end tests against a running Mobile API and a migrated database.
+//
+//   API_URL=http://localhost:4100 npm test
+//
+// Forgot password and Google sign-in need two stand-ins this file starts itself. Run the API with
+//   SMTP_HOST=127.0.0.1 SMTP_PORT=$TEST_SMTP_PORT                     (a mail catcher: reads the code)
+//   GOOGLE_JWKS_URL=http://127.0.0.1:$TEST_GOOGLE_PORT/certs GOOGLE_CLIENT_IDS=test-client-id
+// and pass the same TEST_SMTP_PORT / TEST_GOOGLE_PORT here; without them those tests are skipped.
+// TEST_DATABASE_URL (the API's database) also checks the rows in api_error_logs / member_sign_ins, and
+// TEST_MIN_APP_VERSION (the API's MIN_APP_VERSION_ANDROID) checks the forced update.
+//
+// They create members, so point them at a disposable database.
+import assert from "node:assert/strict";
+import http from "node:http";
+import net from "node:net";
+import { after, before, describe, test } from "node:test";
+import { SignJWT, exportJWK, generateKeyPair } from "jose";
+import pg from "pg";
+
+const API_URL = (process.env.API_URL || "http://localhost:4100").replace(/\/$/, "");
+const SMTP_PORT = Number(process.env.TEST_SMTP_PORT) || 0;
+const GOOGLE_PORT = Number(process.env.TEST_GOOGLE_PORT) || 0;
+const DATABASE_URL = process.env.TEST_DATABASE_URL || "";
+const MIN_APP_VERSION = process.env.TEST_MIN_APP_VERSION || "";
+
+let pool;
+const sql = async (text, values) => {
+  pool ??= new pg.Pool({ connectionString: DATABASE_URL, max: 2 });
+  return (await pool.query(text, values)).rows;
+};
+after(() => pool?.end());
+const GOOGLE_CLIENT_ID = process.env.TEST_GOOGLE_CLIENT_ID || "test-client-id";
+
+async function call(method, path, { token, body, lang = "en", headers = {} } = {}) {
+  const res = await fetch(`${API_URL}${path}`, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      "Accept-Language": lang,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...headers,
+    },
+    body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
+  });
+  const text = await res.text();
+  return { status: res.status, body: text ? JSON.parse(text) : null };
+}
+
+const expectError = (res, status, code) => {
+  assert.equal(res.status, status, JSON.stringify(res.body));
+  assert.deepEqual(Object.keys(res.body).sort(), ["code", "message", "success"]);
+  assert.equal(res.body.success, false);
+  assert.equal(res.body.code, code);
+};
+
+/** A GET that failed: HTTP 200, success false, `data` is the endpoint's empty value. */
+const expectGetError = (res, code, empty) => {
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.deepEqual(Object.keys(res.body).sort(), ["code", "data", "message", "success"]);
+  assert.equal(res.body.success, false);
+  assert.equal(res.body.code, code);
+  assert.deepEqual(res.body.data, empty);
+};
+
+let counter = 0;
+const unique = () => `${Date.now().toString(36)}${(counter++).toString(36)}`;
+const uniquePhone = () => `+974${String(Date.now()).slice(-6)}${String(counter++ % 100).padStart(2, "0")}`;
+const PASSWORD = "Secret123!";
+
+async function registerMember(overrides = {}) {
+  const body = { name: "App Member", email: `app.${unique()}@example.com`, phone: uniquePhone(), password: PASSWORD, deviceName: "Test phone", ...overrides };
+  const res = await call("POST", "/api/v1/auth/register", { body });
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  return { ...body, auth: res.body.data };
+}
+
+// ---------------------------------------------------------------- stand-ins: mail catcher, Google keys
+
+const inbox = []; // { to, raw }
+let smtpServer;
+let googleServer;
+let googleKey;
+
+function startSmtp(port) {
+  smtpServer = net.createServer((socket) => {
+    let buffer = "";
+    let inData = false;
+    let message = "";
+    let to = "";
+    socket.write("220 test\r\n");
+    socket.on("data", (chunk) => {
+      buffer += chunk.toString("utf8");
+      for (;;) {
+        if (inData) {
+          const end = buffer.indexOf("\r\n.\r\n");
+          if (end === -1) return;
+          message += buffer.slice(0, end);
+          buffer = buffer.slice(end + 5);
+          inbox.push({ to, raw: message });
+          message = "";
+          inData = false;
+          socket.write("250 ok\r\n");
+          continue;
+        }
+        const nl = buffer.indexOf("\r\n");
+        if (nl === -1) return;
+        const line = buffer.slice(0, nl);
+        buffer = buffer.slice(nl + 2);
+        const cmd = line.slice(0, 4).toUpperCase();
+        if (cmd === "EHLO") socket.write("250-test\r\n250 8BITMIME\r\n");
+        else if (cmd === "RCPT") {
+          to = (line.match(/<([^>]+)>/) || [])[1]?.toLowerCase() ?? "";
+          socket.write("250 ok\r\n");
+        } else if (cmd === "DATA") {
+          inData = true;
+          socket.write("354 go\r\n");
+        } else if (cmd === "QUIT") {
+          socket.write("221 bye\r\n");
+          socket.end();
+        } else socket.write("250 ok\r\n");
+      }
+    });
+  });
+  return new Promise((resolve) => smtpServer.listen(port, "127.0.0.1", resolve));
+}
+
+async function startGoogle(port) {
+  const { publicKey, privateKey } = await generateKeyPair("RS256");
+  const jwk = { ...(await exportJWK(publicKey)), kid: "test-key", alg: "RS256", use: "sig" };
+  googleKey = privateKey;
+  googleServer = http.createServer((req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ keys: [jwk] }));
+  });
+  return new Promise((resolve) => googleServer.listen(port, "127.0.0.1", resolve));
+}
+
+/** An ID token like Google Sign-In gives the phone. */
+function googleIdToken({ sub, email, name = "Google Person", verified = true, audience = GOOGLE_CLIENT_ID, issuer = "https://accounts.google.com" }) {
+  return new SignJWT({ email, email_verified: verified, name })
+    .setProtectedHeader({ alg: "RS256", kid: "test-key" })
+    .setSubject(sub)
+    .setIssuer(issuer)
+    .setAudience(audience)
+    .setIssuedAt()
+    .setExpirationTime("10m")
+    .sign(googleKey);
+}
+
+/** The 6-digit code from the newest reset email to `email`. */
+async function latestResetCode(email) {
+  for (let i = 0; i < 50; i++) {
+    const mail = [...inbox].reverse().find((m) => m.to === email.toLowerCase() && /reset code is: \d{6}/.test(m.raw));
+    if (mail) return mail.raw.match(/reset code is: (\d{6})/)[1];
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`no reset email for ${email}`);
+}
+
+before(async () => {
+  if (SMTP_PORT) await startSmtp(SMTP_PORT);
+  if (GOOGLE_PORT) await startGoogle(GOOGLE_PORT);
+});
+after(() => {
+  smtpServer?.close();
+  googleServer?.close();
+});
+
+// ---------------------------------------------------------------- tests
+
+describe("register", () => {
+  test("creates a waiting member and signs them in", async () => {
+    const m = await registerMember({ phone: "+974 55" + String(Date.now()).slice(-6) });
+    const { auth } = m;
+    assert.equal(auth.tokenType, "Bearer");
+    assert.ok(auth.accessToken && auth.refreshToken);
+    assert.equal(auth.expiresIn, 900);
+    assert.ok(Date.parse(auth.refreshTokenExpiresAt) > Date.now() + 29 * 86_400_000);
+    assert.equal(auth.mustChangePassword, false);
+    assert.equal(auth.member.email, m.email);
+    assert.equal(auth.member.phone, m.phone.replace(/\s/g, ""), "phone stored without spaces");
+    assert.equal(auth.member.status, "waiting");
+    assert.equal(auth.member.source, "mobile_app");
+    assert.equal(auth.member.card.number, null);
+    assert.equal(auth.member.membership, null);
+    assert.equal(auth.member.hasPassword, true);
+    assert.equal(auth.member.password_hash, undefined);
+  });
+
+  test("email and mobile number must be free; field rules", async () => {
+    const m = await registerMember();
+    const body = { name: "Someone", email: `other.${unique()}@example.com`, phone: uniquePhone(), password: PASSWORD };
+    expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, email: m.email.toUpperCase() } }), 400, "EMAIL_ALREADY_EXISTS");
+    expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, phone: m.phone } }), 400, "PHONE_ALREADY_EXISTS");
+    expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, email: "nope" } }), 400, "INVALID_EMAIL");
+    for (const weak of ["Sh0rt!", "lowercase1!", "UPPERCASE1!", "NoNumbers!", "NoSymbol123", " Spaces12! "]) {
+      expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, password: weak } }), 400, "WEAK_PASSWORD");
+    }
+    expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, password: undefined } }), 400, "VALIDATION_ERROR");
+    expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, name: "x".repeat(101) } }), 400, "VALIDATION_ERROR");
+    expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, phone: "12345" } }), 400, "VALIDATION_ERROR");
+    expectError(await call("POST", "/api/v1/auth/register", { body: "{not json" }), 400, "INVALID_REQUEST");
+  });
+});
+
+describe("login and profile", () => {
+  test("wrong password and unknown email look the same", async () => {
+    const m = await registerMember();
+    expectError(await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: "Wrong1234" } }), 400, "INVALID_CREDENTIALS");
+    expectError(await call("POST", "/api/v1/auth/login", { body: { email: `ghost.${unique()}@example.com`, password: PASSWORD } }), 400, "INVALID_CREDENTIALS");
+  });
+
+  test("signs in and reads the profile; token errors are 401", async () => {
+    const m = await registerMember();
+    const login = await call("POST", "/api/v1/auth/login", { body: { email: m.email.toUpperCase(), password: PASSWORD } });
+    assert.equal(login.status, 200, JSON.stringify(login.body));
+    const token = login.body.data.accessToken;
+
+    const profile = await call("GET", "/api/v1/profile", { token });
+    assert.equal(profile.status, 200);
+    assert.equal(profile.body.data.id, m.auth.member.id);
+    assert.ok(profile.body.data.lastLoginAt);
+    assert.equal(profile.body.data.statusLabel, "Waiting for a card");
+    assert.equal(profile.body.data.sourceLabel, "Signed up in the app");
+
+    expectError(await call("GET", "/api/v1/profile"), 401, "AUTH_REQUIRED");
+    expectError(await call("GET", "/api/v1/profile", { token: "garbage" }), 401, "TOKEN_INVALID");
+    const [h, p] = token.split(".");
+    expectError(await call("GET", "/api/v1/profile", { token: `${h}.${p}.tampered` }), 401, "TOKEN_INVALID");
+  });
+});
+
+describe("language", () => {
+  // The reply language shows in localized content (card type names), which needs a member with a
+  // card from the dashboard; this only checks that any X-Locale value is safe.
+  test("any X-Locale / Accept-Language value is accepted safely", async () => {
+    const m = await registerMember();
+    const bad = (headers) => call("POST", "/api/v1/auth/login", { body: { email: m.email, password: "Wrong1234" }, headers });
+    for (const headers of [{ "X-Locale": "ar" }, { "X-Locale": "AR-qa" }, { "X-Locale": "fr" }, { "Accept-Language": "ar" }]) {
+      expectError(await bad(headers), 400, "INVALID_CREDENTIALS");
+    }
+  });
+});
+
+describe("replies in the app's language", () => {
+  test("errors and labels come back in Arabic with X-Locale: ar", async () => {
+    const m = await registerMember();
+    const wrong = await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: "Wrong1234!" }, headers: { "X-Locale": "ar" } });
+    expectError(wrong, 400, "INVALID_CREDENTIALS");
+    assert.equal(wrong.body.message, "البريد الإلكتروني أو كلمة المرور غير صحيحة.");
+    const en = await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: "Wrong1234!" }, headers: { "X-Locale": "en" } });
+    assert.equal(en.body.message, "Email or password is incorrect.");
+
+    const missing = await call("POST", "/api/v1/auth/register", { body: { email: `x.${unique()}@example.com` }, headers: { "X-Locale": "ar" } });
+    expectError(missing, 400, "VALIDATION_ERROR");
+    assert.equal(missing.body.message, "الاسم: مطلوب");
+
+    const profile = await call("GET", "/api/v1/profile", { token: m.auth.accessToken, headers: { "X-Locale": "ar" } });
+    assert.equal(profile.body.data.statusLabel, "بانتظار البطاقة");
+    assert.equal(profile.body.data.sourceLabel, "التسجيل عبر التطبيق");
+
+    const noAuth = await call("GET", "/api/v1/profile", { headers: { "X-Locale": "ar" } });
+    expectError(noAuth, 401, "AUTH_REQUIRED");
+    assert.equal(noAuth.body.message, "يرجى تسجيل الدخول.");
+  });
+});
+
+describe("refresh and logout", () => {
+  test("refresh rotates the token; reusing an old one revokes the sign-in", async () => {
+    const m = await registerMember();
+    const first = m.auth.refreshToken;
+    const r1 = await call("POST", "/api/v1/auth/refresh", { body: { refreshToken: first } });
+    assert.equal(r1.status, 200, JSON.stringify(r1.body));
+    assert.notEqual(r1.body.data.refreshToken, first);
+    assert.equal((await call("GET", "/api/v1/profile", { token: r1.body.data.accessToken })).status, 200);
+
+    const second = r1.body.data.refreshToken;
+    // The old token again: treated as stolen, the whole sign-in is revoked
+    expectError(await call("POST", "/api/v1/auth/refresh", { body: { refreshToken: first } }), 401, "REFRESH_TOKEN_REUSED");
+    expectError(await call("POST", "/api/v1/auth/refresh", { body: { refreshToken: second } }), 401, "REFRESH_TOKEN_INVALID");
+    expectError(await call("POST", "/api/v1/auth/refresh", { body: { refreshToken: "x".repeat(64) } }), 401, "REFRESH_TOKEN_INVALID");
+  });
+
+  test("logout ends that device's sign-in only", async () => {
+    const m = await registerMember();
+    const other = await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: PASSWORD } });
+    const out = await call("POST", "/api/v1/auth/logout", { body: { refreshToken: m.auth.refreshToken } });
+    assert.deepEqual(out.body.data, { loggedOut: true });
+    expectError(await call("POST", "/api/v1/auth/refresh", { body: { refreshToken: m.auth.refreshToken } }), 401, "REFRESH_TOKEN_INVALID");
+    assert.equal((await call("POST", "/api/v1/auth/refresh", { body: { refreshToken: other.body.data.refreshToken } })).status, 200);
+    // Logging out twice is fine
+    assert.equal((await call("POST", "/api/v1/auth/logout", { body: { refreshToken: m.auth.refreshToken } })).status, 200);
+  });
+});
+
+describe("change password", () => {
+  test("checks the current password and signs out other devices", async () => {
+    const m = await registerMember();
+    const otherDevice = (await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: PASSWORD } })).body.data;
+    const token = m.auth.accessToken;
+    const url = "/api/v1/auth/change-password";
+
+    expectError(await call("POST", url, { body: { currentPassword: PASSWORD, newPassword: "NewPass456!" } }), 401, "AUTH_REQUIRED");
+    expectError(await call("POST", url, { token, body: { currentPassword: "Wrong1234", newPassword: "NewPass456!" } }), 400, "CURRENT_PASSWORD_INCORRECT");
+    expectError(await call("POST", url, { token, body: { currentPassword: PASSWORD, newPassword: PASSWORD } }), 400, "PASSWORD_UNCHANGED");
+    expectError(await call("POST", url, { token, body: { currentPassword: PASSWORD, newPassword: "weakpass1" } }), 400, "WEAK_PASSWORD");
+
+    const changed = await call("POST", url, { token, body: { currentPassword: PASSWORD, newPassword: "NewPass456!" } });
+    assert.deepEqual(changed.body.data, { passwordChanged: true, mustChangePassword: false });
+
+    // This device stays signed in; the other one is signed out
+    assert.equal((await call("POST", "/api/v1/auth/refresh", { body: { refreshToken: m.auth.refreshToken } })).status, 200);
+    expectError(await call("POST", "/api/v1/auth/refresh", { body: { refreshToken: otherDevice.refreshToken } }), 401, "REFRESH_TOKEN_INVALID");
+    expectError(await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: PASSWORD } }), 400, "INVALID_CREDENTIALS");
+    assert.equal((await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: "NewPass456!" } })).status, 200);
+  });
+});
+
+describe("forgot password", { skip: !SMTP_PORT && "set TEST_SMTP_PORT (and SMTP_HOST/PORT on the API) to run" }, () => {
+  test("unknown emails get the same answer", async () => {
+    const res = await call("POST", "/api/v1/auth/forgot-password", { body: { email: `nobody.${unique()}@example.com` } });
+    assert.deepEqual(res.body.data, { sent: true, expiresInMinutes: 15 });
+  });
+
+  test("code by email, wrong codes counted, new password signs everyone out", async () => {
+    const m = await registerMember();
+    assert.equal((await call("POST", "/api/v1/auth/forgot-password", { body: { email: m.email } })).status, 200);
+    const code = await latestResetCode(m.email);
+    assert.match(code, /^\d{6}$/);
+
+    const wrong = code === "000000" ? "111111" : "000000";
+    const url = "/api/v1/auth/reset-password";
+    expectError(await call("POST", url, { body: { email: m.email, code: wrong, newPassword: "Reset1234!" } }), 400, "RESET_CODE_INVALID");
+    expectError(await call("POST", url, { body: { email: m.email, code: "12ab56", newPassword: "Reset1234!" } }), 400, "VALIDATION_ERROR");
+
+    const done = await call("POST", url, { body: { email: m.email, code, newPassword: "Reset1234!" } });
+    assert.deepEqual(done.body.data, { passwordReset: true });
+    // Single use, and every device is signed out
+    expectError(await call("POST", url, { body: { email: m.email, code, newPassword: "Again1234!" } }), 400, "RESET_CODE_INVALID");
+    expectError(await call("POST", "/api/v1/auth/refresh", { body: { refreshToken: m.auth.refreshToken } }), 401, "REFRESH_TOKEN_INVALID");
+    assert.equal((await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: "Reset1234!" } })).status, 200);
+  });
+
+  test("a code stops working after 5 wrong tries, and a new request replaces the old code", async () => {
+    const m = await registerMember();
+    await call("POST", "/api/v1/auth/forgot-password", { body: { email: m.email } });
+    const first = await latestResetCode(m.email);
+    const wrong = first === "000000" ? "111111" : "000000";
+    for (let i = 0; i < 5; i++) {
+      await call("POST", "/api/v1/auth/reset-password", { body: { email: m.email, code: wrong, newPassword: "Reset1234!" } });
+    }
+    expectError(await call("POST", "/api/v1/auth/reset-password", { body: { email: m.email, code: first, newPassword: "Reset1234!" } }), 400, "RESET_CODE_INVALID");
+
+    const before = inbox.length;
+    await call("POST", "/api/v1/auth/forgot-password", { body: { email: m.email } });
+    while (inbox.length === before) await new Promise((r) => setTimeout(r, 50));
+    const second = await latestResetCode(m.email);
+    assert.equal((await call("POST", "/api/v1/auth/reset-password", { body: { email: m.email, code: second, newPassword: "Reset1234!" } })).status, 200);
+  });
+});
+
+describe("Google sign-in", { skip: !GOOGLE_PORT && "set TEST_GOOGLE_PORT (and GOOGLE_JWKS_URL/GOOGLE_CLIENT_IDS on the API) to run" }, () => {
+  test("creates a member the first time, signs the same member in afterwards", async () => {
+    const sub = `g-${unique()}`;
+    const email = `google.${unique()}@gmail.com`;
+    const first = await call("POST", "/api/v1/auth/google", { body: { idToken: await googleIdToken({ sub, email, name: "Layla Google" }) } });
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.equal(first.body.data.isNewMember, true);
+    assert.equal(first.body.data.member.name, "Layla Google");
+    assert.equal(first.body.data.member.googleLinked, true);
+    assert.equal(first.body.data.member.hasPassword, false);
+    assert.equal(first.body.data.member.phone, null);
+
+    const again = await call("POST", "/api/v1/auth/google", { body: { idToken: await googleIdToken({ sub, email }) } });
+    assert.equal(again.body.data.isNewMember, false);
+    assert.equal(again.body.data.member.id, first.body.data.member.id);
+
+    // Google-only accounts set a password through forgot password
+    expectError(
+      await call("POST", "/api/v1/auth/change-password", { token: again.body.data.accessToken, body: { currentPassword: "x", newPassword: "NewPass456!" } }),
+      400,
+      "NO_PASSWORD_SET",
+    );
+  });
+
+  test("links to an existing member with the same verified email", async () => {
+    const m = await registerMember();
+    const res = await call("POST", "/api/v1/auth/google", { body: { idToken: await googleIdToken({ sub: `g-${unique()}`, email: m.email }) } });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.data.isNewMember, false);
+    assert.equal(res.body.data.member.id, m.auth.member.id);
+    assert.equal(res.body.data.member.googleLinked, true);
+    assert.equal(res.body.data.member.hasPassword, true);
+    // A different Google account can't take over that email
+    expectError(
+      await call("POST", "/api/v1/auth/google", { body: { idToken: await googleIdToken({ sub: `g-${unique()}`, email: m.email }) } }),
+      400,
+      "GOOGLE_ACCOUNT_MISMATCH",
+    );
+  });
+
+  test("rejects tokens for other apps, other issuers, unverified emails and garbage", async () => {
+    const base = { sub: `g-${unique()}`, email: `g.${unique()}@gmail.com` };
+    const google = (idToken) => call("POST", "/api/v1/auth/google", { body: { idToken } });
+    expectError(await google(await googleIdToken({ ...base, audience: "someone-elses-app" })), 400, "GOOGLE_TOKEN_INVALID");
+    expectError(await google(await googleIdToken({ ...base, issuer: "https://evil.example.com" })), 400, "GOOGLE_TOKEN_INVALID");
+    expectError(await google(await googleIdToken({ ...base, verified: false })), 400, "GOOGLE_EMAIL_NOT_VERIFIED");
+    expectError(await google("x".repeat(40)), 400, "GOOGLE_TOKEN_INVALID");
+  });
+});
+
+// What the app's HTTP interceptor sends on every request
+const deviceHeaders = (deviceId, extra = {}) => ({
+  "X-Device-Id": deviceId,
+  "X-Platform": "android",
+  "X-App-Version": "2.4.1",
+  "X-Locale": "en",
+  ...extra,
+});
+const fcm = () => `fcm-${unique()}-${"x".repeat(40)}`;
+const myDevices = async (token, headers = {}) => (await call("GET", "/api/v1/devices", { token, headers })).body.data;
+
+describe("devices (FCM)", () => {
+  test("register needs a signed-in member and the device headers; again updates the same device", async () => {
+    const m = await registerMember();
+    const token = m.auth.accessToken;
+    const deviceId = `dev-${unique()}`;
+    const url = "/api/v1/devices/register";
+
+    expectError(await call("POST", url, { body: { fcmToken: fcm() }, headers: deviceHeaders(deviceId) }), 401, "AUTH_REQUIRED");
+    expectError(await call("POST", url, { token, body: { fcmToken: fcm() } }), 400, "INVALID_DEVICE_HEADERS");
+    expectError(await call("POST", url, { token, body: { fcmToken: fcm() }, headers: deviceHeaders(deviceId, { "X-Platform": "windows" }) }), 400, "INVALID_DEVICE_HEADERS");
+    expectError(await call("POST", url, { token, body: { fcmToken: fcm() }, headers: deviceHeaders("bad id with spaces") }), 400, "INVALID_DEVICE_HEADERS");
+    expectError(await call("POST", url, { token, body: {}, headers: deviceHeaders(deviceId) }), 400, "VALIDATION_ERROR");
+    // A userId in the body is ignored: the member always comes from the access token
+    const other = await registerMember();
+
+    const first = await call("POST", url, { token, body: { fcmToken: fcm(), memberId: other.auth.member.id }, headers: deviceHeaders(deviceId) });
+    assert.equal(first.status, 201, JSON.stringify(first.body));
+    const device = first.body.data;
+    assert.equal(device.deviceId, deviceId);
+    assert.equal(device.platform, "android");
+    assert.equal(device.appVersion, "2.4.1");
+    assert.equal(device.locale, "en");
+    assert.equal(device.osVersion, undefined, "X-OS-Version is no longer used");
+    assert.equal(device.pushEnabled, true);
+    assert.equal(device.current, true);
+    assert.equal(device.fcmToken, undefined, "the FCM token is never returned");
+    assert.equal((await myDevices(other.auth.accessToken)).length, 0, "nothing registered for the other member");
+
+    // New token (Firebase rotated it): same device record, updated
+    const again = await call("POST", url, { token, body: { fcmToken: fcm() }, headers: deviceHeaders(deviceId, { "X-App-Version": "2.5.0" }) });
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.equal(again.body.data.id, device.id);
+    assert.equal(again.body.data.appVersion, "2.5.0");
+    assert.equal((await myDevices(token)).length, 1);
+  });
+
+  test("signed-in requests keep the app and OS version current; several devices per member", async () => {
+    const m = await registerMember();
+    const token = m.auth.accessToken;
+    const phone = `phone-${unique()}`;
+    const tablet = `tablet-${unique()}`;
+    await call("POST", "/api/v1/devices/register", { token, body: { fcmToken: fcm() }, headers: deviceHeaders(phone) });
+    await call("POST", "/api/v1/devices/register", { token, body: { fcmToken: fcm() }, headers: deviceHeaders(tablet, { "X-Platform": "ios", "X-Locale": "ar" }) });
+
+    // The app updated itself: any signed-in request with the new header updates the device
+    await call("GET", "/api/v1/profile", { token, headers: deviceHeaders(phone, { "X-App-Version": "3.0.0", "X-Locale": "ar" }) });
+    // Only X-Device-Id here: every header sent is taken as the app's current state
+    const devices = await myDevices(token, { "X-Device-Id": phone });
+    assert.equal(devices.length, 2);
+    const byId = Object.fromEntries(devices.map((d) => [d.deviceId, d]));
+    assert.equal(byId[phone].appVersion, "3.0.0");
+    assert.equal(byId[phone].locale, "ar", "language switched in the app");
+    assert.equal(byId[phone].current, true);
+    assert.equal(byId[tablet].platform, "ios");
+    assert.equal(byId[tablet].locale, "ar");
+    assert.equal(byId[tablet].current, false);
+  });
+
+  test("an FCM token or device used by another member moves to them", async () => {
+    const a = await registerMember();
+    const b = await registerMember();
+    const token = fcm();
+    const sharedPhone = `shared-${unique()}`;
+    await call("POST", "/api/v1/devices/register", { token: a.auth.accessToken, body: { fcmToken: token }, headers: deviceHeaders(sharedPhone) });
+    assert.equal((await myDevices(a.auth.accessToken)).length, 1);
+
+    // B signs in on the same phone: same install, same FCM token
+    const res = await call("POST", "/api/v1/devices/register", { token: b.auth.accessToken, body: { fcmToken: token }, headers: deviceHeaders(sharedPhone) });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.equal((await myDevices(a.auth.accessToken)).length, 0, "A no longer gets notifications on that phone");
+    assert.equal((await myDevices(b.auth.accessToken)).length, 1);
+
+    // Same device id but a fresh token (app reinstalled): still moves
+    await call("POST", "/api/v1/devices/register", { token: a.auth.accessToken, body: { fcmToken: fcm() }, headers: deviceHeaders(sharedPhone) });
+    assert.equal((await myDevices(b.auth.accessToken)).length, 0);
+    assert.equal((await myDevices(a.auth.accessToken)).length, 1);
+  });
+
+  test("signing out stops notifications to that device", async () => {
+    const m = await registerMember();
+    const phone = `phone-${unique()}`;
+    const tablet = `tablet-${unique()}`;
+    // Sign in on the phone (the sign-in remembers X-Device-Id) and register it
+    const onPhone = (await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: PASSWORD }, headers: deviceHeaders(phone) })).body.data;
+    await call("POST", "/api/v1/devices/register", { token: onPhone.accessToken, body: { fcmToken: fcm() }, headers: deviceHeaders(phone) });
+    const onTablet = (await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: PASSWORD }, headers: deviceHeaders(tablet) })).body.data;
+    await call("POST", "/api/v1/devices/register", { token: onTablet.accessToken, body: { fcmToken: fcm() }, headers: deviceHeaders(tablet) });
+    assert.equal((await myDevices(onTablet.accessToken)).length, 2);
+
+    // Logout on the phone (even without headers: the sign-in knows its device)
+    await call("POST", "/api/v1/auth/logout", { body: { refreshToken: onPhone.refreshToken } });
+    assert.deepEqual((await myDevices(onTablet.accessToken)).map((d) => d.deviceId), [tablet]);
+
+    // Password change on the tablet: other devices are signed out, the tablet keeps notifications
+    await call("POST", "/api/v1/devices/register", { token: m.auth.accessToken, body: { fcmToken: fcm() }, headers: deviceHeaders(`old-${unique()}`) });
+    assert.equal((await myDevices(onTablet.accessToken)).length, 2);
+    const changed = await call("POST", "/api/v1/auth/change-password", {
+      token: onTablet.accessToken,
+      body: { currentPassword: PASSWORD, newPassword: "NewPass456!" },
+      headers: deviceHeaders(tablet),
+    });
+    assert.equal(changed.status, 200, JSON.stringify(changed.body));
+    assert.deepEqual((await myDevices(onTablet.accessToken)).map((d) => d.deviceId), [tablet]);
+  });
+});
+
+describe("inbox and profile", () => {
+  test("a new member's inbox is empty; other members' notifications can't be read", async () => {
+    const m = await registerMember();
+    const inbox = await call("GET", "/api/v1/notifications", { token: m.auth.accessToken });
+    assert.equal(inbox.status, 200, JSON.stringify(inbox.body));
+    assert.deepEqual(inbox.body.data.items, []);
+    assert.equal(inbox.body.data.unreadCount, 0);
+    expectError(await call("GET", "/api/v1/notifications"), 401, "AUTH_REQUIRED");
+    expectError(await call("POST", "/api/v1/notifications/00000000-0000-0000-0000-000000000000/read", { token: m.auth.accessToken }), 400, "NOTIFICATION_NOT_FOUND");
+    expectError(await call("POST", "/api/v1/notifications/not-an-id/read", { token: m.auth.accessToken }), 400, "NOTIFICATION_NOT_FOUND");
+    assert.deepEqual((await call("POST", "/api/v1/notifications/read-all", { token: m.auth.accessToken })).body.data, { markedRead: 0 });
+    expectGetError(await call("GET", "/api/v1/notifications?pageSize=500", { token: m.auth.accessToken }), "VALIDATION_ERROR", {
+      items: [],
+      total: 0,
+      unreadCount: 0,
+      page: 1,
+      pageSize: 20,
+    });
+  });
+
+  test("PATCH /profile changes name and mobile number; the number stays unique", async () => {
+    const m = await registerMember();
+    const other = await registerMember();
+    const token = m.auth.accessToken;
+    const newPhone = uniquePhone();
+    const res = await call("PATCH", "/api/v1/profile", { token, body: { name: "New Name", phone: `${newPhone.slice(0, 4)} ${newPhone.slice(4)}` } });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.data.name, "New Name");
+    assert.equal(res.body.data.phone, newPhone);
+    assert.equal((await call("PATCH", "/api/v1/profile", { token, body: { name: "Only Name" } })).body.data.phone, newPhone);
+
+    expectError(await call("PATCH", "/api/v1/profile", { token, body: { phone: other.phone } }), 400, "PHONE_ALREADY_EXISTS");
+    expectError(await call("PATCH", "/api/v1/profile", { token, body: {} }), 400, "VALIDATION_ERROR");
+    expectError(await call("PATCH", "/api/v1/profile", { token, body: { name: "x" } }), 400, "VALIDATION_ERROR");
+    expectError(await call("PATCH", "/api/v1/profile", { token, body: { phone: "123" } }), 400, "VALIDATION_ERROR");
+    // Email can't be changed here
+    const withEmail = await call("PATCH", "/api/v1/profile", { token, body: { name: "Name Again", email: "hacker@example.com" } });
+    assert.equal(withEmail.body.data.email, m.email);
+    expectError(await call("PATCH", "/api/v1/profile", { body: { name: "Anon" } }), 401, "AUTH_REQUIRED");
+  });
+});
+
+describe("app version and error tracking", () => {
+  test("GET /app/version answers without sign-in", async () => {
+    const res = await call("GET", "/api/v1/app/version", { headers: { "X-Platform": "ios", "X-App-Version": "0.0.1" } });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.data.platform, "ios");
+    assert.equal(res.body.data.version, "0.0.1");
+    assert.equal(res.body.data.apiVersion, "v1");
+    for (const key of ["minVersion", "latestVersion", "updateRequired", "updateAvailable", "storeUrl"]) assert.ok(key in res.body.data, key);
+  });
+
+  test("apps below the minimum version get APP_UPDATE_REQUIRED everywhere but /app", { skip: !MIN_APP_VERSION && "set TEST_MIN_APP_VERSION" }, async () => {
+    const old = { "X-Platform": "android", "X-App-Version": "0.0.1" };
+    const current = { "X-Platform": "android", "X-App-Version": MIN_APP_VERSION };
+    expectError(await call("POST", "/api/v1/auth/login", { body: { email: "a@b.co", password: "x" }, headers: old }), 400, "APP_UPDATE_REQUIRED");
+    expectGetError(await call("GET", "/api/v1/profile", { headers: old }), "APP_UPDATE_REQUIRED", null);
+    expectError(await call("POST", "/api/v1/auth/login", { body: { email: "a@b.co", password: "x" }, headers: current }), 400, "INVALID_CREDENTIALS");
+    const version = await call("GET", "/api/v1/app/version", { headers: old });
+    assert.equal(version.body.data.updateRequired, true);
+    assert.equal(version.body.data.minVersion, MIN_APP_VERSION);
+    // Without a version header, nothing is blocked
+    expectError(await call("POST", "/api/v1/auth/login", { body: { email: "a@b.co", password: "x" } }), 400, "INVALID_CREDENTIALS");
+  });
+
+  test("unknown paths answer in the standard envelope", async () => {
+    expectGetError(await call("GET", "/api/v1/nothing-here"), "ROUTE_NOT_FOUND", null);
+    expectError(await call("POST", "/api/v2/auth/login", { body: {} }), 400, "ROUTE_NOT_FOUND");
+  });
+
+  test("the app can report errors; they're stored with the device", async () => {
+    const deviceId = `crash-${unique()}`;
+    const m = await registerMember();
+    const res = await call("POST", "/api/v1/app/errors", {
+      token: m.auth.accessToken,
+      headers: { "X-Device-Id": deviceId, "X-Platform": "android", "X-App-Version": "2.4.1", "X-Locale": "ar" },
+      body: { level: "crash", code: "PROFILE_PARSE_FAILED", message: "type 'Null' is not a subtype of type 'String'", screen: "ProfileScreen", deviceModel: "Pixel 8", osVersion: "15" },
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    expectError(await call("POST", "/api/v1/app/errors", { body: { level: "boom" } }), 400, "VALIDATION_ERROR");
+    if (!DATABASE_URL) return;
+    const [row] = await sql("SELECT * FROM api_error_logs WHERE device_id = $1", [deviceId]);
+    assert.equal(row.source, "mobile_app");
+    assert.equal(row.category, "client_crash");
+    assert.equal(row.severity, "critical");
+    assert.equal(row.member_id, m.auth.member.id);
+    assert.equal(row.device_model, "Pixel 8");
+    assert.equal(row.os_version, "15");
+    assert.equal(row.app_version, "2.4.1");
+    assert.equal(row.locale, "ar");
+    assert.equal(row.context.screen, "ProfileScreen");
+  });
+
+  test("API errors are logged with their category and the app details", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, async () => {
+    const deviceId = `log-${unique()}`;
+    const headers = { "X-Device-Id": deviceId, "X-Platform": "ios", "X-App-Version": "3.1.0", "X-Locale": "en" };
+    await call("POST", "/api/v1/auth/login", { body: { email: `ghost.${unique()}@example.com`, password: "Whatever1!" }, headers });
+    await call("GET", "/api/v1/profile", { headers });
+    await call("POST", "/api/v1/auth/register", { body: { name: "No Email" }, headers });
+    const rows = await sql("SELECT code, category, status_code, http_method, path, api_version, platform, app_version FROM api_error_logs WHERE device_id = $1 ORDER BY occurred_at", [deviceId]);
+    assert.deepEqual(
+      rows.map((r) => [r.code, r.category, r.status_code, r.http_method, r.path]),
+      [
+        ["INVALID_CREDENTIALS", "business", 400, "POST", "/api/v1/auth/login"],
+        ["AUTH_REQUIRED", "auth", 401, "GET", "/api/v1/profile"],
+        ["VALIDATION_ERROR", "validation", 400, "POST", "/api/v1/auth/register"],
+      ],
+    );
+    assert.ok(rows.every((r) => r.api_version === "v1" && r.platform === "ios" && r.app_version === "3.1.0"));
+  });
+
+  test("every sign-in is recorded with the device, OS and app version", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, async () => {
+    const deviceId = `signin-${unique()}`;
+    const headers = { "X-Device-Id": deviceId, "X-Platform": "android", "X-App-Version": "2.5.0", "X-Locale": "ar" };
+    const m = await registerMember();
+    await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: "Wrong1234!" }, headers });
+    const ok = await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: PASSWORD, deviceModel: "Galaxy S24", osVersion: "14" }, headers });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    const rows = await sql("SELECT * FROM member_sign_ins WHERE device_id = $1 ORDER BY created_at", [deviceId]);
+    assert.deepEqual(rows.map((r) => [r.method, r.success, r.failure_code]), [["password", false, "INVALID_CREDENTIALS"], ["password", true, null]]);
+    const good = rows[1];
+    assert.equal(good.member_id, m.auth.member.id);
+    assert.equal(good.device_model, "Galaxy S24");
+    assert.equal(good.os_version, "14");
+    assert.equal(good.app_version, "2.5.0");
+    assert.equal(good.platform, "android");
+    assert.equal(good.locale, "ar");
+    assert.ok(good.session_family_id);
+    const [reg] = await sql("SELECT method, success FROM member_sign_ins WHERE member_id = $1 AND method = 'register'", [m.auth.member.id]);
+    assert.deepEqual({ ...reg }, { method: "register", success: true });
+  });
+});
+
+describe("activity", () => {
+  test("usage sessions add up; repeats and lower reports don't count twice", async () => {
+    const m = await registerMember();
+    const token = m.auth.accessToken;
+    const headers = { "X-Device-Id": `usage-${unique()}`, "X-Platform": "android", "X-App-Version": "2.4.1" };
+    const report = (sessionId, durationSeconds, startedAt = new Date(Date.now() - 3600_000).toISOString()) =>
+      call("POST", "/api/v1/app/usage", { token, headers, body: { sessionId, startedAt, durationSeconds } });
+    const a = `session-a-${unique()}`;
+    const b = `session-b-${unique()}`;
+
+    assert.equal((await report(a, 120)).body.data.totalSeconds, 120);
+    assert.equal((await report(a, 300)).body.data.totalSeconds, 300);
+    assert.equal((await report(a, 300)).body.data.totalSeconds, 300, "same report again");
+    assert.equal((await report(a, 100)).body.data.totalSeconds, 300, "an older, lower report");
+    assert.equal((await report(b, 60)).body.data.totalSeconds, 360);
+    // Can't be longer than the time since it started (plus 5 minutes of clock slack)
+    const capped = await report(`session-c-${unique()}`, 86_000, new Date(Date.now() - 60_000).toISOString());
+    assert.ok(capped.body.data.durationSeconds <= 60 + 300 + 1, JSON.stringify(capped.body));
+
+    expectError(await report(`session-d-${unique()}`, 10, new Date(Date.now() - 8 * 86_400_000).toISOString()), 400, "VALIDATION_ERROR");
+    expectError(await report("short", 10), 400, "VALIDATION_ERROR");
+    expectError(await report(`session-e-${unique()}`, -5), 400, "VALIDATION_ERROR");
+    expectError(await call("POST", "/api/v1/app/usage", { body: { sessionId: a, startedAt: new Date().toISOString(), durationSeconds: 1 } }), 401, "AUTH_REQUIRED");
+
+    if (!DATABASE_URL) return;
+    const [member] = await sql("SELECT app_time_seconds::int AS total, last_active_at FROM members WHERE id = $1", [m.auth.member.id]);
+    assert.equal(member.total, 360 + capped.body.data.durationSeconds);
+    assert.ok(Date.now() - member.last_active_at.getTime() < 60_000);
+    const sessions = await sql("SELECT platform, app_version, duration_seconds FROM member_app_sessions WHERE member_id = $1 ORDER BY duration_seconds DESC", [m.auth.member.id]);
+    assert.equal(sessions.length, 3);
+    assert.deepEqual(sessions.map((x) => x.duration_seconds).sort((x, y) => x - y), [60, 300, capped.body.data.durationSeconds].sort((x, y) => x - y));
+    assert.ok(sessions.every((x) => x.platform === "android" && x.app_version === "2.4.1"));
+  });
+
+  test("signed-in requests update last active", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, async () => {
+    const m = await registerMember();
+    await sql("UPDATE members SET last_active_at = now() - interval '2 days' WHERE id = $1", [m.auth.member.id]);
+    assert.equal((await call("GET", "/api/v1/profile", { token: m.auth.accessToken })).status, 200);
+    const [row] = await sql("SELECT last_active_at FROM members WHERE id = $1", [m.auth.member.id]);
+    assert.ok(Date.now() - row.last_active_at.getTime() < 60_000);
+  });
+});
+
+describe("docs", () => {
+  test("OpenAPI spec and Swagger UI are served", async () => {
+    const spec = await fetch(`${API_URL}/api/openapi.json`).then((r) => r.json());
+    assert.equal(spec.openapi, "3.0.3");
+    for (const path of [
+      "/api/v1/auth/register",
+      "/api/v1/auth/login",
+      "/api/v1/auth/google",
+      "/api/v1/auth/refresh",
+      "/api/v1/auth/logout",
+      "/api/v1/auth/forgot-password",
+      "/api/v1/auth/reset-password",
+      "/api/v1/auth/change-password",
+      "/api/v1/profile",
+      "/api/v1/devices/register",
+      "/api/v1/devices",
+      "/api/v1/notifications",
+      "/api/v1/notifications/{id}/read",
+      "/api/v1/notifications/read-all",
+      "/api/v1/app/version",
+      "/api/v1/app/errors",
+      "/api/v1/app/usage",
+    ]) {
+      assert.ok(spec.paths[path], `spec documents ${path}`);
+    }
+    const page = await fetch(`${API_URL}/api/docs`);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /swagger-ui/);
+  });
+});

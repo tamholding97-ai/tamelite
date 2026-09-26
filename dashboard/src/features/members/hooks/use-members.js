@@ -4,12 +4,13 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useLocale } from "next-intl";
 import { membersService } from "@/services/members.service";
 
-export function useMembers(params) {
+export function useMembers(params, { enabled = true } = {}) {
   const locale = useLocale();
   return useQuery({
     queryKey: ["members", locale, params],
     queryFn: () => membersService.list(params),
     placeholderData: keepPreviousData,
+    enabled,
   });
 }
 

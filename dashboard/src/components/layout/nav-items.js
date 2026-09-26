@@ -15,7 +15,7 @@ export const NAV_GROUPS = [
       { key: "members", href: "/members", icon: IdCard, permission: "members.view" },
       { key: "verification", href: "/verification", icon: ShieldCheck },
       { key: "support", href: "/support", icon: MessageSquare },
-      { key: "notifications", href: "/notifications", icon: Bell },
+      { key: "notifications", href: "/notifications", icon: Bell, permission: "notifications.send" },
     ],
   },
   {

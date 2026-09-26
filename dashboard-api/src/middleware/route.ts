@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { ZodError, type ZodType, type ZodTypeDef } from "zod";
 import type { Locale } from "@/config/constants";
+import { logApiError } from "@/lib/error-log";
 import { AppError, Errors } from "@/lib/errors";
 import { getLocale } from "@/lib/locale";
 import { fail } from "@/lib/response";
@@ -20,16 +21,25 @@ export interface Context<P extends Params = Params> extends PublicContext<P> {
   user: AuthUser;
 }
 
-/** Turns anything thrown by a handler into the standard error envelope. Internals never reach the client. */
-function toErrorResponse(error: unknown, req: NextRequest) {
-  if (error instanceof AppError) return fail(error.code, error.message, error.status);
-  if (error instanceof ZodError) {
+/**
+ * Turns anything thrown by a handler into the standard error envelope and logs it to
+ * api_error_logs. Internals never reach the client.
+ */
+async function toErrorResponse(error: unknown, req: NextRequest, userId: string | null = null) {
+  let code = "INTERNAL_SERVER_ERROR";
+  let message = "Internal server error";
+  let status: 400 | 401 | 500 = 500;
+  if (error instanceof AppError) {
+    ({ code, message, status } = error);
+  } else if (error instanceof ZodError) {
     const issue = error.issues[0];
     const where = issue?.path.length ? `${issue.path.join(".")}: ` : "";
-    return fail("VALIDATION_ERROR", `${where}${issue?.message ?? "Invalid input"}`);
+    [code, message, status] = ["VALIDATION_ERROR", `${where}${issue?.message ?? "Invalid input"}`, 400];
+  } else {
+    console.error(`[api] ${req.method} ${req.nextUrl.pathname}`, error);
   }
-  console.error(`[api] ${req.method} ${req.nextUrl.pathname}`, error);
-  return fail("INTERNAL_SERVER_ERROR", "Internal server error", 500);
+  await logApiError(error, req, status, message, userId);
+  return fail(code, message, status);
 }
 
 /** A route that needs no sign-in (login, health). */
@@ -52,12 +62,14 @@ export function route<P extends Params = Params>(
   { permission }: { permission?: string | string[] } = {},
 ) {
   return async (req: NextRequest, context: NextContext<P>) => {
+    let userId: string | null = null;
     try {
       const user = await authenticate(req);
+      userId = user.id;
       if (permission) requirePermission(user, permission);
       return await fn({ req, params: (await context?.params) ?? ({} as P), locale: getLocale(req), user });
     } catch (error) {
-      return toErrorResponse(error, req);
+      return toErrorResponse(error, req, userId);
     }
   };
 }

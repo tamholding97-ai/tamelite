@@ -42,6 +42,10 @@ const schema = z.object({
       .transform((v) => v === "on"),
   ),
   MEMBERSHIP_JOBS_INTERVAL_MINUTES: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(1440).default(60)),
+  // Push notifications (Firebase Cloud Messaging): the service-account key, as a file path or its JSON
+  FIREBASE_SERVICE_ACCOUNT_FILE: z.preprocess(blankToUndefined, z.string().optional()),
+  FIREBASE_SERVICE_ACCOUNT_JSON: z.preprocess(blankToUndefined, z.string().optional()),
+  FCM_API_BASE: z.preprocess(blankToUndefined, z.string().url().default("https://fcm.googleapis.com")),
   // Optional link to the mobile app, included in welcome emails
   MEMBER_APP_URL: z.string().trim().url().optional().or(z.literal("")),
 });

@@ -52,7 +52,8 @@ export async function listCardRequests(filters: ListCardRequestsQuery) {
   const dir = filters.sortDir === "desc" ? "DESC" : "ASC";
   const rows = await queryRows<CardRequestRow>(
     `${SELECT} ${whereSql}
-     ORDER BY ${SORT_SQL[filters.sortBy]} ${dir} NULLS LAST, cr.requested_at ${dir}, cr.id ${dir}
+     ORDER BY ${filters.pendingFirst ? "(cr.status = 'pending') DESC, " : ""}${SORT_SQL[filters.sortBy]} ${dir} NULLS LAST,
+              cr.requested_at ${dir}, cr.id ${dir}
      LIMIT $${values.length - 1} OFFSET $${values.length}`,
     values,
   );

@@ -82,7 +82,7 @@ export function CardRequestsTable({ query, onReview, onEdit, onDelete, onResendP
             </Td>
             <Td>
               <CardTypeBadge type={row.cardType} name={row.cardTypeName} />
-              {row.membershipPeriod && <p className="mt-1 text-xs text-muted">{t(`membership.periods.${row.membershipPeriod}`)}</p>}
+              {row.membershipPeriod && row.membershipPeriod !== "lifetime" && <p className="mt-1 text-xs text-muted">{t(`membership.periods.${row.membershipPeriod}`)}</p>}
             </Td>
             <Td className="whitespace-nowrap text-[13px] text-muted">
               <time dateTime={row.requestedAt}>{format.dateTime(new Date(row.requestedAt), dateFormat)}</time>

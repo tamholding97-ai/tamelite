@@ -76,7 +76,8 @@ export function TemporaryPasswordDialog({ issued, onClose }) {
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(issued.password);
+      // Both, ready to paste into a message to the member
+      await navigator.clipboard.writeText(`${t("email")}: ${issued.email}\n${t("password")}: ${issued.password}`);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -97,6 +98,10 @@ export function TemporaryPasswordDialog({ issued, onClose }) {
       description={t(issued.resent ? "resentDescription" : "description", { name: issued.name })}
       closeLabel={t("done")}
     >
+      <p role="alert" className="mb-3 flex items-start gap-2 rounded-[var(--radius-control)] border border-[#efd08f] bg-warning-soft px-3 py-2 text-sm font-medium text-warning">
+        <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+        {t("oneTimeWarning")}
+      </p>
       <dl className="flex flex-col gap-3 rounded-[var(--radius-control)] border border-line bg-paper/60 p-4 text-sm">
         <div>
           <dt className="text-xs text-muted">{t("email")}</dt>
@@ -104,17 +109,17 @@ export function TemporaryPasswordDialog({ issued, onClose }) {
         </div>
         <div>
           <dt className="text-xs text-muted">{t("password")}</dt>
-          <dd className="flex items-center justify-between gap-3">
+          <dd>
             <code className="select-all font-mono text-lg font-bold tracking-wider" dir="ltr">
               {issued.password}
             </code>
-            <Button size="sm" variant="secondary" onClick={copy}>
-              {copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
-              {copied ? t("copied") : t("copy")}
-            </Button>
           </dd>
         </div>
       </dl>
+      <Button variant="secondary" onClick={copy} className="mt-3 w-full" tooltip={t("copyTooltip")}>
+        {copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
+        {copied ? t("copied") : t("copy")}
+      </Button>
       {issued.emailDelivery?.sent ? (
         <p className="mt-3 flex items-start gap-2 rounded-[var(--radius-control)] bg-success-soft px-3 py-2 text-sm text-success">
           <MailCheck className="mt-0.5 size-4 shrink-0" aria-hidden />

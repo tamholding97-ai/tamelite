@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useFormatter, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Field } from "@/components/ui/field";
 import { Input, Select } from "@/components/ui/input";
 import { useErrorMessage } from "@/hooks/use-error-message";
@@ -25,6 +26,7 @@ const FIELD_ERRORS = {
   CARD_REQUEST_PHONE_PENDING: "phone",
   CARD_TYPE_NOT_FOUND: "cardType",
   CARD_REQUEST_PERIOD_MISSING: "membershipPeriod",
+  MEMBERSHIP_PERIOD_REQUIRED: "membershipPeriod",
 };
 
 const EMPTY = { name: "", email: "", phone: "", cardType: "", membershipPeriod: "" };
@@ -39,26 +41,45 @@ export function CardRequestDialog({ open, onClose, request = null }) {
   const errorMessage = useErrorMessage();
   const { data: cardTypes = [], isSuccess: typesReady } = useCardTypes({ enabled: open });
   // A request can still hold a type that has since been deactivated; keep it selectable while editing
-  const keepType = request && typesReady && !cardTypes.some((type) => type.key === request.cardType) ? request : null;
+  const keepType =
+    request && typesReady && !cardTypes.some((type) => type.key === request.cardType)
+      ? request
+      : null;
   const create = useCreateCardRequest();
   const update = useUpdateCardRequest();
   const mutation = request ? update : create;
 
-  const schema = z.object({
-    name: nameField(t),
-    email: emailField(t),
-    phone: phoneField(t),
-    cardType: z.string().min(1, t("validation.required")),
-    membershipPeriod: z.string().min(1, t("validation.required")),
-  });
+  const schema = z
+    .object({
+      name: nameField(t),
+      email: emailField(t),
+      phone: phoneField(t),
+      cardType: z.string().min(1, t("validation.required")),
+      membershipPeriod: z.string(),
+    })
+    .superRefine((values, ctx) => {
+      // Paid card types need a period; free ones are always lifetime
+      const type = cardTypes.find((c) => c.key === values.cardType);
+      if (type && type.price > 0 && !values.membershipPeriod) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["membershipPeriod"],
+          message: t("validation.required"),
+        });
+      }
+    });
 
   const {
     register,
+    control,
     handleSubmit,
     reset,
     setError,
     formState: { errors },
+    watch,
   } = useForm({ resolver: zodResolver(schema), defaultValues: EMPTY });
+  const selectedType = cardTypes.find((c) => c.key === watch("cardType"));
+  const isFree = Boolean(selectedType) && selectedType.price === 0;
 
   // Filled once the card types are there, so the select can show the saved type
   useEffect(() => {
@@ -82,14 +103,19 @@ export function CardRequestDialog({ open, onClose, request = null }) {
     onClose();
   };
 
-  const onSubmit = (values) =>
-    mutation.mutate(request ? { id: request.id, ...values } : values, {
+  const onSubmit = (values) => {
+    const payload = { ...values, membershipPeriod: values.membershipPeriod || undefined };
+    return mutation.mutate(request ? { id: request.id, ...payload } : payload, {
       onSuccess: (saved) => {
-        toast.success(t(request ? "cardRequests.edit.saved" : "cardRequests.add.sent", { name: saved.name }));
+        toast.success(
+          t(request ? "cardRequests.edit.saved" : "cardRequests.add.sent", { name: saved.name }),
+        );
         close();
       },
-      onError: (error) => setError(FIELD_ERRORS[error.code] ?? "root", { message: errorMessage(error) }),
+      onError: (error) =>
+        setError(FIELD_ERRORS[error.code] ?? "root", { message: errorMessage(error) }),
     });
+  };
 
   const priceLabel = (price) =>
     price > 0 ? t("cardTypes.perMonth", { amount: format.number(price) }) : t("cardTypes.free");
@@ -104,24 +130,52 @@ export function CardRequestDialog({ open, onClose, request = null }) {
     >
       <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex flex-col gap-4">
         <Field label={t("cardRequests.fields.name")} htmlFor="cr-name" error={errors.name?.message}>
-          <Input id="cr-name" autoComplete="off" maxLength={NAME_MAX} aria-invalid={!!errors.name} {...register("name")} />
-        </Field>
-        <Field label={t("cardRequests.fields.email")} htmlFor="cr-email" error={errors.email?.message}>
-          <Input id="cr-email" type="email" dir="ltr" autoComplete="off" aria-invalid={!!errors.email} {...register("email")} />
-        </Field>
-        <Field label={t("cardRequests.fields.phone")} htmlFor="cr-phone" error={errors.phone?.message}>
           <Input
-            id="cr-phone"
-            type="tel"
-            dir="ltr"
-            inputMode="tel"
-            placeholder="+974 5555 1234"
+            id="cr-name"
             autoComplete="off"
-            aria-invalid={!!errors.phone}
-            {...register("phone")}
+            maxLength={NAME_MAX}
+            aria-invalid={!!errors.name}
+            {...register("name")}
           />
         </Field>
-        <Field label={t("cardRequests.fields.cardType")} htmlFor="cr-type" error={errors.cardType?.message}>
+        <Field
+          label={t("cardRequests.fields.email")}
+          htmlFor="cr-email"
+          error={errors.email?.message}
+        >
+          <Input
+            id="cr-email"
+            type="email"
+            dir="ltr"
+            autoComplete="off"
+            aria-invalid={!!errors.email}
+            {...register("email")}
+          />
+        </Field>
+        <Field
+          label={t("cardRequests.fields.phone")}
+          htmlFor="cr-phone"
+          error={errors.phone?.message}
+        >
+          <Controller
+            name="phone"
+            control={control}
+            render={({ field }) => (
+              <PhoneInput
+                id="cr-phone"
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                invalid={!!errors.phone}
+              />
+            )}
+          />
+        </Field>
+        <Field
+          label={t("cardRequests.fields.cardType")}
+          htmlFor="cr-type"
+          error={errors.cardType?.message}
+        >
           <Select id="cr-type" aria-invalid={!!errors.cardType} {...register("cardType")}>
             <option value="">{t("cardRequests.add.chooseType")}</option>
             {keepType && <option value={keepType.cardType}>{keepType.cardTypeName}</option>}
@@ -132,18 +186,36 @@ export function CardRequestDialog({ open, onClose, request = null }) {
             ))}
           </Select>
         </Field>
-        <Field label={t("membership.fields.period")} htmlFor="cr-period" error={errors.membershipPeriod?.message}>
-          <Select id="cr-period" aria-invalid={!!errors.membershipPeriod} {...register("membershipPeriod")}>
-            <option value="">{t("membership.choosePeriod")}</option>
-            {MEMBERSHIP_PERIODS.map((p) => (
-              <option key={p} value={p}>
-                {t(`membership.periods.${p}`)}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        {isFree ? (
+          <p className="border-line bg-paper/60 text-muted rounded-[var(--radius-control)] border px-3 py-2 text-sm">
+            {t("membership.freeIsLifetime")}
+          </p>
+        ) : (
+          <Field
+            label={t("membership.fields.period")}
+            htmlFor="cr-period"
+            error={errors.membershipPeriod?.message}
+          >
+            <Select
+              id="cr-period"
+              aria-invalid={!!errors.membershipPeriod}
+              {...register("membershipPeriod")}
+            >
+              <option value="">{t("membership.choosePeriod")}</option>
+              {MEMBERSHIP_PERIODS.map((p) => (
+                <option key={p} value={p}>
+                  {t(`membership.periods.${p}`)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
 
-        {errors.root && <p role="alert" className="text-sm text-danger">{errors.root.message}</p>}
+        {errors.root && (
+          <p role="alert" className="text-danger text-sm">
+            {errors.root.message}
+          </p>
+        )}
 
         <div className="mt-2 flex justify-end gap-2">
           <Button variant="secondary" onClick={close}>

@@ -36,7 +36,8 @@ export function CardRequestsView() {
   const [resending, setResending] = useState(null);
   const [review, setReview] = useState(null); // { request, decision }
   const [issued, setIssued] = useState(null); // { name, email, password, emailDelivery, resent? } shown once
-  const [sort, setSort] = useState({ by: "requestedAt", dir: "asc" }); // oldest first by default
+  // Default: waiting-for-approval on top, then newest first. Clicking a header sorts by that column only.
+  const [sort, setSort] = useState({ by: "requestedAt", dir: "desc", pendingFirst: true });
 
   const { page, setPage, pageSize, setPageSize, resetPage } = usePagination("cardRequests");
   const filters = useFilters(NO_FILTERS, { onChange: resetPage });
@@ -48,11 +49,12 @@ export function CardRequestsView() {
     ...filters.applied,
     sortBy: sort.by,
     sortDir: sort.dir,
+    pendingFirst: sort.pendingFirst,
   });
 
   // Same column again flips the direction; a new column starts ascending
   const onSort = (column) => {
-    setSort((current) => ({ by: column, dir: current.by === column && current.dir === "asc" ? "desc" : "asc" }));
+    setSort((current) => ({ by: column, dir: current.by === column && current.dir === "asc" ? "desc" : "asc", pendingFirst: false }));
     resetPage();
   };
 

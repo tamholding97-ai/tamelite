@@ -1,0 +1,110 @@
+# Deploying TAM Elite on a Hostinger VPS
+
+Everything (dashboard, Dashboard API, Mobile API, PostgreSQL) runs on one Hostinger **VPS**. nginx sits in front with free HTTPS certificates from Let's Encrypt.
+
+```
+admin.example.com       ─┐                 ┌─ dashboard      127.0.0.1:3000
+api.example.com         ─┼─ nginx (HTTPS) ─┼─ dashboard API  127.0.0.1:4000 ─┐
+mobile-api.example.com  ─┘                 └─ mobile API     127.0.0.1:4100 ─┴─ PostgreSQL 127.0.0.1:5432
+```
+
+## Which Hostinger plan
+
+- **Use a VPS, not shared "Web hosting".** The Business and Cloud web-hosting plans can run a Node.js app, but not this one: it needs three apps, PostgreSQL (those plans only connect to external databases), a background job (membership expiry and reminders), and root access.
+- **KVM 2** (2 vCPU, 8 GB RAM, 100 GB NVMe) is the right start: it builds and runs all three apps and PostgreSQL comfortably. KVM 1 (4 GB) works for testing but is tight while building. Move to KVM 4 later if needed; Hostinger upgrades in place.
+- Pick the data-centre closest to your members, choose the **Ubuntu 24.04** template, and turn on Hostinger's **weekly backups** (the deploy script also takes a database backup before every migration).
+- Promotional prices are for the first term; renewals cost more.
+
+## 1. DNS
+
+In your domain's DNS (Hostinger hPanel → Domains → DNS, or wherever the domain is), add three **A records** pointing at the VPS IP: `admin`, `api`, `mobile-api`.
+
+## 2. Server setup (once, as root)
+
+```bash
+ssh root@<vps-ip>
+git clone https://github.com/Tam-Holding-Group/tamelite.git /tmp/tamelite   # or scp setup-server.sh
+bash /tmp/tamelite/deploy/hostinger/setup-server.sh
+```
+
+It installs Node.js 22, PostgreSQL, nginx, certbot and PM2, turns on the firewall (SSH + web only), creates the `tamelite` user and database, and **prints `DATABASE_URL` once**: save it.
+
+The repository is private: give the server read access with a **deploy key** (`ssh-keygen` as the `tamelite` user, add the public key in GitHub → repo → Settings → Deploy keys, read-only), then clone with the `git@github.com:` address.
+
+## 3. Code and settings (as the `tamelite` user)
+
+```bash
+su - tamelite
+git clone git@github.com:Tam-Holding-Group/tamelite.git ~/tamelite
+cd ~/tamelite
+cp dashboard/.env.example dashboard/.env.local
+cp dashboard-api/.env.example dashboard-api/.env.local
+cp mobile-api/.env.example mobile-api/.env.local
+chmod 600 */.env.local
+```
+
+Fill them in (`nano dashboard-api/.env.local`, etc.):
+
+| File | Setting | Value |
+| --- | --- | --- |
+| `dashboard-api` and `mobile-api` | `DATABASE_URL` | from step 2 (the same database) |
+| `dashboard/.env.local` | `NEXT_PUBLIC_API_URL` | `https://api.example.com` (baked in at build time) |
+| | `NEXT_PUBLIC_USE_MOCKS` | `false` |
+| `dashboard-api/.env.local` | `JWT_SECRET` | `openssl rand -base64 48` |
+| | `CORS_ORIGINS` | `https://admin.example.com` |
+| | `SMTP_*`, `MAIL_FROM` | your mail provider (Hostinger email works: `smtp.hostinger.com`, port 465, `SMTP_SECURE=true`) |
+| | `FIREBASE_SERVICE_ACCOUNT_FILE` | `/home/tamelite/secrets/firebase-service-account.json` (upload with `scp`, then `chmod 600`) |
+| | `SEED_*` | first admin accounts (a strong `SEED_ADMIN_PASSWORD`, changed after first sign-in) |
+| `mobile-api/.env.local` | `JWT_SECRET` | a **different** `openssl rand -base64 48` |
+| | `GOOGLE_CLIENT_IDS`, `SMTP_*`, `MAIL_FROM` | as in development |
+| | `MIN_APP_VERSION_*`, `LATEST_APP_VERSION_*`, `STORE_URL_*` | when the app is in the stores |
+| | `API_DOCS` | `off` unless you want Swagger public |
+
+Never commit these files or the Firebase key.
+
+## 4. First deploy
+
+```bash
+cd ~/tamelite
+bash deploy/hostinger/deploy.sh main     # install, back up + migrate the DB, build, start
+npm run db:seed                          # first time only: creates the SEED_* admin accounts
+pm2 startup systemd -u tamelite --hp /home/tamelite   # prints one command: run it as root
+pm2 save
+```
+
+## 5. nginx and HTTPS (as root)
+
+```bash
+cp /home/tamelite/tamelite/deploy/hostinger/nginx-tamelite.conf /etc/nginx/sites-available/tamelite
+sed -i 's/example\.com/yourdomain.com/g' /etc/nginx/sites-available/tamelite
+ln -s /etc/nginx/sites-available/tamelite /etc/nginx/sites-enabled/
+rm -f /etc/nginx/sites-enabled/default
+nginx -t && systemctl reload nginx
+certbot --nginx -d admin.yourdomain.com -d api.yourdomain.com -d mobile-api.yourdomain.com
+```
+
+Certbot adds HTTPS and renews the certificates automatically.
+
+## 6. Check
+
+- `https://admin.yourdomain.com` → sign in with the seeded super admin.
+- `https://api.yourdomain.com/api/v1/health` and `https://mobile-api.yourdomain.com/api/v1/app/version` answer JSON.
+- `pm2 status` shows three `online` apps; `pm2 logs` shows errors; `api_error_logs` in the database has the details.
+- Give the Flutter app `https://mobile-api.yourdomain.com` as its base URL.
+
+## Updating
+
+```bash
+su - tamelite && cd ~/tamelite && bash deploy/hostinger/deploy.sh main
+```
+
+Each deploy backs up the database to `~/backups` (kept 14 days) before migrating. To restore one: `pg_restore --clean -d "$DATABASE_URL" ~/backups/<file>.dump`. Copy backups off the server now and then (Hostinger's VPS backups cover the whole disk weekly).
+
+## Images (member photos, partner logos, offers)
+
+Two options when uploads are added:
+
+1. **On this VPS:** Hostinger's one-click **RustFS** template runs S3-compatible object storage in Docker on your VPS. No per-GB or download fees, but it uses the VPS disk (100 GB on KVM 2), shares its CPU, and is only as safe as the VPS backups. Fine to start with.
+2. **Separate bucket (recommended once real members use it):** Cloudflare R2 (no download fees), AWS S3, or Firebase Storage (already in your Firebase project). Survives a VPS problem and serves images from a CDN.
+
+The API code is the same for both (S3 API with short-lived upload links); switching later is a settings change plus copying the files.

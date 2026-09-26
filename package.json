@@ -1,7 +1,11 @@
 {
   "name": "temelite",
   "private": true,
-  "workspaces": ["dashboard", "dashboard-api"],
+  "workspaces": [
+    "dashboard",
+    "dashboard-api",
+    "mobile-api"
+  ],
   "scripts": {
     "dev:dashboard": "npm run dev -w dashboard",
     "build:dashboard": "npm run build -w dashboard",
@@ -9,6 +13,10 @@
     "dev:api": "npm run dev -w dashboard-api",
     "build:api": "npm run build -w dashboard-api",
     "typecheck:api": "npm run typecheck -w dashboard-api",
+    "dev:mobile": "npm run dev -w mobile-api",
+    "build:mobile": "npm run build -w mobile-api",
+    "typecheck:mobile": "npm run typecheck -w mobile-api",
+    "test:mobile": "npm run test -w mobile-api",
     "db:migrate": "npm run db:migrate -w dashboard-api",
     "db:rollback": "npm run db:rollback -w dashboard-api",
     "db:status": "npm run db:status -w dashboard-api",
@@ -17,5 +25,7 @@
     "db:up": "docker compose up -d postgres",
     "db:down": "docker compose down"
   },
-  "engines": { "node": ">=20.9.0" }
+  "engines": {
+    "node": ">=20.9.0"
+  }
 }

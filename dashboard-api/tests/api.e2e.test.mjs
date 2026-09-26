@@ -344,6 +344,20 @@ describe("card requests", () => {
     assert.deepEqual(await q(`email=${encodeURIComponent(base.email)}&dateFrom=2999-01-01`), []);
   });
 
+  test("free card types need no period (lifetime); paid ones do", async () => {
+    const base = () => ({ name: "Period Rule", email: `period.${Date.now()}.${uniquePhoneDigits()}@example.com`, phone: `+974${uniquePhoneDigits()}` });
+    const free = await call("POST", "/api/v1/card-requests", { token: limited, body: { ...base(), cardType: "free" } });
+    assert.equal(free.status, 201, JSON.stringify(free.body));
+    assert.equal(free.body.data.membershipPeriod, "lifetime");
+    // Even if a period is sent, a free card is lifetime
+    const freeWithPeriod = await call("POST", "/api/v1/card-requests", { token: limited, body: { ...base(), cardType: "free", membershipPeriod: "1_month" } });
+    assert.equal(freeWithPeriod.body.data.membershipPeriod, "lifetime");
+    expectError(await call("POST", "/api/v1/card-requests", { token: limited, body: { ...base(), cardType: "vip" } }), 400, "MEMBERSHIP_PERIOD_REQUIRED");
+    const approved = await call("PATCH", `/api/v1/card-requests/${free.body.data.id}`, { token: admin, body: { status: "approved" } });
+    assert.equal(approved.status, 200, JSON.stringify(approved.body));
+    assert.equal(approved.body.data.membership.endDate, null, "lifetime: no end date");
+  });
+
   test("page sizes up to 100 are accepted", async () => {
     for (const path of ["/api/v1/members?pageSize=100", "/api/v1/users?pageSize=100", "/api/v1/card-requests?limit=100&offset=0"]) {
       const res = await call("GET", path, { token: admin });
@@ -352,7 +366,7 @@ describe("card requests", () => {
     expectError(await call("GET", "/api/v1/members?pageSize=101", { token: admin }), 400, "VALIDATION_ERROR");
   });
 
-  test("search and sorting; oldest first by default", async () => {
+  test("search and sorting; pending first, then newest first by default", async () => {
     const list = async (qs) => {
       const res = await call("GET", `/api/v1/card-requests?limit=100&${qs}`, { token: admin });
       assert.equal(res.status, 200, `${qs}: ${JSON.stringify(res.body)}`);
@@ -361,23 +375,27 @@ describe("card requests", () => {
     const isSorted = (values, dir) => values.every((v, i) => i === 0 || (dir === "asc" ? values[i - 1] <= v : values[i - 1] >= v));
 
     const byDefault = await list("");
-    assert.ok(isSorted(byDefault.map((r) => r.requestedAt), "asc"), "default is date ascending");
-    assert.ok(isSorted((await list("sortBy=requestedAt&sortDir=desc")).map((r) => r.requestedAt), "desc"));
+    const firstNotPending = byDefault.findIndex((r) => r.status !== "pending");
+    assert.ok(firstNotPending === -1 || byDefault.slice(firstNotPending).every((r) => r.status !== "pending"), "pending on top");
+    const pendingPart = firstNotPending === -1 ? byDefault : byDefault.slice(0, firstNotPending);
+    assert.ok(isSorted(pendingPart.map((r) => r.requestedAt), "desc"), "pending ones newest first");
+    assert.ok(isSorted(byDefault.slice(Math.max(firstNotPending, 0)).map((r) => r.requestedAt), "desc"), "then newest first");
+    assert.ok(isSorted((await list("sortBy=requestedAt&sortDir=asc&pendingFirst=false")).map((r) => r.requestedAt), "asc"));
     // Names use the database's collation (which may ignore spaces), so check first letters and that
     // descending is exactly ascending reversed
     // With more than 100 requests, the first page ascending is the last page descending, reversed
-    const nameAsc = await list("sortBy=name&sortDir=asc");
+    const nameAsc = await list("sortBy=name&sortDir=asc&pendingFirst=false");
     const total = (await call("GET", "/api/v1/card-requests?limit=1", { token: admin })).body.data.total;
-    const nameDesc = await list(`sortBy=name&sortDir=desc&offset=${Math.max(0, total - nameAsc.length)}`);
+    const nameDesc = await list(`sortBy=name&sortDir=desc&pendingFirst=false&offset=${Math.max(0, total - nameAsc.length)}`);
     assert.ok(isSorted(nameAsc.map((r) => r.name[0].toLowerCase()), "asc"), "names ascending");
     assert.deepEqual(nameDesc.map((r) => r.id), nameAsc.map((r) => r.id).reverse());
     for (const dir of ["asc", "desc"]) {
       const order = { pending: 1, approved: 2, rejected: 3 };
-      assert.ok(isSorted((await list(`sortBy=status&sortDir=${dir}`)).map((r) => order[r.status]), dir), `status ${dir}`);
+      assert.ok(isSorted((await list(`sortBy=status&sortDir=${dir}&pendingFirst=false`)).map((r) => order[r.status]), dir), `status ${dir}`);
     }
     const types = (await call("GET", "/api/v1/card-types?includeInactive=true", { token: admin })).body.data;
     const tier = Object.fromEntries(types.map((ct) => [ct.key, ct.sortOrder]));
-    assert.ok(isSorted((await list("sortBy=cardType&sortDir=asc")).map((r) => tier[r.cardType]), "asc"), "card type by tier");
+    assert.ok(isSorted((await list("sortBy=cardType&sortDir=asc&pendingFirst=false")).map((r) => tier[r.cardType]), "asc"), "card type by tier");
     expectError(await call("GET", "/api/v1/card-requests?sortBy=password", { token: admin }), 400, "VALIDATION_ERROR");
 
     // Search by name, email, or phone as typed
@@ -407,7 +425,7 @@ describe("members", () => {
   async function registerMember(label, membershipPeriod = "1_month") {
     const email = `${label}.${Date.now()}@example.com`;
     const phone = `+974${uniquePhoneDigits()}`;
-    const req = await call("POST", "/api/v1/card-requests", { token: limited, body: { name: "Member Person", email, phone, cardType: "free", membershipPeriod } });
+    const req = await call("POST", "/api/v1/card-requests", { token: limited, body: { name: "Member Person", email, phone, cardType: "premium", membershipPeriod } });
     const approved = await call("PATCH", `/api/v1/card-requests/${req.body.data.id}`, { token: admin, body: { status: "approved" } });
     return { id: approved.body.data.member.id, requestId: req.body.data.id, email, phone };
   }
@@ -494,6 +512,22 @@ describe("members", () => {
     expectError(await call("PATCH", url, { token: admin, body: { status: "active" } }), 400, "MEMBER_EMAIL_EXISTS");
   });
 
+  test("last active and time on app: in the list, sortable", async () => {
+    const m = await registerMember("activity");
+    const one = (await call("GET", `/api/v1/members?pageSize=1&email=${encodeURIComponent(m.email)}`, { token: admin })).body.data.items[0];
+    assert.equal(one.lastActiveAt, null, "never used the app");
+    assert.equal(one.timeOnAppSeconds, 0);
+    for (const sortBy of ["lastActive", "timeOnApp"]) {
+      for (const sortDir of ["asc", "desc"]) {
+        const res = await call("GET", `/api/v1/members?pageSize=100&sortBy=${sortBy}&sortDir=${sortDir}`, { token: admin });
+        assert.equal(res.status, 200, JSON.stringify(res.body));
+        const values = res.body.data.items.map((x) => (sortBy === "timeOnApp" ? x.timeOnAppSeconds : x.lastActiveAt)).filter((v) => v !== null);
+        const sorted = [...values].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+        assert.deepEqual(values, sortDir === "asc" ? sorted : sorted.reverse(), `${sortBy} ${sortDir}`);
+      }
+    }
+  });
+
   test("separate filters for each field", async () => {
     const m = await registerMember("filterme");
     const day = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
@@ -514,10 +548,10 @@ describe("members", () => {
     expectError(
       await call("POST", "/api/v1/card-requests", {
         token: limited,
-        body: { name: "No Period", email: `noperiod.${Date.now()}@example.com`, phone: `+974${uniquePhoneDigits()}`, cardType: "free" },
+        body: { name: "No Period", email: `noperiod.${Date.now()}@example.com`, phone: `+974${uniquePhoneDigits()}`, cardType: "premium" },
       }),
       400,
-      "VALIDATION_ERROR",
+      "MEMBERSHIP_PERIOD_REQUIRED",
     );
 
     const m = await registerMember("period", "1_month");
@@ -617,6 +651,74 @@ describe("members", () => {
     await call("PATCH", `/api/v1/members/${m.id}`, { token: admin, body: { status: "deactivated" } });
     assert.equal((await call("GET", `/api/v1/card-requests/${m.requestId}`, { token: admin })).body.data.canResendPassword, false);
     expectError(await call("POST", url, { token: admin }), 400, "MEMBER_DEACTIVATED");
+  });
+});
+
+describe("notifications (admin messages)", () => {
+  const message = { titleEn: "Hello", titleAr: "مرحبا", bodyEn: "A message for you", bodyAr: "رسالة لك" };
+
+  async function approvedMember(label) {
+    const email = `${label}.${Date.now()}@example.com`;
+    const req = await call("POST", "/api/v1/card-requests", {
+      token: limited,
+      body: { name: "Notify Person", email, phone: `+974${uniquePhoneDigits()}`, cardType: "vip", membershipPeriod: "1_month" },
+    });
+    const approved = await call("PATCH", `/api/v1/card-requests/${req.body.data.id}`, { token: admin, body: { status: "approved" } });
+    return approved.body.data.member;
+  }
+
+  test("audience size, validation and rules", async () => {
+    const member = await approvedMember("aud");
+    const size = async (qs) => call("GET", `/api/v1/notifications/audience?${qs}`, { token: admin });
+    const one = await size(`audience=member&memberId=${member.id}`);
+    assert.equal(one.status, 200, JSON.stringify(one.body));
+    assert.equal(one.body.data.recipients, 1);
+    assert.equal(typeof one.body.data.pushConfigured, "boolean");
+    const all = (await size("audience=all")).body.data.recipients;
+    const vip = (await size("audience=card_type&cardType=vip")).body.data.recipients;
+    assert.ok(all >= vip && vip >= 1);
+    expectError(await size("audience=card_type"), 400, "VALIDATION_ERROR");
+    expectError(await size("audience=card_type&cardType=gold"), 400, "CARD_TYPE_NOT_FOUND");
+    expectError(await size("audience=member&memberId=00000000-0000-0000-0000-000000000000"), 400, "MEMBER_NOT_FOUND");
+
+    const send = (body) => call("POST", "/api/v1/notifications", { token: admin, body });
+    expectError(await send({ ...message, titleEn: "x".repeat(101), audience: "all" }), 400, "VALIDATION_ERROR");
+    expectError(await send({ ...message, bodyAr: "", audience: "all" }), 400, "VALIDATION_ERROR");
+    expectError(await send({ ...message, audience: "member" }), 400, "VALIDATION_ERROR");
+
+    // Suspended members don't receive notifications
+    await call("PATCH", `/api/v1/members/${member.id}`, { token: admin, body: { status: "suspended" } });
+    expectError(await size(`audience=member&memberId=${member.id}`), 400, "MEMBER_CANNOT_RECEIVE");
+    await call("PATCH", `/api/v1/members/${member.id}`, { token: admin, body: { status: "active" } });
+  });
+
+  test("sending saves to the inbox and records delivery", async () => {
+    const member = await approvedMember("send");
+    const sent = await call("POST", "/api/v1/notifications", { token: admin, body: { ...message, audience: "member", memberId: member.id } });
+    assert.equal(sent.status, 201, JSON.stringify(sent.body));
+    assert.equal(sent.body.data.recipients, 1);
+    assert.equal(sent.body.data.audience.type, "member");
+    assert.equal(sent.body.data.audience.member.id, member.id);
+    assert.ok(sent.body.data.sentBy?.name);
+
+    // Delivery runs in the background: wait for it to finish (this member has no device yet)
+    let broadcast;
+    for (let i = 0; i < 40; i++) {
+      const list = (await call("GET", "/api/v1/notifications?pageSize=20", { token: admin })).body.data;
+      broadcast = list.items.find((b) => b.id === sent.body.data.id);
+      if (broadcast?.status === "done") break;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.equal(broadcast.status, "done");
+    assert.deepEqual(broadcast.delivery, { pushed: 0, failed: 0, noDevice: 1 });
+
+    // One message on its own (the dashboard's detail page)
+    const one = await call("GET", `/api/v1/notifications/${sent.body.data.id}`, { token: admin });
+    assert.equal(one.status, 200, JSON.stringify(one.body));
+    assert.equal(one.body.data.bodyAr, message.bodyAr);
+    assert.equal(one.body.data.status, "done");
+    expectError(await call("GET", "/api/v1/notifications/00000000-0000-0000-0000-000000000000", { token: admin }), 400, "NOTIFICATION_NOT_FOUND");
+    expectError(await call("GET", "/api/v1/notifications/nope", { token: admin }), 400, "NOTIFICATION_NOT_FOUND");
   });
 });
 

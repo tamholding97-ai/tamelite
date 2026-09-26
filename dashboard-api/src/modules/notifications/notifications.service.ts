@@ -1,0 +1,171 @@
+import type { Locale } from "@/config/constants";
+import { withTransaction } from "@/lib/db";
+import { AppError } from "@/lib/errors";
+import { isPushConfigured, sendPush } from "@/lib/fcm";
+import { localized } from "@/lib/locale";
+import { requireActiveCardType } from "@/modules/card-types/card-types.service";
+import { toIso } from "@/utils/validation";
+import {
+  countAudience,
+  findBroadcast,
+  findDeliveryTargets,
+  findMemberForAudience,
+  finishBroadcast,
+  insertBroadcast,
+  insertBroadcastNotifications,
+  insertNotification,
+  listBroadcasts,
+  markDeviceTokenInvalid,
+  setPushResult,
+  type DeliveryTarget,
+} from "./notifications.repository";
+import type { Broadcast, BroadcastRow, DeliverySummary, NotificationContent, NotificationKind } from "./notifications.types";
+import type { AudienceQuery, ListBroadcastsQuery, SendBroadcastBody } from "./notifications.validation";
+
+const CONCURRENCY = 10;
+
+async function inBatches<T>(items: T[], size: number, fn: (item: T) => Promise<void>) {
+  for (let i = 0; i < items.length; i += size) await Promise.all(items.slice(i, i + size).map(fn));
+}
+
+/**
+ * Pushes the notifications to their members' active devices, each in the device's language, and
+ * records the result per notification. Dead tokens switch their device off. Never throws.
+ */
+export async function deliver(notificationIds: string[]): Promise<DeliverySummary> {
+  const summary: DeliverySummary = { pushed: 0, failed: 0, noDevice: 0 };
+  if (notificationIds.length === 0) return summary;
+
+  const byNotification = new Map<string, DeliveryTarget[]>();
+  for (const target of await findDeliveryTargets(notificationIds)) {
+    const list = byNotification.get(target.notification_id) ?? [];
+    if (target.fcm_token) list.push(target);
+    byNotification.set(target.notification_id, list);
+  }
+  const configured = isPushConfigured();
+
+  await inBatches([...byNotification.entries()], CONCURRENCY, async ([id, devices]) => {
+    if (devices.length === 0) {
+      summary.noDevice++;
+      await setPushResult(id, { status: "no_device", sent: 0, failed: 0 });
+      return;
+    }
+    if (!configured) {
+      // Not a failure: push isn't set up yet, so it's in the inbox only (the row keeps the reason)
+      summary.noDevice++;
+      await setPushResult(id, { status: "not_configured", sent: 0, failed: 0 });
+      return;
+    }
+    let sent = 0;
+    let failed = 0;
+    await Promise.all(
+      devices.map(async (d) => {
+        const ar = d.locale === "ar";
+        const result = await sendPush(d.fcm_token!, {
+          title: ar ? d.title_ar : d.title_en,
+          body: ar ? d.body_ar : d.body_en,
+          data: { ...d.data, notificationId: id, kind: d.kind },
+        });
+        if (result.outcome === "sent") return void sent++;
+        failed++;
+        if (result.outcome === "invalid_token" && d.device_row_id) await markDeviceTokenInvalid(d.device_row_id);
+        else console.warn(`[push] ${id} to device ${d.device_row_id}: ${result.error}`);
+      }),
+    );
+    if (sent > 0) summary.pushed++;
+    else summary.failed++;
+    await setPushResult(id, { status: sent === 0 ? "failed" : failed > 0 ? "partial" : "sent", sent, failed });
+  });
+  return summary;
+}
+
+/** Runs after the request has answered, so admins and approvals aren't slowed down by Firebase. */
+function inBackground(label: string, work: () => Promise<unknown>) {
+  void work().catch((error) => console.error(`[push] ${label} failed:`, error));
+}
+
+/**
+ * Saves a notification in the member's inbox and pushes it to their devices in the background.
+ * With a dedupe key the same notification is created (and pushed) only once.
+ */
+export async function notifyMember(memberId: string, kind: NotificationKind, content: NotificationContent, dedupeKey?: string) {
+  const id = await insertNotification({ memberId, kind, content, dedupeKey });
+  if (id) inBackground(`notification ${id}`, () => deliver([id]));
+  return id;
+}
+
+// ---------------------------------------------------------------- admin messages (dashboard)
+
+const presentBroadcast = (row: BroadcastRow, locale: Locale): Broadcast => ({
+  id: row.id,
+  titleEn: row.title_en,
+  titleAr: row.title_ar,
+  bodyEn: row.body_en,
+  bodyAr: row.body_ar,
+  audience: {
+    type: row.audience,
+    cardType: row.audience_card_type
+      ? {
+          key: row.audience_card_type,
+          name: row.card_type_name_en ? localized(row as unknown as Record<string, unknown>, "card_type_name", locale) : row.audience_card_type,
+        }
+      : null,
+    member: row.audience_member_id ? { id: row.audience_member_id, name: row.member_name ?? "", email: row.member_email ?? "" } : null,
+  },
+  recipients: row.recipients,
+  status: row.status,
+  delivery: { pushed: row.pushed, failed: row.push_failed, noDevice: row.no_device },
+  sentBy: row.sent_by ? { id: row.sent_by, name: row.sent_by_name ?? "" } : null,
+  createdAt: toIso(row.created_at),
+  finishedAt: toIso(row.finished_at),
+});
+
+async function checkAudience(a: AudienceQuery) {
+  if (a.audience === "card_type") await requireActiveCardType(a.cardType!);
+  if (a.audience === "member") {
+    const member = await findMemberForAudience(a.memberId!);
+    if (!member) throw new AppError("MEMBER_NOT_FOUND", "Member not found");
+    if (member.status === "suspended" || member.status === "deactivated") {
+      throw new AppError("MEMBER_CANNOT_RECEIVE", "Suspended and deactivated members don't receive notifications");
+    }
+  }
+}
+
+/** How many members a message would reach (shown before sending). */
+export async function audienceSize(a: AudienceQuery) {
+  await checkAudience(a);
+  return { recipients: await countAudience(a), pushConfigured: isPushConfigured() };
+}
+
+/** An admin sends a message: saved to each member's inbox, then pushed in the background. */
+export async function sendBroadcast(input: SendBroadcastBody, sentBy: string, locale: Locale) {
+  await checkAudience(input);
+  const { broadcastId, ids } = await withTransaction(async (tx) => {
+    const id = await insertBroadcast(input, sentBy, tx);
+    return { broadcastId: id, ids: await insertBroadcastNotifications(id, input, tx) };
+  });
+  if (ids.length === 0) {
+    await finishBroadcast(broadcastId, { pushed: 0, failed: 0, noDevice: 0 });
+  } else {
+    inBackground(`broadcast ${broadcastId}`, async () => finishBroadcast(broadcastId, await deliver(ids)));
+  }
+  return presentBroadcast((await findBroadcast(broadcastId))!, locale);
+}
+
+/** One message sent from the dashboard. */
+export async function getBroadcast(id: string, locale: Locale) {
+  const row = /^[0-9a-f-]{36}$/i.test(id) ? await findBroadcast(id) : null;
+  if (!row) throw new AppError("NOTIFICATION_NOT_FOUND", "Message not found");
+  return presentBroadcast(row, locale);
+}
+
+export async function getBroadcasts(query: ListBroadcastsQuery, locale: Locale) {
+  const { rows, total } = await listBroadcasts(query.page, query.pageSize);
+  return {
+    items: rows.map((row) => presentBroadcast(row, locale)),
+    total,
+    page: query.page,
+    pageSize: query.pageSize,
+    pushConfigured: isPushConfigured(),
+  };
+}

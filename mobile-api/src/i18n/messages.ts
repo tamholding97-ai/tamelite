@@ -1,0 +1,109 @@
+import type { Locale } from "@/config/constants";
+
+// Everything the Mobile API says to the app, in English and Arabic (X-Locale / Accept-Language).
+
+type Text = { en: string; ar: string };
+
+/** Error messages by code. The app still branches on `code`; `message` is for display. */
+const ERRORS: Record<string, Text> = {
+  VALIDATION_ERROR: { en: "Some information is missing or invalid.", ar: "بعض المعلومات ناقصة أو غير صالحة." },
+  INVALID_REQUEST: { en: "The request couldn't be read.", ar: "تعذّرت قراءة الطلب." },
+  INVALID_EMAIL: { en: "Enter a valid email address.", ar: "أدخل بريدًا إلكترونيًا صحيحًا." },
+  WEAK_PASSWORD: {
+    en: "Use at least 8 characters with an uppercase letter, a lowercase letter, a number and a symbol.",
+    ar: "استخدم 8 أحرف على الأقل تتضمن حرفًا كبيرًا وحرفًا صغيرًا ورقمًا ورمزًا.",
+  },
+  TOO_MANY_ATTEMPTS: { en: "Too many attempts. Please wait a few minutes and try again.", ar: "محاولات كثيرة. يرجى الانتظار بضع دقائق ثم المحاولة مجددًا." },
+  AUTH_REQUIRED: { en: "Please sign in.", ar: "يرجى تسجيل الدخول." },
+  TOKEN_INVALID: { en: "Your session is no longer valid. Please sign in again.", ar: "جلستك لم تعد صالحة. يرجى تسجيل الدخول مجددًا." },
+  TOKEN_EXPIRED: { en: "Your session has expired.", ar: "انتهت صلاحية جلستك." },
+  ACCOUNT_SUSPENDED: { en: "This account is suspended. Please contact support.", ar: "هذا الحساب موقوف. يرجى التواصل مع الدعم." },
+  ACCOUNT_DEACTIVATED: { en: "This account has been closed.", ar: "تم إغلاق هذا الحساب." },
+  EMAIL_ALREADY_EXISTS: { en: "An account with this email already exists.", ar: "يوجد حساب بهذا البريد الإلكتروني." },
+  PHONE_ALREADY_EXISTS: { en: "An account with this mobile number already exists.", ar: "يوجد حساب برقم الجوال هذا." },
+  INVALID_CREDENTIALS: { en: "Email or password is incorrect.", ar: "البريد الإلكتروني أو كلمة المرور غير صحيحة." },
+  REFRESH_TOKEN_INVALID: { en: "Please sign in again.", ar: "يرجى تسجيل الدخول مجددًا." },
+  REFRESH_TOKEN_EXPIRED: { en: "Your session has expired. Please sign in again.", ar: "انتهت جلستك. يرجى تسجيل الدخول مجددًا." },
+  REFRESH_TOKEN_REUSED: { en: "For your security, please sign in again.", ar: "لحمايتك، يرجى تسجيل الدخول مجددًا." },
+  GOOGLE_SIGN_IN_DISABLED: { en: "Google sign-in isn't available right now.", ar: "تسجيل الدخول عبر Google غير متاح حاليًا." },
+  GOOGLE_TOKEN_INVALID: { en: "Google sign-in failed. Please try again.", ar: "فشل تسجيل الدخول عبر Google. يرجى المحاولة مجددًا." },
+  GOOGLE_EMAIL_NOT_VERIFIED: { en: "This Google account's email isn't verified.", ar: "البريد الإلكتروني لحساب Google هذا غير مُوثّق." },
+  GOOGLE_ACCOUNT_MISMATCH: { en: "This email is linked to a different Google account.", ar: "هذا البريد الإلكتروني مرتبط بحساب Google آخر." },
+  RESET_CODE_INVALID: { en: "The code is wrong or has expired. Request a new one.", ar: "الرمز غير صحيح أو منتهي الصلاحية. اطلب رمزًا جديدًا." },
+  NO_PASSWORD_SET: {
+    en: "This account signs in with Google. Use \"Forgot password\" to set a password.",
+    ar: "هذا الحساب يسجّل الدخول عبر Google. استخدم «نسيت كلمة المرور» لتعيين كلمة مرور.",
+  },
+  CURRENT_PASSWORD_INCORRECT: { en: "Current password is incorrect.", ar: "كلمة المرور الحالية غير صحيحة." },
+  PASSWORD_UNCHANGED: { en: "The new password must be different from the current one.", ar: "يجب أن تختلف كلمة المرور الجديدة عن الحالية." },
+  MEMBER_NOT_FOUND: { en: "Account not found.", ar: "الحساب غير موجود." },
+  INVALID_DEVICE_HEADERS: { en: "Device information is missing.", ar: "معلومات الجهاز ناقصة." },
+  NOTIFICATION_NOT_FOUND: { en: "Notification not found.", ar: "الإشعار غير موجود." },
+  APP_UPDATE_REQUIRED: {
+    en: "A new version of the app is required. Please update to continue.",
+    ar: "يلزم إصدار جديد من التطبيق. يرجى التحديث للمتابعة.",
+  },
+  ROUTE_NOT_FOUND: { en: "This feature isn't available.", ar: "هذه الميزة غير متاحة." },
+  NOT_FOUND: { en: "Not found.", ar: "غير موجود." },
+  INTERNAL_SERVER_ERROR: { en: "Something went wrong. Please try again.", ar: "حدث خطأ ما. يرجى المحاولة مجددًا." },
+};
+
+/** Field names for validation messages. */
+const FIELDS: Record<string, Text> = {
+  name: { en: "Name", ar: "الاسم" },
+  email: { en: "Email", ar: "البريد الإلكتروني" },
+  phone: { en: "Mobile number", ar: "رقم الجوال" },
+  password: { en: "Password", ar: "كلمة المرور" },
+  newPassword: { en: "New password", ar: "كلمة المرور الجديدة" },
+  currentPassword: { en: "Current password", ar: "كلمة المرور الحالية" },
+  code: { en: "Code", ar: "الرمز" },
+  idToken: { en: "Google token", ar: "رمز Google" },
+  refreshToken: { en: "Refresh token", ar: "رمز التحديث" },
+  fcmToken: { en: "FCM token", ar: "رمز FCM" },
+  deviceName: { en: "Device name", ar: "اسم الجهاز" },
+  deviceModel: { en: "Device model", ar: "طراز الجهاز" },
+  osVersion: { en: "OS version", ar: "إصدار نظام التشغيل" },
+  page: { en: "Page", ar: "الصفحة" },
+  pageSize: { en: "Page size", ar: "حجم الصفحة" },
+  message: { en: "Message", ar: "الرسالة" },
+};
+
+/**
+ * The message for an error code in the member's language. Validation errors name the field:
+ * "Mobile number: Invalid phone number" / "رقم الجوال: قيمة غير صالحة".
+ */
+export function errorMessage(code: string, locale: Locale, fallback: string, validation?: { field?: string; missing?: boolean }) {
+  if (code === "VALIDATION_ERROR" && validation?.field) {
+    const field = FIELDS[validation.field]?.[locale] ?? validation.field;
+    if (locale === "ar") return `${field}: ${validation.missing ? "مطلوب" : "قيمة غير صالحة"}`;
+    return `${field}: ${validation.missing ? "Required" : fallback.replace(/^[^:]+:\s*/, "")}`;
+  }
+  return ERRORS[code]?.[locale] ?? fallback;
+}
+
+// ---------------------------------------------------------------- labels for values in the data
+
+const LABELS: Record<string, Record<string, Text>> = {
+  status: {
+    waiting: { en: "Waiting for a card", ar: "بانتظار البطاقة" },
+    active: { en: "Active", ar: "نشط" },
+    suspended: { en: "Suspended", ar: "موقوف" },
+    expired: { en: "Expired", ar: "منتهية" },
+    deactivated: { en: "Closed", ar: "مغلق" },
+  },
+  source: {
+    mobile_app: { en: "Signed up in the app", ar: "التسجيل عبر التطبيق" },
+    admin_request: { en: "Added by TAM Elite", ar: "أُضيف من قبل TAM Elite" },
+  },
+  period: {
+    "1_month": { en: "1 month", ar: "شهر واحد" },
+    "3_months": { en: "3 months", ar: "3 أشهر" },
+    "1_year": { en: "1 year", ar: "سنة واحدة" },
+    lifetime: { en: "Lifetime", ar: "مدى الحياة" },
+  },
+};
+
+/** "active" -> "Active" / "نشط". Unknown values come back as they are. */
+export function label(kind: keyof typeof LABELS, value: string, locale: Locale) {
+  return LABELS[kind]?.[value]?.[locale] ?? value;
+}

@@ -9,7 +9,7 @@ import { useCardRequests } from "@/features/card-requests/hooks/use-card-request
 
 export function RecentCardRequests() {
   const t = useTranslations("cardRequests");
-  const query = useCardRequests({ limit: 5, sortBy: "requestedAt", sortDir: "desc" });
+  const query = useCardRequests({ limit: 5, sortBy: "requestedAt", sortDir: "desc", pendingFirst: false });
 
   return (
     <Panel>

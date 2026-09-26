@@ -1,0 +1,54 @@
+import type { MemberStatus } from "@/config/constants";
+
+export interface ProfileRow {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  status: MemberStatus;
+  source: "mobile_app" | "admin_request";
+  card_number: string | null;
+  plan: string | null;
+  card_type_name_en: string | null;
+  card_type_name_ar: string | null;
+  membership_period: string | null;
+  membership_start: string | null;
+  membership_end: string | null;
+  days_left: number | null;
+  must_change_password: boolean;
+  has_password: boolean;
+  google_linked: boolean;
+  last_login_at: Date | null;
+  created_at: Date;
+}
+
+/** What the app shows for the signed-in member. */
+export interface Profile {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  /** waiting (no card yet) | active | suspended | expired | deactivated */
+  status: MemberStatus;
+  /** The status in the member's language, for display */
+  statusLabel: string;
+  source: "mobile_app" | "admin_request";
+  sourceLabel: string;
+  card: {
+    number: string | null;
+    type: { key: string; name: string } | null;
+  };
+  membership: {
+    period: string;
+    /** "1 year" / "سنة واحدة" */
+    periodLabel: string;
+    startDate: string;
+    endDate: string | null; // null = lifetime
+    daysLeft: number | null;
+  } | null;
+  mustChangePassword: boolean;
+  hasPassword: boolean;
+  googleLinked: boolean;
+  lastLoginAt: string | null;
+  createdAt: string | null;
+}

@@ -12,6 +12,8 @@ export const MEMBER_SORTS = [
   "membershipEnd",
   "status",
   "source",
+  "lastActive",
+  "timeOnApp",
   "createdAt",
 ] as const;
 
