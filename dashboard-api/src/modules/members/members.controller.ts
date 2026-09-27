@@ -28,8 +28,9 @@ export const update = route<{ id: string }>(
   { permission: "members.manage" },
 );
 
-// PATCH /api/v1/members/:id  { status: "suspended" | "active" | "deactivated" }  (super admin)
-// Only the status changes; the member's data always stays in the database.
+// PATCH /api/v1/members/:id  { status: "active" | "suspended" | "deactivated", cardType?, period? }  (super admin)
+// Only the status changes; the member's data always stays in the database. Activating a member
+// without a membership yet ("waiting") also takes the card type and period, and starts it.
 export const changeStatus = route<{ id: string }>(
   async ({ req, params, user, locale }) =>
     ok(await changeMemberStatus(params.id, await parseBody(req, changeMemberStatusBody), user.id, locale)),

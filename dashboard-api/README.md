@@ -48,7 +48,7 @@ Every protected endpoint needs `Authorization: Bearer <accessToken>` from login.
 | `POST /users/:id/invite` | `users.create` | New invite link for an admin who hasn't accepted yet (the old link stops working). `ACTION_NOT_ALLOWED` once active |
 | `GET /periods` | signed in | Every period (active, inactive, and the system `none` for free cards): name, length in months (null = never ends), how many plans offer it and members have it |
 | `POST /periods` · `PATCH /periods/:key` · `DELETE /periods/:key` | `cardTypes.manage` | Add `{ nameEn, nameAr, months }`, edit, or deactivate (never removed). An inactive period isn't offered for new cards or renewals; members who have it keep it |
-| `GET /subscription-plans` | `members.view` | Active card types with tagline, icon, colour, Popular, prices per period (actual price, discount %, price to pay), live active / expired card counts, and benefits (inactive ones too for `cardTypes.manage`) |
+| `GET /subscription-plans` | `members.view` | Active paid card types (Free isn't a plan) with tagline, icon, colour, Popular, prices per period (actual price, discount %, price to pay), live active / expired card counts, and benefits (inactive ones too for `cardTypes.manage`) |
 | `POST /card-types/:id/benefits` | `cardTypes.manage` | `{ icon?, titleEn, titleAr, detailEn?, detailAr? }` → a new benefit on that plan |
 | `PATCH /card-type-benefits/:id` | `cardTypes.manage` | Edit a benefit, or `isActive: false` to turn it off (benefits are never deleted) |
 | `PATCH /users/:id` | `users.suspend` for `status`, `users.edit` for `roleId`, `name`, `email` | `{ status?, roleId?, name?, email? }`. Can't change your own status or role (name and email are fine) or remove the last active super admin. A new email cancels unused links; an invited admin gets the invite at the new address. `EMAIL_ALREADY_EXISTS` |
@@ -78,7 +78,7 @@ Errors follow the root README: `400` with a `code` for every normal error (`VALI
 
 Every notification is saved in the member's in-app inbox (`notifications` table; the Mobile API serves it at `/api/v1/notifications`) and pushed through Firebase Cloud Messaging to the member's active devices (`member_devices`), each in its own language (`X-Locale` from the app).
 
-- **Automatic:** card approved, membership renewed, renewal reminders (15 days before and on the last day, from the hourly job, once per period), membership expired.
+- **Automatic:** card approved, membership renewed, renewal reminders (15 days before and on the last day, from the hourly job, once per period), membership ended (the member is moved back to the Free card and stays active; "expired" only if there's no active Free card type).
 - **From the dashboard:** the Notifications page sends a message to all members, one card type, or one member.
 - Suspended and deactivated members get nothing. A token Firebase reports as dead switches its device off (`inactive_reason = token_invalid`).
 - Delivery runs after the request answers, and the result is stored per notification (`push_status`, `push_sent`, `push_failed`) and per message (`notification_broadcasts`).

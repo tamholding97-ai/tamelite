@@ -109,6 +109,29 @@ export async function startAppMembership(memberId: string, period: MembershipPer
   );
 }
 
+/** The card new members get when they don't choose one: the first active free card type. */
+export async function findDefaultFreeCardType(q: Queryable = db) {
+  const row = await queryOne<{ key: string }>(
+    `SELECT key FROM card_types WHERE is_active AND is_free ORDER BY sort_order, created_at LIMIT 1`,
+    [],
+    q,
+  );
+  return row?.key ?? null;
+}
+
+/** A member's card and membership, locked while they choose a membership. */
+export function lockMemberPlan(id: string, q: Queryable) {
+  return queryOne<{ plan: string | null; membership_period: string | null }>(
+    `SELECT plan, membership_period FROM members WHERE id = $1 FOR UPDATE`,
+    [id],
+    q,
+  );
+}
+
+export async function setMemberPlan(id: string, plan: string, q: Queryable) {
+  await q.query(`UPDATE members SET plan = $2 WHERE id = $1`, [id, plan]);
+}
+
 /** A card type the app may offer (active): whether it's free, and the periods it's offered for. */
 export function findActiveCardType(key: string, q: Queryable = db) {
   return queryOne<{ key: string; is_free: boolean; periods: string[] }>(
@@ -142,6 +165,10 @@ export interface OtpRow {
   payload: { name?: string; passwordHash?: string; cardType?: string; period?: MembershipPeriod };
   code_hash: string;
   attempts: number;
+  /** Past its expiry time */
+  expired: boolean;
+  /** Seconds until it expires (0 once expired) */
+  expires_in: number;
 }
 
 /** Seconds since the last code to this address for this purpose, and how many in the last hour. */
@@ -187,10 +214,13 @@ export async function insertOtp(
 }
 
 /** The latest code for this purpose and address that can still be used. */
-export function lockActiveOtp(purpose: string, destination: string, q: Queryable) {
+/** The latest unused code for this purpose and address, whether or not it has expired. */
+export function lockLatestOtp(purpose: string, destination: string, q: Queryable) {
   return queryOne<OtpRow>(
-    `SELECT id, member_id, payload, code_hash, attempts FROM member_otps
-     WHERE purpose = $1 AND destination = $2 AND verified_at IS NULL AND superseded_at IS NULL AND expires_at > now()
+    `SELECT id, member_id, payload, code_hash, attempts, expires_at <= now() AS expired,
+            GREATEST(0, EXTRACT(EPOCH FROM expires_at - now()))::int AS expires_in
+     FROM member_otps
+     WHERE purpose = $1 AND destination = $2 AND verified_at IS NULL AND superseded_at IS NULL
      ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
     [purpose, destination],
     q,

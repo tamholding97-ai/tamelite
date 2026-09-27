@@ -39,15 +39,15 @@ interface BenefitRow {
 const discounted = (price: number, percent: number) => Math.round(price * (100 - percent)) / 100;
 
 /**
- * The card types a member can choose when signing up, in the request's language, with what each
- * plan includes. Free cards have no period (nothing to choose; they never expire); paid ones list
- * the periods they're offered for, each with its actual price, discount and price to pay.
+ * The card types a member can choose, in the request's language, with what each plan includes.
+ * Free cards have no period (nothing to choose; they never expire); paid ones list the periods
+ * they're offered for, each with its actual price, discount and price to pay.
  */
-export async function listCardTypes(locale: Locale) {
+export async function listCardTypes(locale: Locale, { paidOnly = false } = {}) {
   const rows = await queryRows<CardTypeRow>(
     `SELECT key, name_en, name_ar, tagline_en, tagline_ar, description_en, description_ar, is_free,
             icon, card_color, is_popular
-     FROM card_types WHERE is_active ORDER BY sort_order, name_en`,
+     FROM card_types WHERE is_active ${paidOnly ? "AND NOT is_free" : ""} ORDER BY sort_order, name_en`,
   );
   const keys = rows.map((r) => r.key);
   const prices = await queryRows<PriceRow>(
@@ -97,4 +97,32 @@ export async function listCardTypes(locale: Locale) {
         }),
     };
   });
+}
+
+/**
+ * Subscription plans: the memberships a member can buy (active paid card types; the Free card isn't
+ * a plan), in the request's language — the same list as the dashboard's Subscription Plans, with
+ * the dashboard's field names. For the "choose your membership" screen after sign-up.
+ */
+export async function listSubscriptionPlans(locale: Locale) {
+  const cards = await listCardTypes(locale, { paidOnly: true });
+  return cards.map((card) => ({
+    key: card.key,
+    name: card.name,
+    tagline: card.tagline,
+    description: card.description,
+    icon: card.icon,
+    cardColor: card.color,
+    isPopular: card.isPopular,
+    fromPrice: card.fromPrice,
+    prices: card.periods.map((p) => ({
+      periodKey: p.key,
+      periodName: p.label,
+      months: p.months,
+      price: p.price,
+      discountPercent: p.discountPercent,
+      finalPrice: p.finalPrice,
+    })),
+    benefits: card.benefits,
+  }));
 }

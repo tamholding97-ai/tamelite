@@ -3,12 +3,14 @@ import { isUniqueViolation, withTransaction, type Queryable } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { localized } from "@/lib/locale";
 import { requireActiveCardType } from "@/modules/card-types/card-types.service";
+import { findCardTypeByKey } from "@/modules/card-types/card-types.repository";
 import { isUuid, toIso } from "@/utils/validation";
 import {
   findMemberById,
   findMemberConflict,
   listMembers,
   lockMember,
+  setMemberPlan,
   setMemberStatus,
   updateMember,
 } from "./members.repository";
@@ -94,8 +96,11 @@ export async function editMember(id: string, input: UpdateMemberBody, locale: Lo
 }
 
 /**
- * Super admin: suspend (temporary block), reactivate, or deactivate (close the membership; frees
- * their email and phone). Nothing is ever removed from the database.
+ * Super admin changes a member's status: active, suspended (temporary block) or deactivated (can't
+ * sign in; email and phone stay reserved). Nothing is ever removed from the database.
+ * Activating a member who has never had a membership (e.g. "waiting") starts one: the card type
+ * (theirs, or `cardType`) and, for a paid card, `period` — one it's offered for. They get a card
+ * number, like an approved card request.
  */
 export async function changeMemberStatus(id: string, input: ChangeMemberStatusBody, changedBy: string, locale: Locale) {
   if (!isUuid(id)) throw notFound();
@@ -115,6 +120,22 @@ export async function changeMemberStatus(id: string, input: ChangeMemberStatusBo
       const taken = await findMemberConflict(member.email, member.phone, id, tx);
       if (taken.email) throw emailTaken();
       if (taken.phone) throw phoneTaken();
+    }
+    if (input.status === "active" && !member.membership_period) {
+      const cardType = input.cardType ?? member.plan;
+      if (!cardType) throw new AppError("MEMBER_HAS_NO_CARD", "Choose a card type to activate this member");
+      const type = cardType === member.plan ? await findCardTypeByKey(cardType) : await requireActiveCardType(cardType);
+      if (!type) throw new AppError("CARD_TYPE_NOT_FOUND", "Card type not found or inactive");
+      let period = "none"; // free cards: no period
+      if (!type.is_free) {
+        if (!input.period) throw new AppError("MEMBERSHIP_PERIOD_REQUIRED", "Choose a membership period for a paid card type");
+        if (!(await isPeriodOffered(cardType, input.period, tx))) {
+          throw new AppError("MEMBERSHIP_PERIOD_NOT_OFFERED", "This card type isn't offered for that period");
+        }
+        period = input.period;
+      }
+      await setMemberPlan(id, cardType, tx);
+      await startMembershipPeriod({ memberId: id, period, source: "approval", createdBy: changedBy }, tx);
     }
     await setMemberStatus(id, input.status, changedBy, tx).catch((error) => {
       throw conflictError(error);

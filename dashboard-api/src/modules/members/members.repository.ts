@@ -125,6 +125,11 @@ export async function updateMember(
 }
 
 /** Suspend / reactivate / deactivate. The row always stays; who and when are recorded. */
+/** Gives a member a card type (before their first membership period starts). */
+export async function setMemberPlan(id: string, plan: string, q: Queryable) {
+  await q.query(`UPDATE members SET plan = $2 WHERE id = $1`, [id, plan]);
+}
+
 export async function setMemberStatus(id: string, status: MemberStatus, changedBy: string, q: Queryable) {
   await q.query(
     `UPDATE members

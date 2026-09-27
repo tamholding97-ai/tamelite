@@ -20,7 +20,8 @@ npm run dev:mobile                # from the repo root, or `npm run dev` here �
 
 | Method | Path | Auth | What it does | Route file → logic |
 | --- | --- | --- | --- | --- |
-| GET | `/api/v1/card-types` | – | The card types a member can choose at sign-up (localized), with the periods each is offered for (actual price, discount %, price to pay). Free cards have no period. | `src/app/api/v1/card-types/route.ts` |
+| GET | `/api/v1/subscription-plans` | – | The memberships to buy (paid card types, localized) with prices per period and benefits | `src/app/api/v1/subscription-plans/route.ts` |
+| ~~GET~~ | ~~`/api/v1/card-types`~~ | – | Switched off for now (answers `ROUTE_NOT_FOUND`); code kept, see the route file | `src/app/api/v1/card-types/route.ts` |
 | POST | `/api/v1/auth/register` | – | Sign up, step 1: name, **email or phone**, password, **cardType** (+ `membershipPeriod` for paid cards) → sends a 6-digit code. No account yet. | `src/app/api/v1/auth/register/route.ts` |
 | POST | `/api/v1/auth/register/verify` | – | Sign up, step 2: the code → creates the member **active** with the chosen card (card number, period starting today; no admin approval) and returns tokens + profile. | `src/app/api/v1/auth/register/verify/route.ts` |
 | POST | `/api/v1/auth/login` | – | **Email or phone** + password; returns tokens + profile. `mustChangePassword: true` after an admin-issued temporary password. | `src/app/api/v1/auth/login/route.ts` |

@@ -6,12 +6,13 @@ import type { Queryable } from "@/lib/db";
 import { toIso } from "@/utils/validation";
 import { isUniqueViolation } from "@/lib/db";
 import { findProfileRow, markClosedByMember, phoneTakenByOther, updateProfile } from "./profile.repository";
-import type { CloseAccountBody, UpdateProfileBody } from "./profile.validation";
+import type { ChooseMembershipBody, CloseAccountBody, UpdateProfileBody } from "./profile.validation";
 import { withTransaction } from "@/lib/db";
 import { Errors } from "@/lib/errors";
 import { verifyPassword } from "@/lib/password";
 import { hitRateLimit } from "@/lib/rate-limit";
-import { lockMemberCredentials, revokeMemberSessions } from "@/modules/auth/auth.repository";
+import { lockMemberCredentials, lockMemberPlan, revokeMemberSessions, setMemberPlan, startAppMembership } from "@/modules/auth/auth.repository";
+import { chooseCard } from "@/modules/auth/auth.service";
 import type { AuthMember } from "@/modules/auth/auth.types";
 import { deactivateMemberDevices } from "@/modules/devices/devices.repository";
 import type { Profile, ProfileRow } from "./profile.types";
@@ -61,6 +62,27 @@ export async function getProfile(memberId: string, locale: Locale, q?: Queryable
 }
 
 const phoneTaken = () => new AppError("PHONE_ALREADY_EXISTS", "An account with this mobile number already exists");
+
+/**
+ * After sign-up the member is on the Free card; the app offers the memberships and they choose one
+ * (or skip: nothing to call). A paid choice starts today, active right away (payment comes later),
+ * like choosing it at sign-up. Once they have a paid membership, changing it goes through us
+ * (MEMBERSHIP_ALREADY_CHOSEN).
+ */
+export async function chooseMembership(memberId: string, input: ChooseMembershipBody, locale: Locale) {
+  const card = await chooseCard(input.cardType, input.membershipPeriod);
+  await withTransaction(async (tx) => {
+    const current = await lockMemberPlan(memberId, tx);
+    if (!current) throw new AppError("MEMBER_NOT_FOUND", "Member not found");
+    if (current.membership_period && current.membership_period !== "none") {
+      throw new AppError("MEMBERSHIP_ALREADY_CHOSEN", "You already have a membership. To change it, please contact us.");
+    }
+    if (current.plan === card.cardType && current.membership_period === card.period) return; // already on it
+    await setMemberPlan(memberId, card.cardType, tx);
+    await startAppMembership(memberId, card.period, tx);
+  });
+  return getProfile(memberId, locale);
+}
 
 /** The member changes their name and / or mobile number. */
 export async function editProfile(memberId: string, changes: UpdateProfileBody, locale: Locale) {

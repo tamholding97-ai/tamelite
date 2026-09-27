@@ -1,4 +1,9 @@
 import { z } from "zod";
+import { cardChoice } from "@/modules/auth/auth.validation";
+
+// After sign-up (members start on the Free card): the membership they choose, or skip
+export const chooseMembershipBody = z.object(cardChoice);
+export type ChooseMembershipBody = z.infer<typeof chooseMembershipBody>;
 import { personName, phone } from "@/utils/validation";
 
 // The member edits their name and / or mobile number (Google sign-ups add their number here).

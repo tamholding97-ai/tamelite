@@ -114,11 +114,12 @@ async function checkOffer(isFree: boolean, prices: { periodKey: string }[]) {
 }
 
 /**
- * Subscription Plans: the active card types with their full details, live member counts and
- * benefits. Managers also see inactive benefits (to turn them back on).
+ * Subscription Plans: the active paid card types (the memberships members can buy; the Free card
+ * isn't a plan) with their full details, live member counts and benefits. Managers also see
+ * inactive benefits (to turn them back on).
  */
 export async function getSubscriptionPlans(locale: Locale, manager: boolean): Promise<SubscriptionPlan[]> {
-  const rows = await listCardTypes({ includeInactive: false });
+  const rows = (await listCardTypes({ includeInactive: false })).filter((row) => !row.is_free);
   const benefits = await listBenefits(rows.map((r) => r.key), manager);
   const prices = await listPrices(rows.map((r) => r.key));
   return rows.map((row) => {

@@ -54,8 +54,12 @@ export const renewMemberBody = z.object({
   period: z.string().trim().min(1, "Choose a membership period").max(40),
 });
 
+// Activating a member who has no membership yet (e.g. signed up in the app before a card type was
+// chosen, "waiting") also needs the card type and, for a paid card, one of its periods.
 export const changeMemberStatusBody = z.object({
   status: z.enum(["active", "suspended", "deactivated"]),
+  cardType: z.preprocess(blankToNull, z.string().trim().toLowerCase().max(40).nullable()).optional(),
+  period: z.preprocess(blankToNull, z.string().trim().max(40).nullable()).optional(),
 });
 
 export type ListMembersQuery = z.infer<typeof listMembersQuery>;

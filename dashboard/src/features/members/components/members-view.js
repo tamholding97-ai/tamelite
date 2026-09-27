@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
-import { AlertCircle, Ban, CalendarPlus, KeyRound, Pencil, PowerOff, RotateCcw, Smartphone, UserPlus, Users } from "lucide-react";
+import { AlertCircle, CalendarPlus, KeyRound, Pencil, Smartphone, ToggleRight, UserPlus, Users } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -27,7 +27,7 @@ import { useMembers } from "../hooks/use-members";
 import { MemberDialog } from "./member-dialog";
 import { LastActiveCell, TimeOnAppCell } from "./activity-cells";
 import { EndDateCell, MembershipCell } from "./membership-cell";
-import { MemberStatusDialog } from "./member-status-dialog";
+import { MemberStatusDialog, statusTargets } from "./member-status-dialog";
 import { RenewDialog } from "./renew-dialog";
 
 const STATUS_TONES = { active: "success", waiting: "warning", suspended: "danger", expired: "warning", deactivated: "neutral", deleted: "neutral" };
@@ -44,13 +44,13 @@ export function MembersView() {
   const { can } = useAuth();
   const canManage = can("members.manage"); // super admin only by default
   // Like Card Requests: "All" leaves out deactivated members, which only managers can list
-  const statusTabs = ["", "active", "suspended", "expired", ...(canManage ? ["deactivated", "deleted"] : [])];
+  const statusTabs = ["", "active", "waiting", "suspended", "expired", ...(canManage ? ["deactivated", "deleted"] : [])];
 
   const [status, setStatus] = useState("");
   const [sort, setSort] = useState({ by: "createdAt", dir: "asc" }); // oldest first, like Card Requests
   const [editing, setEditing] = useState(null);
   const [renewing, setRenewing] = useState(null);
-  const [statusChange, setStatusChange] = useState(null); // { member, status }
+  const [statusMember, setStatusMember] = useState(null); // member whose status is being changed
   const { page, setPage, pageSize, setPageSize, resetPage } = usePagination("members");
   const filters = useFilters(NO_FILTERS, { onChange: resetPage });
   const { data: cardTypes = [] } = useCardTypes();
@@ -261,7 +261,7 @@ export function MembersView() {
                             member={member}
                             onEdit={() => setEditing(member)}
                             onRenew={() => setRenewing(member)}
-                            onStatus={(next) => setStatusChange({ member, status: next })}
+                            onStatus={() => setStatusMember(member)}
                           />
                         </Td>
                       )}
@@ -280,7 +280,7 @@ export function MembersView() {
         <>
           <MemberDialog member={editing} onClose={() => setEditing(null)} />
           <RenewDialog member={renewing} onClose={() => setRenewing(null)} />
-          <MemberStatusDialog change={statusChange} onClose={() => setStatusChange(null)} />
+          <MemberStatusDialog member={statusMember} onClose={() => setStatusMember(null)} />
         </>
       )}
     </>
@@ -288,8 +288,8 @@ export function MembersView() {
 }
 
 /**
- * Edit, Renew, Suspend / Reactivate, Deactivate.
- * Expired: Renew brings them back. Deactivated: only Reactivate.
+ * Edit, Renew and Change status (active / suspended / deactivated).
+ * Expired: Renew brings them back. Deactivated: only Change status (to reactivate).
  */
 function MemberActions({ member, freeCard, onEdit, onRenew, onStatus }) {
   const t = useTranslations("members.actions");
@@ -297,18 +297,14 @@ function MemberActions({ member, freeCard, onEdit, onRenew, onStatus }) {
 
   // Deleted by the member in the app: kept for the record, nothing to change
   if (member.status === "deleted") return null;
-  if (member.status === "deactivated") {
-    return (
-      <div className="flex justify-end">
-        <Button size="sm" variant="secondary" onClick={() => onStatus("active")} tooltip={t("reactivateLabel", { name: member.name })}>
-          <RotateCcw className="size-3.5" aria-hidden />
-          {t("reactivate")}
-        </Button>
-      </div>
-    );
-  }
+  const statusButton = statusTargets(member).length > 0 && (
+    <Button variant="ghost" size="icon" onClick={onStatus} aria-label={t("changeStatusLabel", { name: member.name })} tooltip={t("changeStatus")}>
+      <ToggleRight className={icon} />
+    </Button>
+  );
+  if (member.status === "deactivated") return <div className="flex justify-end">{statusButton}</div>;
   // Lifetime memberships and free cards (no period) have nothing to renew
-  const canRenew = Boolean(member.cardType) && !freeCard && !["lifetime", "none"].includes(member.membershipPeriod);
+  const canRenew = Boolean(member.cardType) && Boolean(member.membershipPeriod) && !freeCard && !["lifetime", "none"].includes(member.membershipPeriod);
   return (
     <div className="flex items-center justify-end gap-1">
       <Button variant="ghost" size="icon" onClick={onEdit} aria-label={t("edit", { name: member.name })}>
@@ -325,30 +321,7 @@ function MemberActions({ member, freeCard, onEdit, onRenew, onStatus }) {
           <CalendarPlus className={icon} />
         </Button>
       )}
-      {member.status === "suspended" ? (
-        <Button variant="ghost" size="icon" onClick={() => onStatus("active")} aria-label={t("reactivateLabel", { name: member.name })}>
-          <RotateCcw className={icon} />
-        </Button>
-      ) : member.status !== "expired" ? (
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => onStatus("suspended")}
-          aria-label={t("suspendLabel", { name: member.name })}
-          className="text-warning hover:bg-warning-soft"
-        >
-          <Ban className={icon} />
-        </Button>
-      ) : null}
-      <Button
-        variant="ghost"
-        size="icon"
-        onClick={() => onStatus("deactivated")}
-        aria-label={t("deactivateLabel", { name: member.name })}
-        className="text-danger hover:bg-danger-soft"
-      >
-        <PowerOff className={icon} />
-      </Button>
+      {statusButton}
     </div>
   );
 }

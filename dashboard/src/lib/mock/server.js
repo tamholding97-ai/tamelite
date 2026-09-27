@@ -636,6 +636,17 @@ const routes = [
           return fail("MEMBER_PHONE_EXISTS", "A member with this mobile number already exists");
         }
       }
+      // Activating a member without a membership yet: card type (+ an offered period) starts it
+      if (status === "active" && !member.membershipPeriod) {
+        const cardType = body?.cardType || member.cardType;
+        const type = db.cardTypes.find((c) => c.key === cardType && c.isActive);
+        if (!cardType) return fail("MEMBER_HAS_NO_CARD", "Choose a card type to activate this member");
+        if (!type) return fail("CARD_TYPE_NOT_FOUND", "Card type not found or inactive");
+        if (!type.isFree && !body?.period) return fail("MEMBERSHIP_PERIOD_REQUIRED", "Choose a membership period");
+        if (!type.isFree && !isOffered(cardType, body.period)) return fail("MEMBERSHIP_PERIOD_NOT_OFFERED", "Not offered for that period");
+        member.cardType = cardType;
+        startPeriod(member, type.isFree ? "none" : body.period);
+      }
       // Only the status changes, like dashboard-api; who and when are recorded
       const by = currentUser(token);
       Object.assign(member, { status, statusChangedAt: new Date().toISOString(), statusChangedBy: { id: by.id, name: by.name } });

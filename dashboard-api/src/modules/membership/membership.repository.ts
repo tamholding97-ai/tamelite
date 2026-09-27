@@ -54,7 +54,38 @@ export async function startMembershipPeriod(
 
 // ---------------------------------------------------------------- daily job queries
 
-/** Active memberships whose end date has passed become expired. Returns those members. */
+/**
+ * Active members whose paid membership has ended go back to the Free card: still active, no
+ * period, no end date (the history records 'ended_to_free'). Returns them with the card they had.
+ * Does nothing when there's no active Free card type (then they expire, below).
+ */
+export function moveEndedMembershipsToFree(q: Queryable) {
+  return queryRows<{ id: string; membership_end: string; card_en: string | null; card_ar: string | null }>(
+    `WITH free AS (
+       SELECT key FROM card_types WHERE is_active AND is_free ORDER BY sort_order, created_at LIMIT 1
+     ), ended AS (
+       SELECT m.id, m.plan AS old_plan, m.membership_end
+       FROM members m
+       WHERE m.status = 'active' AND m.membership_end < CURRENT_DATE AND EXISTS (SELECT 1 FROM free)
+       FOR UPDATE OF m SKIP LOCKED
+     ), moved AS (
+       UPDATE members m
+       SET plan = free.key, membership_period = 'none', membership_start = CURRENT_DATE, membership_end = NULL
+       FROM ended, free
+       WHERE m.id = ended.id
+       RETURNING m.id, ended.old_plan, ended.membership_end, free.key AS new_plan
+     ), history AS (
+       INSERT INTO membership_periods (member_id, period, start_date, end_date, card_type, source)
+       SELECT id, 'none', CURRENT_DATE, NULL, new_plan, 'ended_to_free' FROM moved
+     )
+     SELECT moved.id, moved.membership_end::text AS membership_end, ct.name_en AS card_en, ct.name_ar AS card_ar
+     FROM moved LEFT JOIN card_types ct ON ct.key = moved.old_plan`,
+    [],
+    q,
+  );
+}
+
+/** Active memberships whose end date has passed become expired (only when there's no Free card to move them to). */
 export function expireEndedMemberships(q: Queryable) {
   return queryRows<{ id: string; membership_end: string }>(
     `UPDATE members

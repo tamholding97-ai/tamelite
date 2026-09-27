@@ -11,6 +11,7 @@ import {
   register,
   resetPassword,
   sendLoginCode,
+  verifyResetCode,
   verifyLoginCode,
   verifyRegistration,
 } from "./auth.service";
@@ -25,10 +26,11 @@ import {
   verifyCodeBody,
 } from "./auth.validation";
 
-// Field -> its own error code, so the app can highlight the field
-const CONTACT_CODES = { email: "INVALID_EMAIL" };
-const REGISTER_CODES = { email: "INVALID_EMAIL", password: "WEAK_PASSWORD" };
-const NEW_PASSWORD_CODES = { email: "INVALID_EMAIL", newPassword: "WEAK_PASSWORD" };
+// Field -> its own error code. A badly written email / mobile number answers INVALID_CREDENTIALS
+// (the same as an unknown one, without the reason); a weak password says so.
+const CONTACT_CODES = { email: "INVALID_CREDENTIALS", phone: "INVALID_CREDENTIALS" };
+const REGISTER_CODES = { ...CONTACT_CODES, password: "WEAK_PASSWORD" };
+const NEW_PASSWORD_CODES = { ...CONTACT_CODES, newPassword: "WEAK_PASSWORD" };
 
 /** The request details a sign-in records. */
 const signInRequest = (ctx: { ip: string; userAgent: string | null; client: ClientInfo }, body: { deviceName?: string }) => ({
@@ -83,6 +85,11 @@ export const logoutRoute = publicRoute(async ({ req, client }) => ok(await logou
 // POST /api/v1/auth/forgot-password  { email | phone }  -> code sent (same answer without an account)
 export const forgotPasswordRoute = publicRoute(async ({ req, ip, locale }) =>
   ok(await forgotPassword(await parseBody(req, contactBody, CONTACT_CODES), ip, locale)),
+);
+
+// POST /api/v1/auth/forgot-password/verify  { email | phone, code }  -> code is right (not used yet)
+export const verifyResetCodeRoute = publicRoute(async ({ req, ip }) =>
+  ok(await verifyResetCode(await parseBody(req, verifyCodeBody, CONTACT_CODES), ip)),
 );
 
 // POST /api/v1/auth/reset-password  { email | phone, code, newPassword }

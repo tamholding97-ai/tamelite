@@ -13,5 +13,7 @@ export const membersService = {
   // Super admin: "suspended" | "active" (reactivate) | "deactivated". Only the status changes.
   // Super admin: new period "1_month" | "3_months" | "1_year" | "lifetime"
   renew: (id, period) => apiFetch(`/api/v1/members/${id}/renew`, { method: "POST", body: { period } }),
-  changeStatus: (id, status) => apiFetch(`/api/v1/members/${id}`, { method: "PATCH", body: { status } }),
+  // { status: "active" | "suspended" | "deactivated", cardType?, period? } — cardType / period only
+  // when activating a member who has no membership yet
+  changeStatus: (id, payload) => apiFetch(`/api/v1/members/${id}`, { method: "PATCH", body: payload }),
 };

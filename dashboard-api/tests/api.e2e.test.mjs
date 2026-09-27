@@ -592,6 +592,44 @@ describe("members", () => {
     assert.equal(req.status, 201, JSON.stringify(req.body));
   });
 
+  test("super admin activates a waiting member (no membership yet): card type + period start it", { skip: !process.env.TEST_DATABASE_URL && "set TEST_DATABASE_URL" }, async () => {
+    const { default: pg } = await import("pg");
+    const pool = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 1 });
+    // Like an app sign-up from before card types were chosen: waiting, no card, no membership
+    const toWaiting = (id) =>
+      pool.query(
+        `UPDATE members SET status = 'waiting', plan = NULL, card_number = NULL, card_activated_at = NULL,
+                membership_period = NULL, membership_start = NULL, membership_end = NULL WHERE id = $1`,
+        [id],
+      );
+    const paid = await registerMember("waiting-paid");
+    const free = await registerMember("waiting-free");
+    await toWaiting(paid.id);
+    await toWaiting(free.id);
+    await pool.end();
+
+    const url = `/api/v1/members/${paid.id}`;
+    expectError(await call("PATCH", url, { token: limited, body: { status: "active" } }), 400, "PERMISSION_DENIED");
+    expectError(await call("PATCH", url, { token: admin, body: { status: "active" } }), 400, "MEMBER_HAS_NO_CARD");
+    expectError(await call("PATCH", url, { token: admin, body: { status: "active", cardType: "premium" } }), 400, "MEMBERSHIP_PERIOD_REQUIRED");
+    expectError(await call("PATCH", url, { token: admin, body: { status: "active", cardType: "premium", period: "lifetime" } }), 400, "MEMBERSHIP_PERIOD_NOT_OFFERED");
+    const activated = await call("PATCH", url, { token: admin, body: { status: "active", cardType: "premium", period: "3_months" } });
+    assert.equal(activated.status, 200, JSON.stringify(activated.body));
+    const a = activated.body.data;
+    assert.deepEqual([a.status, a.cardType, a.membershipPeriod], ["active", "premium", "3_months"]);
+    assert.match(a.cardNumber, /^TE\d{9}$/);
+    assert.ok(a.membershipEnd > a.membershipStart);
+
+    // Free card: no period asked, never expires
+    const f = (await call("PATCH", `/api/v1/members/${free.id}`, { token: admin, body: { status: "active", cardType: "free" } })).body.data;
+    assert.deepEqual([f.status, f.cardType, f.membershipPeriod, f.membershipEnd], ["active", "free", "none", null]);
+
+    // Then suspend / deactivate / reactivate as usual (no new period)
+    assert.equal((await call("PATCH", url, { token: admin, body: { status: "suspended" } })).body.data.status, "suspended");
+    const back = (await call("PATCH", url, { token: admin, body: { status: "active" } })).body.data;
+    assert.deepEqual([back.status, back.membershipStart], ["active", a.membershipStart]);
+  });
+
   test("last active and time on app: in the list, sortable", async () => {
     const m = await registerMember("activity");
     const one = (await call("GET", `/api/v1/members?pageSize=1&email=${encodeURIComponent(m.email)}`, { token: admin })).body.data.items[0];
@@ -708,8 +746,33 @@ describe("members", () => {
     const res = await call("POST", "/api/v1/jobs/membership", { token: admin });
     assert.equal(res.status, 200, JSON.stringify(res.body));
     assert.equal(typeof res.body.data.expired, "number");
+    assert.equal(typeof res.body.data.movedToFree, "number");
     assert.deepEqual(Object.keys(res.body.data.reminders).sort(), ["alreadyHandled", "failed", "sent"]);
     assert.equal(typeof res.body.data.emailNotConfigured, "boolean");
+  });
+
+  test("a paid membership that ends goes back to the Free card, still active", { skip: !process.env.TEST_DATABASE_URL && "set TEST_DATABASE_URL" }, async () => {
+    const m = await registerMember("ended", "1_month");
+    const { default: pg } = await import("pg");
+    const pool = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 1 });
+    // The month is over: it ended yesterday
+    await pool.query(
+      `UPDATE members SET membership_start = CURRENT_DATE - 31, membership_end = CURRENT_DATE - 1 WHERE id = $1`,
+      [m.id],
+    );
+    const before = (await call("GET", `/api/v1/members/${m.id}`, { token: admin })).body.data;
+    const run = await call("POST", "/api/v1/jobs/membership", { token: admin });
+    assert.ok(run.body.data.movedToFree >= 1, JSON.stringify(run.body.data));
+    const after = (await call("GET", `/api/v1/members/${m.id}`, { token: admin })).body.data;
+    assert.deepEqual(
+      [after.status, after.cardType, after.membershipPeriod, after.membershipEnd, after.cardNumber],
+      ["active", "free", "none", null, before.cardNumber],
+    );
+    const history = await pool.query(`SELECT source, card_type FROM membership_periods WHERE member_id = $1 ORDER BY created_at DESC LIMIT 1`, [m.id]);
+    assert.deepEqual(history.rows[0], { source: "ended_to_free", card_type: "free" });
+    const note = await pool.query(`SELECT title_en FROM notifications WHERE member_id = $1 ORDER BY created_at DESC LIMIT 1`, [m.id]);
+    await pool.end();
+    assert.match(note.rows[0]?.title_en ?? "", /membership has ended/);
   });
 
   test("resend temporary password: super admin only, approved requests, new password each time", async () => {
@@ -944,6 +1007,7 @@ describe("card types", () => {
     // The plans page: active plans with live counts, saving and benefits
     const plans = await call("GET", "/api/v1/subscription-plans", { token: limited });
     assert.equal(plans.status, 200, JSON.stringify(plans.body));
+    assert.ok(!plans.body.data.some((p) => p.isFree), "the Free card isn't a plan");
     const shown = plans.body.data.find((p) => p.id === plan.id);
     assert.deepEqual(shown.prices.map((p) => p.periodKey), ["1_month"]);
     assert.equal(typeof shown.activeCards, "number");

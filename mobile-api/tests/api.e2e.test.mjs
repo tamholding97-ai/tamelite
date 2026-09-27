@@ -282,15 +282,14 @@ describe("register", () => {
     expectError(await call("POST", "/api/v1/auth/register", { body: { name: "Someone", phone: m.phone, password: PASSWORD, cardType: CARD } }), 400, "PHONE_ALREADY_EXISTS");
     expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, phone: uniquePhone() } }), 400, "EMAIL_OR_PHONE_REQUIRED");
     expectError(await call("POST", "/api/v1/auth/register", { body: { name: "Someone", password: PASSWORD, cardType: CARD } }), 400, "EMAIL_OR_PHONE_REQUIRED");
-    expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, email: "nope" } }), 400, "INVALID_EMAIL");
+    expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, email: "nope" } }), 400, "INVALID_CREDENTIALS");
     for (const weak of ["Sh0rt!", "lowercase1!", "UPPERCASE1!", "NoNumbers!", "NoSymbol123", " Spaces12! "]) {
       expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, password: weak } }), 400, "WEAK_PASSWORD");
     }
     expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, password: undefined } }), 400, "VALIDATION_ERROR");
     expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, name: "x".repeat(101) } }), 400, "VALIDATION_ERROR");
-    expectError(await call("POST", "/api/v1/auth/register", { body: { name: "Someone", phone: "12345", password: PASSWORD, cardType: CARD } }), 400, "VALIDATION_ERROR");
-    // The card: required, must exist and be active; paid cards need a period
-    expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, cardType: undefined } }), 400, "VALIDATION_ERROR");
+    expectError(await call("POST", "/api/v1/auth/register", { body: { name: "Someone", phone: "12345", password: PASSWORD, cardType: CARD } }), 400, "INVALID_CREDENTIALS");
+    // The card (optional: Free without it) must exist and be active; paid cards need a period
     expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, cardType: "no-such-card" } }), 400, "CARD_TYPE_NOT_FOUND");
     expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, cardType: "premium" } }), 400, "MEMBERSHIP_PERIOD_REQUIRED");
     expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, cardType: "premium", membershipPeriod: "lifetime" } }), 400, "MEMBERSHIP_PERIOD_NOT_OFFERED");
@@ -340,10 +339,9 @@ describe("mobile number and sign-in codes", { skip: !SMS_PORT && "set TEST_SMS_P
 });
 
 describe("sign in with a code by email", () => {
-  test("same answer without an account; code signs in; 5 wrong tries end a code", async () => {
-    const nobody = await call("POST", "/api/v1/auth/otp/send", { body: { email: `nobody.${unique()}@example.com` } });
-    assert.equal(nobody.status, 200);
-    assert.equal(nobody.body.data.otpSent, true);
+  test("unknown email: invalid credentials; code signs in; 5 wrong tries end a code", async () => {
+    expectError(await call("POST", "/api/v1/auth/otp/send", { body: { email: `nobody.${unique()}@example.com` } }), 400, "INVALID_CREDENTIALS");
+    expectError(await call("POST", "/api/v1/auth/otp/send", { body: { email: "not-an-email" } }), 400, "INVALID_CREDENTIALS");
 
     const m = await registerMember({ phone: null });
     const before = emailCount(m.email);
@@ -428,9 +426,9 @@ describe("replies in the app's language", () => {
     const m = await registerMember();
     const wrong = await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: "Wrong1234!" }, headers: { "Accept-Language": "ar" } });
     expectError(wrong, 400, "INVALID_CREDENTIALS");
-    assert.equal(wrong.body.message, "البريد الإلكتروني أو رقم الجوال أو كلمة المرور غير صحيحة.");
+    assert.equal(wrong.body.message, "بيانات غير صحيحة. يرجى التحقق من بياناتك والمحاولة مرة أخرى.");
     const en = await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: "Wrong1234!" }, headers: { "Accept-Language": "en" } });
-    assert.equal(en.body.message, "The email, mobile number or password is incorrect.");
+    assert.equal(en.body.message, "Invalid credentials. Please check your details and try again.");
 
     const missing = await call("POST", "/api/v1/auth/register", { body: { email: `x.${unique()}@example.com` }, headers: { "Accept-Language": "ar" } });
     expectError(missing, 400, "VALIDATION_ERROR");
@@ -498,10 +496,54 @@ describe("change password", () => {
 });
 
 describe("forgot password", () => {
-  test("unknown emails get the same answer", async () => {
-    const res = await call("POST", "/api/v1/auth/forgot-password", { body: { email: `nobody.${unique()}@example.com` } });
-    assert.equal(res.body.data.sent, true);
-    assert.equal(res.body.data.channel, "email");
+  test("an unknown or badly written email / mobile number: invalid credentials, no reason given", async () => {
+    const email = `nobody.${unique()}@example.com`;
+    const invalid = (res) => {
+      expectError(res, 400, "INVALID_CREDENTIALS");
+      assert.equal(res.body.message, "Invalid credentials. Please check your details and try again.");
+    };
+    invalid(await call("POST", "/api/v1/auth/forgot-password", { body: { email } }));
+    invalid(await call("POST", "/api/v1/auth/forgot-password", { body: { phone: `+974 7${String(Date.now()).slice(-7)}` } }));
+    invalid(await call("POST", "/api/v1/auth/forgot-password", { body: { email: "mona@" } }));
+    invalid(await call("POST", "/api/v1/auth/forgot-password", { body: { phone: "12ab" } }));
+    invalid(await call("POST", "/api/v1/auth/forgot-password/verify", { body: { email, code: "123456" } }));
+    invalid(await call("POST", "/api/v1/auth/reset-password", { body: { email, code: "123456", newPassword: "Reset1234!" } }));
+    invalid(await call("POST", "/api/v1/auth/login", { body: { email: "mona@", password: "Secret123!" } }));
+    const ar = await call("POST", "/api/v1/auth/forgot-password", { body: { email }, lang: "ar" });
+    assert.equal(ar.body.message, "بيانات غير صحيحة. يرجى التحقق من بياناتك والمحاولة مرة أخرى.");
+  });
+
+  test("email -> code -> verify code -> new password with the same code; OTP_EXPIRED once it runs out", async () => {
+    const m = await registerMember();
+    let count = emailCount(m.email);
+    await call("POST", "/api/v1/auth/forgot-password", { body: { email: m.email } });
+    const code = await emailCode(m.email, count);
+    const wrong = code === "000000" ? "111111" : "000000";
+
+    // Step 2: check the code (not used up)
+    expectError(await call("POST", "/api/v1/auth/forgot-password/verify", { body: { email: m.email, code: wrong } }), 400, "OTP_INVALID");
+    const verified = await call("POST", "/api/v1/auth/forgot-password/verify", { body: { email: m.email, code } });
+    assert.equal(verified.status, 200, JSON.stringify(verified.body));
+    assert.equal(verified.body.data.verified, true);
+    assert.ok(verified.body.data.expiresInSeconds > 500 && verified.body.data.expiresInSeconds <= 600);
+
+    if (!DATABASE_URL) return; // the expiry needs TEST_DATABASE_URL
+    // The member waits on the new-password screen until the code runs out
+    await sql("UPDATE member_otps SET expires_at = now() - interval '1 second' WHERE destination = $1 AND purpose = 'reset_password'", [m.email]);
+    const expired = await call("POST", "/api/v1/auth/reset-password", { body: { email: m.email, code, newPassword: "Reset1234!" } });
+    expectError(expired, 400, "OTP_EXPIRED");
+    assert.equal(expired.body.message, "The OTP has expired. Please try again.");
+    expectError(await call("POST", "/api/v1/auth/forgot-password/verify", { body: { email: m.email, code } }), 400, "OTP_EXPIRED");
+    const ar = await call("POST", "/api/v1/auth/reset-password", { body: { email: m.email, code, newPassword: "Reset1234!" }, lang: "ar" });
+    assert.equal(ar.body.message, "انتهت صلاحية رمز التحقق. يرجى المحاولة مرة أخرى.");
+
+    // Try again: a new code (after the resend wait) works through to the end
+    await sql("UPDATE member_otps SET created_at = created_at - interval '2 minutes' WHERE destination = $1", [m.email]);
+    count = emailCount(m.email);
+    await call("POST", "/api/v1/auth/forgot-password", { body: { email: m.email } });
+    const fresh = await emailCode(m.email, count);
+    assert.equal((await call("POST", "/api/v1/auth/forgot-password/verify", { body: { email: m.email, code: fresh } })).status, 200);
+    assert.deepEqual((await call("POST", "/api/v1/auth/reset-password", { body: { email: m.email, code: fresh, newPassword: "Reset1234!" } })).body.data, { passwordReset: true });
   });
 
   test("code by email, wrong codes counted, new password signs everyone out", async () => {
@@ -550,8 +592,7 @@ describe("Google sign-in", { skip: !GOOGLE_PORT && "set TEST_GOOGLE_PORT (and GO
     const sub = `g-${unique()}`;
     const email = `google.${unique()}@gmail.com`;
     const idToken = await googleIdToken({ sub, email, name: "Layla Google" });
-    // New member: the app asks for a card type, then calls again with it (nothing is created before)
-    expectError(await call("POST", "/api/v1/auth/google", { body: { idToken } }), 400, "CARD_TYPE_REQUIRED");
+    // New member: a card type chosen in the app is used (without one: the Free card, see below)
     const first = await call("POST", "/api/v1/auth/google", { body: { idToken, cardType: "premium", membershipPeriod: "1_month" } });
     assert.equal(first.status, 200, JSON.stringify(first.body));
     assert.equal(first.body.data.member.status, "active");
@@ -891,20 +932,83 @@ describe("activity", () => {
   });
 });
 
-describe("card types and who can sign in", () => {
-  test("GET /card-types lists the active cards with their periods, in the app's language", async () => {
-    const en = await call("GET", "/api/v1/card-types");
-    assert.equal(en.status, 200, JSON.stringify(en.body));
-    const free = en.body.data.find((c) => c.key === "free");
-    assert.deepEqual({ isFree: free.isFree, fromPrice: free.fromPrice, periods: free.periods.map((p) => p.key) }, { isFree: true, fromPrice: 0, periods: [] });
-    const premium = en.body.data.find((c) => c.key === "premium");
-    const year = premium.periods.find((p) => p.key === "1_year");
-    assert.ok(year, "premium is offered for a year");
+describe("subscription plans", () => {
+  test("the paid memberships to buy, without the Free card, in the app's language", async () => {
+    const res = await call("GET", "/api/v1/subscription-plans");
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const keys = res.body.data.map((p) => p.key);
+    assert.ok(keys.includes("premium") && keys.includes("vip"), keys.join(","));
+    assert.ok(!keys.includes("free"), "the Free card isn't a plan");
+    const premium = res.body.data.find((p) => p.key === "premium");
+    const year = premium.prices.find((p) => p.periodKey === "1_year");
     assert.equal(year.months, 12);
     assert.equal(year.finalPrice, Math.round(year.price * (100 - year.discountPercent)) / 100);
-    assert.ok(!premium.periods.some((p) => p.key === "lifetime"), "inactive periods aren't offered");
-    const ar = await call("GET", "/api/v1/card-types", { headers: { "Accept-Language": "ar" } });
-    assert.equal(ar.body.data.find((c) => c.key === "premium").periods.find((p) => p.key === "1_year").label, "سنة واحدة");
+    assert.equal(premium.fromPrice, Math.min(...premium.prices.map((p) => p.finalPrice)));
+    assert.ok(Array.isArray(premium.benefits));
+    const ar = await call("GET", "/api/v1/subscription-plans", { lang: "ar" });
+    assert.equal(ar.body.data.find((p) => p.key === "premium").prices.find((p) => p.periodKey === "1_year").periodName, "سنة واحدة");
+  });
+});
+
+describe("sign up on the Free card, then choose a membership (or skip)", () => {
+  test("no card type at sign-up: active on Free; then a paid membership starts today", async () => {
+    const m = await registerMember({ cardType: undefined, phone: null });
+    const me = m.auth.member;
+    assert.equal(me.status, "active");
+    assert.equal(me.card.type.key, "free");
+    assert.equal(me.membership.period, "none");
+    assert.equal(me.membership.endDate, null);
+    assert.match(me.card.number, /^TE\d{9}$/);
+    const token = m.auth.accessToken;
+    const url = "/api/v1/profile/membership";
+
+    expectError(await call("POST", url, { body: { cardType: "premium", membershipPeriod: "1_year" } }), 401, "AUTH_REQUIRED");
+    expectError(await call("POST", url, { token, body: {} }), 400, "VALIDATION_ERROR");
+    expectError(await call("POST", url, { token, body: { cardType: "no-such-card" } }), 400, "CARD_TYPE_NOT_FOUND");
+    expectError(await call("POST", url, { token, body: { cardType: "premium" } }), 400, "MEMBERSHIP_PERIOD_REQUIRED");
+    // Skipping = choosing nothing; picking Free again changes nothing
+    assert.equal((await call("POST", url, { token, body: { cardType: "free" } })).body.data.card.number, me.card.number);
+
+    const chosen = await call("POST", url, { token, body: { cardType: "premium", membershipPeriod: "1_year" } });
+    assert.equal(chosen.status, 200, JSON.stringify(chosen.body));
+    const p = chosen.body.data;
+    assert.deepEqual([p.status, p.card.type.key, p.card.number, p.membership.period], ["active", "premium", me.card.number, "1_year"]);
+    assert.equal(p.membership.startDate, me.membership.startDate);
+    assert.ok(p.membership.endDate > p.membership.startDate);
+    // A paid membership is changed through TAM Elite, not the app
+    const again = await call("POST", url, { token, body: { cardType: "vip", membershipPeriod: "1_month" } });
+    expectError(again, 400, "MEMBERSHIP_ALREADY_CHOSEN");
+    assert.equal(again.body.message, "You already have a membership. To change it, please contact us.");
+  });
+
+  test("Google sign-up without a card type starts on Free", { skip: !GOOGLE_PORT && "set TEST_GOOGLE_PORT" }, async () => {
+    const idToken = await googleIdToken({ sub: `g-${unique()}`, email: `google.${unique()}@gmail.com`, name: "Free Google" });
+    const res = await call("POST", "/api/v1/auth/google", { body: { idToken } });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.deepEqual([res.body.data.isNewMember, res.body.data.member.card.type.key, res.body.data.member.membership.period], [true, "free", "none"]);
+  });
+});
+
+describe("card types and who can sign in", () => {
+  // GET /api/v1/card-types is switched off for now (the app uses /subscription-plans)
+  // test("GET /card-types lists the active cards with their periods, in the app's language", async () => {
+  //   const en = await call("GET", "/api/v1/card-types");
+  //   assert.equal(en.status, 200, JSON.stringify(en.body));
+  //   const free = en.body.data.find((c) => c.key === "free");
+  //   assert.deepEqual({ isFree: free.isFree, fromPrice: free.fromPrice, periods: free.periods.map((p) => p.key) }, { isFree: true, fromPrice: 0, periods: [] });
+  //   const premium = en.body.data.find((c) => c.key === "premium");
+  //   const year = premium.periods.find((p) => p.key === "1_year");
+  //   assert.ok(year, "premium is offered for a year");
+  //   assert.equal(year.months, 12);
+  //   assert.equal(year.finalPrice, Math.round(year.price * (100 - year.discountPercent)) / 100);
+  //   assert.ok(!premium.periods.some((p) => p.key === "lifetime"), "inactive periods aren't offered");
+  //   const ar = await call("GET", "/api/v1/card-types", { headers: { "Accept-Language": "ar" } });
+  //   assert.equal(ar.body.data.find((c) => c.key === "premium").periods.find((p) => p.key === "1_year").label, "سنة واحدة");
+  // });
+  test("GET /card-types is switched off for now", async () => {
+    const res = await call("GET", "/api/v1/card-types");
+    assert.equal(res.body.success, false);
+    assert.equal(res.body.code, "ROUTE_NOT_FOUND");
   });
 
   test("a paid card chosen in the app is active right away, with its period", async () => {
@@ -985,7 +1089,7 @@ describe("docs", () => {
     for (const path of [
       "/api/v1/auth/register",
       "/api/v1/auth/register/verify",
-      "/api/v1/card-types",
+      "/api/v1/subscription-plans",
       "/api/v1/auth/otp/send",
       "/api/v1/auth/otp/verify",
       "/api/v1/auth/login",

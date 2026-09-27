@@ -567,7 +567,9 @@
       "reactivateLabel": "Reactivate {name}",
       "deactivate": "Deactivate",
       "deactivateLabel": "Deactivate {name}",
-      "renewLabel": "Renew {name}'s membership"
+      "renewLabel": "Renew {name}'s membership",
+      "changeStatus": "Change status",
+      "changeStatusLabel": "Change status of {name}"
     },
     "statusDialog": {
       "suspend": {
@@ -587,12 +589,19 @@
         "body": "{name} will be able to use their membership again.",
         "submit": "Reactivate",
         "done": "{name} reactivated"
+      },
+      "activate": {
+        "title": "Activate {name}?",
+        "body": "{name} will be active and can sign in and use their membership.",
+        "submit": "Activate",
+        "done": "{name} activated"
       }
     },
     "all": "All",
     "tabTooltips": {
       "all": "All members except deactivated and deleted ones",
       "active": "Members whose card is in use",
+      "waiting": "Signed up but no membership yet: use Change status to activate them with a card type",
       "suspended": "Temporarily blocked by an admin",
       "expired": "Membership ended without renewal",
       "deactivated": "Turned off by a super admin; they keep their email and number and can be reactivated",
@@ -615,7 +624,22 @@
       "timeOnAppHelp": "Total time the member has had the app open, as reported by the app."
     },
     "emailOrPhone": "Enter an email or a mobile number.",
-    "closedByMember": "deleted in the app · {date}"
+    "closedByMember": "deleted in the app · {date}",
+    "changeStatus": {
+      "title": "Change status of {name}",
+      "current": "Current status:",
+      "newStatus": "New status",
+      "hints": {
+        "active": "Can sign in and use their membership.",
+        "suspended": "Temporarily blocked: can't sign in until made active again.",
+        "deactivated": "Can't sign in. Nothing is deleted; email and mobile number stay reserved."
+      },
+      "expiredHint": "This membership has ended. To make the member active again, use Renew (it starts a new period).",
+      "startMembership": "This member has no membership yet. Choose the card type (and period for a paid card) to start it; they'll get a card number.",
+      "nothing": "No other status can be set for this member.",
+      "submit": "Change status",
+      "done": "{name} is now {status}"
+    }
   },
   "cardTypes": {
     "title": "Card Types",

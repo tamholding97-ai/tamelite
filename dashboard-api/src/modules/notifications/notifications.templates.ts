@@ -55,6 +55,18 @@ export function renewalReminder(input: { endDate: string; daysLeft: number; last
       };
 }
 
+/** A paid membership ended and the member is back on the Free card. */
+export function membershipEndedToFree(input: { endDate: string; cardEn: string | null; cardAr: string | null }): NotificationContent {
+  const card = { en: input.cardEn ? `${input.cardEn} ` : "", ar: input.cardAr ? ` ${input.cardAr}` : "" };
+  return {
+    titleEn: `Your ${card.en}membership has ended`,
+    titleAr: `انتهت عضويتك${card.ar}`,
+    bodyEn: `Your ${card.en}membership ended on ${formatDay(input.endDate, "en")}. You're now on the Free card. Choose a membership in the app to get your benefits back.`,
+    bodyAr: `انتهت عضويتك${card.ar} في ${formatDay(input.endDate, "ar")}. أنت الآن على البطاقة المجانية. اختر عضوية في التطبيق لاستعادة مزاياك.`,
+    data: { screen: "membership" },
+  };
+}
+
 export function membershipExpired(input: { endDate: string }): NotificationContent {
   return {
     titleEn: "Membership expired",

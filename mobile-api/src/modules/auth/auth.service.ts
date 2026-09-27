@@ -16,6 +16,7 @@ import type { MembershipPeriod } from "@/config/constants";
 import {
   countFailedOtp,
   findActiveCardType,
+  findDefaultFreeCardType,
   findFamilyDeviceId,
   findMemberByEmail,
   findMemberByGoogleSub,
@@ -27,7 +28,7 @@ import {
   insertSession,
   insertSignIn,
   linkGoogleAccount,
-  lockActiveOtp,
+  lockLatestOtp,
   lockMemberCredentials,
   lockSessionByHash,
   markContactVerified,
@@ -60,8 +61,10 @@ const MINUTE = 60_000;
 
 const emailTaken = () => new AppError("EMAIL_ALREADY_EXISTS", "An account with this email already exists");
 const phoneTaken = () => new AppError("PHONE_ALREADY_EXISTS", "An account with this mobile number already exists");
-const invalidCredentials = () => new AppError("INVALID_CREDENTIALS", "Email, mobile number or password is incorrect");
-const otpInvalid = () => new AppError("OTP_INVALID", "The code is wrong or has expired. Request a new one.");
+// Wrong or unknown email / mobile number / password: one answer, without saying which part is wrong
+const invalidCredentials = () => new AppError("INVALID_CREDENTIALS", "Invalid credentials. Please check your details and try again.");
+const otpInvalid = () => new AppError("OTP_INVALID", "The code is wrong. Check it, or request a new one.");
+const otpExpired = () => new AppError("OTP_EXPIRED", "The OTP has expired. Please try again.");
 const suspended = () => new AppError("ACCOUNT_SUSPENDED", "This account is suspended. Please contact support.");
 const refreshInvalid = () => new AppError("REFRESH_TOKEN_INVALID", "Refresh token is invalid. Please sign in again.", 401);
 
@@ -152,19 +155,26 @@ async function sendCode(input: {
 }
 
 /** Checks a code; a wrong one counts as a try (saved even though the request fails). */
-async function useCode(purpose: OtpPurpose, contact: Contact, code: string): Promise<OtpRow> {
-  const row = await withTransaction(async (tx) => {
-    const otp = await lockActiveOtp(purpose, contact.destination, tx);
-    if (!otp || otp.attempts >= OTP_MAX_TRIES) return null;
+/**
+ * Checks a code against the latest one sent for this purpose and address: OTP_EXPIRED once its
+ * time is up (10 minutes from sending), OTP_INVALID when it's wrong (counted: 5 wrong tries end the
+ * code), already used or replaced. `consume: false` only checks it (forgot password, step 2): the
+ * same code is then sent again with the new password and used there.
+ */
+async function useCode(purpose: OtpPurpose, contact: Contact, code: string, { consume = true } = {}): Promise<OtpRow> {
+  const result = await withTransaction(async (tx) => {
+    const otp = await lockLatestOtp(purpose, contact.destination, tx);
+    if (!otp || otp.attempts >= OTP_MAX_TRIES) return { error: otpInvalid() };
+    if (otp.expired) return { error: otpExpired() };
     if (!sameHash(otp.code_hash, hashResetCode(otp.id, code))) {
       await countFailedOtp(otp.id, tx);
-      return null;
+      return { error: otpInvalid() };
     }
-    await markOtpVerified(otp.id, tx);
-    return otp;
+    if (consume) await markOtpVerified(otp.id, tx);
+    return { otp };
   });
-  if (!row) throw otpInvalid();
-  return row;
+  if ("error" in result) throw result.error;
+  return result.otp;
 }
 
 // ---------------------------------------------------------------- tokens
@@ -280,8 +290,16 @@ export function inactiveError(status: string, httpStatus: 400 | 401 = 400) {
   }
 }
 
-/** The card type chosen at sign-up must be active; paid ones need one of their periods, free ones have none. */
-async function chooseCard(cardType: string, period: MembershipPeriod | undefined) {
+/**
+ * The card a member gets: the one chosen (active; paid ones need one of their periods, free ones
+ * have none), or, when none is chosen, the Free card.
+ */
+export async function chooseCard(cardType: string | undefined, period: MembershipPeriod | undefined) {
+  if (!cardType) {
+    const free = await findDefaultFreeCardType();
+    if (!free) throw new AppError("CARD_TYPE_REQUIRED", "Choose a card type to finish signing up");
+    return { cardType: free, period: "none" as MembershipPeriod };
+  }
   const type = await findActiveCardType(cardType);
   if (!type) throw new AppError("CARD_TYPE_NOT_FOUND", "This card type isn't available");
   if (type.is_free) return { cardType: type.key, period: "none" as MembershipPeriod };
@@ -384,16 +402,17 @@ export async function login(input: LoginBody, req: SignInRequest, locale: Locale
 }
 
 /**
- * Sign-in with a code, step 1: sends a 6-digit code to the email / number. The answer is the same
- * whether or not there is an account, so it can't be used to find out who is a member.
+ * Sign-in with a code, step 1: sends a 6-digit code to the email / number. An unknown email / number
+ * answers INVALID_CREDENTIALS; a member who isn't active gets the sign-in status error.
  */
 export async function sendLoginCode(input: ContactInput, ip: string, locale: Locale) {
   limit(`otp:ip:${ip}`, 60, 15);
   const contact = contactOf(input);
   assertChannelAvailable(contact.channel);
   const member = await findMemberByContact(contact);
-  // Only active members can sign in, so the others get no code (same answer either way)
-  if (!member || member.status !== "active") return sentAnswer(contact);
+  if (!member) throw invalidCredentials();
+  const blocked = inactiveError(member.status);
+  if (blocked) throw blocked;
   return sendCode({ purpose: "login", contact, memberId: member.id, name: member.name, ip, locale });
 }
 
@@ -441,8 +460,7 @@ export async function googleSignIn(input: GoogleBody, req: SignInRequest, locale
       await linkGoogleAccount(byEmail.id, google.sub);
       member = { ...byEmail, google_sub: google.sub };
     } else {
-      // A new member chooses their card first: the app shows the card types and calls again
-      if (!input.cardType) throw new AppError("CARD_TYPE_REQUIRED", "Choose a card type to finish signing up");
+      // A new member starts on the chosen card, or the Free card (then chooses in the app)
       const card = await chooseCard(input.cardType, input.membershipPeriod);
       const fallbackName = google.email.split("@")[0];
       const name = (google.name ?? fallbackName).trim().slice(0, 100);
@@ -537,22 +555,46 @@ export async function logout(refreshToken: string, client: ClientInfo) {
  * Forgot password, step 1: sends a 6-digit code to the email or mobile number. The answer is the
  * same whether or not there is an account, so it can't be used to find out who is a member.
  */
+/**
+ * The member a password reset is for: an unknown email / mobile number answers INVALID_CREDENTIALS
+ * (without saying why), and only active members can reset (the same status errors as sign-in:
+ * suspended, expired, deactivated).
+ */
+async function resetTarget(contact: Contact) {
+  const member = await findMemberByContact(contact);
+  if (!member) throw invalidCredentials();
+  const blocked = inactiveError(member.status);
+  if (blocked) throw blocked;
+  return member;
+}
+
 export async function forgotPassword(input: ContactInput, ip: string, locale: Locale) {
   limit(`forgot:ip:${ip}`, 60, 15);
   const contact = contactOf(input);
   assertChannelAvailable(contact.channel);
-  const member = await findMemberByContact(contact);
-  const answer =
-    member && member.status === "active"
-      ? await sendCode({ purpose: "reset_password", contact, memberId: member.id, name: member.name, ip, locale })
-      : sentAnswer(contact);
+  const member = await resetTarget(contact);
+  const answer = await sendCode({ purpose: "reset_password", contact, memberId: member.id, name: member.name, ip, locale });
   return { sent: true, ...answer };
+}
+
+/**
+ * Forgot password, step 2: checks the code (wrong tries are counted) without using it, so the app
+ * can move on to the new-password screen. Step 3 (/auth/reset-password) sends the same code again
+ * with the new password; if the code has expired by then (10 minutes from sending), OTP_EXPIRED.
+ */
+export async function verifyResetCode(input: ContactInput & { code: string }, ip: string) {
+  limit(`reset:${ip}`, 60, 15);
+  const contact = contactOf(input);
+  await resetTarget(contact);
+  const otp = await useCode("reset_password", contact, input.code, { consume: false });
+  return { verified: true, expiresInSeconds: otp.expires_in };
 }
 
 /** Forgot password, step 2: the code and a new password. Signs out all devices. */
 export async function resetPassword(input: ResetPasswordBody, ip: string) {
   limit(`reset:${ip}`, 60, 15);
   const contact = contactOf(input);
+  await resetTarget(contact);
   const otp = await useCode("reset_password", contact, input.code);
   if (!otp.member_id) throw otpInvalid();
   const newHash = await hashPassword(input.newPassword);
