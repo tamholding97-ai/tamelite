@@ -50,6 +50,7 @@ export function presentProfile(row: ProfileRow, locale: Locale): Profile {
     mustChangePassword: row.must_change_password,
     hasPassword: row.has_password,
     googleLinked: row.google_linked,
+    twoFactorEnabled: row.two_factor_enabled,
     lastLoginAt: toIso(row.last_login_at),
     createdAt: toIso(row.created_at),
   };

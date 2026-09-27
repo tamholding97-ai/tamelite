@@ -20,6 +20,7 @@ export interface MemberRow {
   status_changed_by: string | null;
   status_changed_by_name: string | null;
   closed_by_member_at: Date | null;
+  two_factor_enabled: boolean;
   close_reason: string | null;
   card_number: string | null;
   membership_period: MembershipPeriod | null;
@@ -48,6 +49,8 @@ export interface Member {
   statusChangedBy: { id: string; name: string } | null;
   /** The member deleted their account in the app (and why, if they said) */
   closedByMember: boolean;
+  /** Sign-in in the app asks for an authenticator code */
+  twoFactorEnabled: boolean;
   closeReason: string | null;
   cardNumber: string | null;
   membershipPeriod: MembershipPeriod | null;

@@ -16,4 +16,6 @@ export const membersService = {
   // { status: "active" | "suspended" | "deactivated", cardType?, period? } — cardType / period only
   // when activating a member who has no membership yet
   changeStatus: (id, payload) => apiFetch(`/api/v1/members/${id}`, { method: "PATCH", body: payload }),
+  // Super admin: turn off the member's two-factor authentication (lost phone and backup codes)
+  disableTwoFactor: (id) => apiFetch(`/api/v1/members/${id}/two-factor/disable`, { method: "POST" }),
 };

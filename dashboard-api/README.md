@@ -55,6 +55,7 @@ Every protected endpoint needs `Authorization: Bearer <accessToken>` from login.
 | `GET /roles` | `roles.view` | With `userCount` / `permissionCount` |
 | `GET /permissions` | `roles.view` | `{ permissions, roles, matrix }` |
 | `PUT /permissions` | `roles.manage` | `{ matrix: { [roleId]: keys[] } }`; super admin always keeps everything |
+| `POST /members/:id/two-factor/disable` | `members.manage` | Turn off a member's two-factor authentication (lost phone and backup codes); records which admin did it |
 | `GET /settings` · `PUT /settings` | `settings.view` · `settings.manage` | `{ organizationName, supportEmail, defaultLocale, sessionTimeoutMinutes }` |
 | `GET /card-requests` | `cardRequests.view` | `status`, `cardType`, `name`, `email`, `phone`, `dateFrom`, `dateTo`, `sortBy`, `sortDir`, `limit` (≤100), `offset`. Deleted ones only with `status=deleted` (`cardRequests.manage`) |
 | `POST /card-requests` | `cardRequests.create` | `{ name, email, phone, cardType, membershipPeriod, memberId?, note? }` (201). Email / phone unique per member and pending request |

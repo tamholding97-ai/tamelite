@@ -630,6 +630,26 @@ describe("members", () => {
     assert.deepEqual([back.status, back.membershipStart], ["active", a.membershipStart]);
   });
 
+  test("super admin turns off a member's two-factor authentication", { skip: !process.env.TEST_DATABASE_URL && "set TEST_DATABASE_URL" }, async () => {
+    const m = await registerMember("twofactor");
+    const { default: pg } = await import("pg");
+    const pool = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 1 });
+    // As if the member turned it on in the app
+    await pool.query(`UPDATE members SET two_factor_enabled = true, two_factor_secret = 'v1:test' WHERE id = $1`, [m.id]);
+    await pool.query(`INSERT INTO member_two_factor_backup_codes (member_id, code_hash) VALUES ($1, 'x'), ($1, 'y')`, [m.id]);
+    const url = `/api/v1/members/${m.id}/two-factor/disable`;
+    assert.equal((await call("GET", `/api/v1/members/${m.id}`, { token: admin })).body.data.twoFactorEnabled, true);
+    expectError(await call("POST", url, { token: limited }), 400, "PERMISSION_DENIED");
+    const off = await call("POST", url, { token: admin });
+    assert.equal(off.status, 200, JSON.stringify(off.body));
+    assert.equal(off.body.data.twoFactorEnabled, false);
+    expectError(await call("POST", url, { token: admin }), 400, "TWO_FACTOR_NOT_ENABLED");
+    const row = (await pool.query(`SELECT two_factor_secret, two_factor_changed_by IS NOT NULL AS by_admin FROM members WHERE id = $1`, [m.id])).rows[0];
+    const codes = (await pool.query(`SELECT count(*)::int AS live FROM member_two_factor_backup_codes WHERE member_id = $1 AND revoked_at IS NULL`, [m.id])).rows[0];
+    await pool.end();
+    assert.deepEqual([row.two_factor_secret, row.by_admin, codes.live], [null, true, 0]);
+  });
+
   test("last active and time on app: in the list, sortable", async () => {
     const m = await registerMember("activity");
     const one = (await call("GET", `/api/v1/members?pageSize=1&email=${encodeURIComponent(m.email)}`, { token: admin })).body.data.items[0];

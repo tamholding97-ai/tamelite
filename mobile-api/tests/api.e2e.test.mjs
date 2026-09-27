@@ -15,6 +15,7 @@
 //
 // They create members, so point them at a disposable database.
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import http from "node:http";
 import net from "node:net";
 import { after, before, describe, test } from "node:test";
@@ -204,6 +205,19 @@ async function emailCode(email, skip = 0) {
   }
   throw new Error(`no email for ${email}`);
 }
+/** The authenticator app's 6-digit code for a Base32 secret (RFC 6238, like Google Authenticator). */
+function totp(secret, ms = Date.now()) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const ch of secret.replace(/=+$/, "")) bits += alphabet.indexOf(ch).toString(2).padStart(5, "0");
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(ms / 30_000)));
+  const hmac = createHmac("sha1", key).update(counter).digest();
+  const offset = hmac[19] & 15;
+  return String((hmac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+
 const emailCount = (email) => inbox.filter((m) => m.to === email.toLowerCase()).length;
 
 /** The code from the newest SMS to `phone` (after `skip` earlier ones). */
@@ -929,6 +943,105 @@ describe("activity", () => {
     assert.equal((await call("GET", "/api/v1/profile", { token: m.auth.accessToken })).status, 200);
     const [row] = await sql("SELECT last_active_at FROM members WHERE id = $1", [m.auth.member.id]);
     assert.ok(Date.now() - row.last_active_at.getTime() < 60_000);
+  });
+});
+
+describe("two-factor authentication", () => {
+  test("setup, enable, every sign-in asks for a code, backup codes, limits, disable", async () => {
+    const m = await registerMember({ phone: null });
+    const token = m.auth.accessToken;
+    assert.equal(m.auth.member.twoFactorEnabled, false);
+
+    // Setup: a secret and the QR URI (not live yet); success carries code OK and a message
+    const setup = await call("POST", "/api/v1/auth/2fa/setup", { token, body: {} });
+    assert.equal(setup.status, 200, JSON.stringify(setup.body));
+    assert.equal(setup.body.code, "OK");
+    assert.equal(setup.body.message, "Scan the QR code with your authenticator app.");
+    const { secret, otpauthUri } = setup.body.data;
+    assert.match(secret, /^[A-Z2-7]{32}$/);
+    assert.ok(otpauthUri.startsWith("otpauth://totp/TAM%20Elite%3A") && otpauthUri.includes(`secret=${secret}`), otpauthUri);
+    // Still off: sign-in doesn't ask yet
+    assert.ok((await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: PASSWORD } })).body.data.accessToken);
+
+    // Enable: a wrong code fails (400), the right one turns it on with 10 backup codes
+    const code = totp(secret);
+    const wrongCode = code === "000000" ? "111111" : "000000";
+    expectError(await call("POST", "/api/v1/auth/2fa/enable", { token, body: { code: wrongCode } }), 400, "INVALID_TWO_FACTOR_CODE");
+    const enabled = await call("POST", "/api/v1/auth/2fa/enable", { token, body: { code } });
+    assert.equal(enabled.status, 200, JSON.stringify(enabled.body));
+    const backup = enabled.body.data.backupCodes;
+    assert.equal(backup.length, 10);
+    backup.forEach((c) => assert.match(c, /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/));
+    assert.equal((await call("GET", "/api/v1/profile", { token })).body.data.twoFactorEnabled, true);
+    expectError(await call("POST", "/api/v1/auth/2fa/setup", { token, body: {} }), 400, "TWO_FACTOR_ALREADY_ENABLED");
+
+    // Password sign-in: no tokens, a challenge
+    const signIn = async () => {
+      const res = await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: PASSWORD, deviceName: "2FA phone" } });
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      assert.equal(res.body.code, "TWO_FACTOR_REQUIRED");
+      assert.equal(res.body.message, "Enter the code from your authenticator app.");
+      assert.equal(res.body.data.twoFactorRequired, true);
+      assert.equal(res.body.data.expiresInSeconds, 300);
+      assert.equal(res.body.data.accessToken, undefined, "no tokens before the code");
+      return res.body.data.challengeToken;
+    };
+    const challenge = await signIn();
+    // The challenge is never an access token
+    expectError(await call("GET", "/api/v1/profile", { token: challenge }), 401, "TOKEN_INVALID");
+    // The code used to enable can't be used again
+    expectError(await call("POST", "/api/v1/auth/2fa/verify", { body: { challengeToken: challenge, code } }), 400, "INVALID_TWO_FACTOR_CODE");
+    // A backup code signs in, once
+    const verified = await call("POST", "/api/v1/auth/2fa/verify", { body: { challengeToken: challenge, backupCode: backup[0].toLowerCase() } });
+    assert.equal(verified.status, 200, JSON.stringify(verified.body));
+    assert.equal(verified.body.code, "OK");
+    assert.ok(verified.body.data.accessToken && verified.body.data.refreshToken);
+    assert.equal(verified.body.data.member.twoFactorEnabled, true);
+    // The challenge worked once
+    const reused = await call("POST", "/api/v1/auth/2fa/verify", { body: { challengeToken: challenge, backupCode: backup[1] } });
+    expectError(reused, 400, "TWO_FACTOR_CHALLENGE_EXPIRED");
+    // The backup code worked once
+    const second = await signIn();
+    expectError(await call("POST", "/api/v1/auth/2fa/verify", { body: { challengeToken: second, backupCode: backup[0] } }), 400, "INVALID_TWO_FACTOR_CODE");
+    const ar = await call("POST", "/api/v1/auth/2fa/verify", { body: { challengeToken: second, backupCode: "ZZZZ-ZZZZ" }, lang: "ar" });
+    assert.equal(ar.body.message, "الرمز غير صحيح. تحقّق من تطبيق المصادقة وحاول مرة أخرى.");
+
+    // Email-code sign-in asks too
+    const before = emailCount(m.email);
+    await call("POST", "/api/v1/auth/otp/send", { body: { email: m.email } });
+    const emailed = await emailCode(m.email, before);
+    const byCode = await call("POST", "/api/v1/auth/otp/verify", { body: { email: m.email, code: emailed } });
+    assert.equal(byCode.body.code, "TWO_FACTOR_REQUIRED", JSON.stringify(byCode.body));
+
+    if (DATABASE_URL) {
+      // A challenge older than 5 minutes: 400 (never 401)
+      const old = await signIn();
+      await sql("UPDATE members SET two_factor_challenge_expires_at = now() - interval '1 second' WHERE email = $1", [m.email]);
+      expectError(await call("POST", "/api/v1/auth/2fa/verify", { body: { challengeToken: old, backupCode: backup[1] } }), 400, "TWO_FACTOR_CHALLENGE_EXPIRED");
+      // 5 wrong codes within 15 minutes: locked (even a right code is refused), then unlocked
+      await sql("UPDATE members SET two_factor_failed_attempts = 0, two_factor_failed_since = NULL WHERE email = $1", [m.email]);
+      const locked = await signIn();
+      for (let i = 1; i <= 4; i++) {
+        expectError(await call("POST", "/api/v1/auth/2fa/verify", { body: { challengeToken: locked, backupCode: `WRNG-${i}ABC` } }), 400, "INVALID_TWO_FACTOR_CODE");
+      }
+      expectError(await call("POST", "/api/v1/auth/2fa/verify", { body: { challengeToken: locked, backupCode: "WRNG-5ABC" } }), 400, "TOO_MANY_ATTEMPTS");
+      expectError(await call("POST", "/api/v1/auth/2fa/verify", { body: { challengeToken: locked, backupCode: backup[1] } }), 400, "TOO_MANY_ATTEMPTS");
+      await sql("UPDATE members SET two_factor_locked_until = NULL WHERE email = $1", [m.email]);
+      // Secrets are stored encrypted, backup codes as hashes
+      const row = (await sql("SELECT two_factor_secret FROM members WHERE email = $1", [m.email]))[0];
+      assert.ok(row.two_factor_secret.startsWith("v1:") && !row.two_factor_secret.includes(secret));
+    }
+
+    // Disable with a backup code: sign-in stops asking
+    const signedIn = verified.body.data.accessToken;
+    expectError(await call("POST", "/api/v1/auth/2fa/disable", { token: signedIn, body: {} }), 400, "VALIDATION_ERROR");
+    const off = await call("POST", "/api/v1/auth/2fa/disable", { token: signedIn, body: { backupCode: backup[2] } });
+    assert.equal(off.status, 200, JSON.stringify(off.body));
+    assert.deepEqual([off.body.code, off.body.data], ["OK", null]);
+    expectError(await call("POST", "/api/v1/auth/2fa/disable", { token: signedIn, body: { backupCode: backup[3] } }), 400, "TWO_FACTOR_NOT_ENABLED");
+    const normal = await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: PASSWORD } });
+    assert.ok(normal.body.data.accessToken, JSON.stringify(normal.body));
+    assert.equal(normal.body.data.member.twoFactorEnabled, false);
   });
 });
 

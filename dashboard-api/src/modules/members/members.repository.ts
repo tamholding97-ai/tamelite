@@ -8,7 +8,7 @@ export { PHONE_KEY };
 const SELECT = `
   SELECT m.id, m.name, m.email, m.phone, m.status, m.source, m.plan,
          ct.name_en AS card_type_name_en, ct.name_ar AS card_type_name_ar,
-         m.card_activated_at, m.must_change_password, m.created_at,
+         m.card_activated_at, m.must_change_password, m.created_at, m.two_factor_enabled,
          m.status_changed_at, m.status_changed_by, sc.name AS status_changed_by_name,
          m.closed_by_member_at, m.close_reason,
          m.card_number, m.membership_period, m.membership_start::text AS membership_start,
@@ -125,6 +125,28 @@ export async function updateMember(
 }
 
 /** Suspend / reactivate / deactivate. The row always stays; who and when are recorded. */
+/**
+ * Turns off a member's two-factor authentication (they lost their phone and backup codes): the
+ * secret and any pending sign-in challenge are cleared, their backup codes stop working. Records
+ * which admin did it. Returns false when it was already off.
+ */
+export async function turnOffTwoFactor(id: string, adminId: string, q: Queryable) {
+  const { rowCount } = await q.query(
+    `UPDATE members SET two_factor_enabled = false, two_factor_secret = NULL, two_factor_last_step = NULL,
+                        two_factor_challenge_hash = NULL, two_factor_challenge_expires_at = NULL, two_factor_challenge_context = NULL,
+                        two_factor_failed_attempts = 0, two_factor_failed_since = NULL, two_factor_locked_until = NULL,
+                        two_factor_changed_at = now(), two_factor_changed_by = $2
+     WHERE id = $1 AND two_factor_enabled`,
+    [id, adminId],
+  );
+  if (!rowCount) return false;
+  await q.query(
+    `UPDATE member_two_factor_backup_codes SET revoked_at = now() WHERE member_id = $1 AND used_at IS NULL AND revoked_at IS NULL`,
+    [id],
+  );
+  return true;
+}
+
 /** Gives a member a card type (before their first membership period starts). */
 export async function setMemberPlan(id: string, plan: string, q: Queryable) {
   await q.query(`UPDATE members SET plan = $2 WHERE id = $1`, [id, plan]);

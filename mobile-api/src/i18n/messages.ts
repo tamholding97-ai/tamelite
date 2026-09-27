@@ -37,6 +37,14 @@ const ERRORS: Record<string, Text> = {
   },
   EMAIL_OR_PHONE_REQUIRED: { en: "Enter either an email or a mobile number.", ar: "أدخل البريد الإلكتروني أو رقم الجوال." },
   OTP_INVALID: { en: "The code is wrong. Check it, or request a new one.", ar: "الرمز غير صحيح. تحقّق منه أو اطلب رمزًا جديدًا." },
+  INVALID_TWO_FACTOR_CODE: {
+    en: "The code is wrong. Check your authenticator app and try again.",
+    ar: "الرمز غير صحيح. تحقّق من تطبيق المصادقة وحاول مرة أخرى.",
+  },
+  TWO_FACTOR_CHALLENGE_EXPIRED: { en: "This sign-in has expired. Please sign in again.", ar: "انتهت صلاحية تسجيل الدخول هذا. يرجى تسجيل الدخول مرة أخرى." },
+  TWO_FACTOR_ALREADY_ENABLED: { en: "Two-factor authentication is already on.", ar: "المصادقة الثنائية مفعّلة بالفعل." },
+  TWO_FACTOR_NOT_ENABLED: { en: "Two-factor authentication is off.", ar: "المصادقة الثنائية غير مفعّلة." },
+  TWO_FACTOR_UNAVAILABLE: { en: "Two-factor authentication isn't available right now.", ar: "المصادقة الثنائية غير متاحة حاليًا." },
   OTP_EXPIRED: { en: "The OTP has expired. Please try again.", ar: "انتهت صلاحية رمز التحقق. يرجى المحاولة مرة أخرى." },
   OTP_RESEND_TOO_SOON: { en: "Please wait a moment before asking for a new code.", ar: "يرجى الانتظار قليلًا قبل طلب رمز جديد." },
   OTP_DELIVERY_UNAVAILABLE: {
@@ -90,6 +98,17 @@ const FIELDS: Record<string, Text> = {
   pageSize: { en: "Page size", ar: "حجم الصفحة" },
   message: { en: "Message", ar: "الرسالة" },
 };
+
+/** Messages for successful answers that carry one (two-factor authentication). */
+const SUCCESS: Record<string, Text> = {
+  TWO_FACTOR_REQUIRED: { en: "Enter the code from your authenticator app.", ar: "أدخل الرمز من تطبيق المصادقة." },
+  TWO_FACTOR_SETUP: { en: "Scan the QR code with your authenticator app.", ar: "امسح رمز QR باستخدام تطبيق المصادقة." },
+  TWO_FACTOR_ENABLED: { en: "Two-factor authentication is on.", ar: "تم تفعيل المصادقة الثنائية." },
+  TWO_FACTOR_DISABLED: { en: "Two-factor authentication is off.", ar: "تم إيقاف المصادقة الثنائية." },
+  SIGNED_IN: { en: "Signed in.", ar: "تم تسجيل الدخول." },
+};
+
+export const successMessage = (key: keyof typeof SUCCESS, locale: Locale) => SUCCESS[key][locale];
 
 /**
  * The message for an error code in the member's language. Validation errors name the field:

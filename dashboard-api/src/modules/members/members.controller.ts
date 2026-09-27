@@ -2,7 +2,7 @@ import { Errors } from "@/lib/errors";
 import { ok } from "@/lib/response";
 import { hasPermission } from "@/middleware/auth.middleware";
 import { parseBody, parseQuery, route } from "@/middleware/route";
-import { changeMemberStatus, editMember, getMember, getMembers, renewMember } from "./members.service";
+import { changeMemberStatus, disableMemberTwoFactor, editMember, getMember, getMembers, renewMember } from "./members.service";
 import { changeMemberStatusBody, listMembersQuery, renewMemberBody, updateMemberBody } from "./members.validation";
 
 // GET /api/v1/members?page&pageSize&name&email&phone&cardNumber&cardType&status&source&dateFrom&dateTo&sortBy&sortDir
@@ -34,6 +34,13 @@ export const update = route<{ id: string }>(
 export const changeStatus = route<{ id: string }>(
   async ({ req, params, user, locale }) =>
     ok(await changeMemberStatus(params.id, await parseBody(req, changeMemberStatusBody), user.id, locale)),
+  { permission: "members.manage" },
+);
+
+// POST /api/v1/members/:id/two-factor/disable  (super admin)  -> the member
+// Turns off the member's authenticator-app sign-in code (lost phone and backup codes).
+export const disableTwoFactor = route<{ id: string }>(
+  async ({ params, user, locale }) => ok(await disableMemberTwoFactor(params.id, user.id, locale)),
   { permission: "members.manage" },
 );
 

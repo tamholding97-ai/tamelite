@@ -1,5 +1,7 @@
 import type { ClientInfo } from "@/lib/client-info";
-import { created, ok } from "@/lib/response";
+import { created, ok, okWith } from "@/lib/response";
+import { successMessage } from "@/i18n/messages";
+import type { Locale } from "@/config/constants";
 import { parseBody, publicRoute, route } from "@/middleware/route";
 import {
   changePassword,
@@ -32,6 +34,10 @@ const CONTACT_CODES = { email: "INVALID_CREDENTIALS", phone: "INVALID_CREDENTIAL
 const REGISTER_CODES = { ...CONTACT_CODES, password: "WEAK_PASSWORD" };
 const NEW_PASSWORD_CODES = { ...CONTACT_CODES, newPassword: "WEAK_PASSWORD" };
 
+/** A sign-in answer: tokens, or (2FA on) code TWO_FACTOR_REQUIRED with a challenge and no tokens. */
+const signInReply = (result: object, locale: Locale) =>
+  "twoFactorRequired" in result ? okWith(result, "TWO_FACTOR_REQUIRED", successMessage("TWO_FACTOR_REQUIRED", locale)) : ok(result);
+
 /** The request details a sign-in records. */
 const signInRequest = (ctx: { ip: string; userAgent: string | null; client: ClientInfo }, body: { deviceName?: string }) => ({
   ip: ctx.ip,
@@ -56,7 +62,7 @@ export const verifyRegistrationRoute = publicRoute(async (ctx) => {
 // POST /api/v1/auth/login  { email | phone, password, deviceName? }  -> tokens + profile
 export const loginRoute = publicRoute(async (ctx) => {
   const body = await parseBody(ctx.req, loginBody, CONTACT_CODES);
-  return ok(await login(body, signInRequest(ctx, body), ctx.locale));
+  return signInReply(await login(body, signInRequest(ctx, body), ctx.locale), ctx.locale);
 });
 
 // POST /api/v1/auth/otp/send  { email | phone }  -> code sent (same answer without an account)
@@ -67,13 +73,13 @@ export const sendLoginCodeRoute = publicRoute(async ({ req, ip, locale }) =>
 // POST /api/v1/auth/otp/verify  { email | phone, code, deviceName? }  -> tokens + profile
 export const verifyLoginCodeRoute = publicRoute(async (ctx) => {
   const body = await parseBody(ctx.req, verifyCodeBody, CONTACT_CODES);
-  return ok(await verifyLoginCode(body, signInRequest(ctx, body), ctx.locale));
+  return signInReply(await verifyLoginCode(body, signInRequest(ctx, body), ctx.locale), ctx.locale);
 });
 
 // POST /api/v1/auth/google  { idToken, deviceName? }  -> tokens + profile + isNewMember
 export const googleRoute = publicRoute(async (ctx) => {
   const body = await parseBody(ctx.req, googleBody);
-  return ok(await googleSignIn(body, signInRequest(ctx, body), ctx.locale));
+  return signInReply(await googleSignIn(body, signInRequest(ctx, body), ctx.locale), ctx.locale);
 });
 
 // POST /api/v1/auth/refresh  { refreshToken }  -> new tokens (the old refresh token stops working)

@@ -601,6 +601,18 @@ const routes = [
   },
   {
     method: "POST",
+    pattern: /^\/api\/v1\/members\/([^/]+)\/two-factor\/disable$/,
+    permission: "members.manage",
+    handler: ({ params, locale }) => {
+      const member = db.members.find((m) => m.id === params[0]);
+      if (!member) return fail("MEMBER_NOT_FOUND", "Member not found");
+      if (!member.twoFactorEnabled) return fail("TWO_FACTOR_NOT_ENABLED", "Two-factor authentication is already off");
+      member.twoFactorEnabled = false;
+      return ok({ ...withDaysLeft(member), cardTypeName: cardTypeName(member.cardType, locale) });
+    },
+  },
+  {
+    method: "POST",
     pattern: /^\/api\/v1\/members\/([^/]+)\/renew$/,
     permission: "members.manage",
     handler: ({ params, body, locale }) => {

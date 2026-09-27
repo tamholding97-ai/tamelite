@@ -203,7 +203,8 @@
     "PERIOD_ALREADY_EXISTS": "A period with this length already exists.",
     "PERIOD_IS_SYSTEM": "This period is used by free cards and can't be changed.",
     "PRICE_REQUIRED": "Offer the card for at least one period, or make it free.",
-    "MEMBERSHIP_PERIOD_NOT_OFFERED": "This card type isn't offered for that period."
+    "MEMBERSHIP_PERIOD_NOT_OFFERED": "This card type isn't offered for that period.",
+    "TWO_FACTOR_NOT_ENABLED": "Two-factor authentication is already off for this member."
   },
   "overview": {
     "loadFailed": "Overview didn't load",
@@ -569,7 +570,9 @@
       "deactivateLabel": "Deactivate {name}",
       "renewLabel": "Renew {name}'s membership",
       "changeStatus": "Change status",
-      "changeStatusLabel": "Change status of {name}"
+      "changeStatusLabel": "Change status of {name}",
+      "twoFactorOff": "Turn off two-factor",
+      "twoFactorOffLabel": "Turn off two-factor for {name}"
     },
     "statusDialog": {
       "suspend": {
@@ -639,6 +642,13 @@
       "nothing": "No other status can be set for this member.",
       "submit": "Change status",
       "done": "{name} is now {status}"
+    },
+    "twoFactor": {
+      "on": "Two-factor authentication is on",
+      "title": "Turn off two-factor for {name}?",
+      "body": "Only do this after checking it's really {name} (for example, they lost their phone and backup codes). They'll sign in to the app without an authenticator code, and their backup codes stop working. They can turn it on again from Profile › Security.",
+      "submit": "Turn off",
+      "done": "Two-factor authentication turned off for {name}"
     }
   },
   "cardTypes": {

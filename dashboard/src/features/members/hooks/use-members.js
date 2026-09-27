@@ -28,4 +28,5 @@ function useMemberChange(mutationFn) {
 
 export const useUpdateMember = () => useMemberChange(({ id, ...payload }) => membersService.update(id, payload));
 export const useRenewMember = () => useMemberChange(({ id, period }) => membersService.renew(id, period));
+export const useDisableMemberTwoFactor = () => useMemberChange((id) => membersService.disableTwoFactor(id));
 export const useChangeMemberStatus = () => useMemberChange(({ id, ...payload }) => membersService.changeStatus(id, payload));

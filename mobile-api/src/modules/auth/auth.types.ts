@@ -21,6 +21,14 @@ export interface MemberCredentials {
   password_hash: string | null;
   must_change_password: boolean;
   google_sub: string | null;
+  two_factor_enabled: boolean;
+}
+
+/** Sign-in when 2FA is on: no tokens yet; the app sends a code with this to /auth/2fa/verify. */
+export interface TwoFactorChallenge {
+  twoFactorRequired: true;
+  challengeToken: string;
+  expiresInSeconds: number;
 }
 
 /** Returned by register, login, Google sign-in and refresh. */

@@ -42,7 +42,9 @@ import {
   startAppMembership,
   type OtpRow,
 } from "./auth.repository";
-import type { AuthMember, AuthResult, AuthTokens, MemberCredentials } from "./auth.types";
+import type { AuthMember, AuthResult, AuthTokens, MemberCredentials, TwoFactorChallenge } from "./auth.types";
+import { newChallengeToken, sha256 } from "@/lib/totp";
+import { saveChallenge } from "@/modules/two-factor/two-factor.repository";
 import type {
   ChangePasswordBody,
   ContactInput,
@@ -218,10 +220,10 @@ export interface SignInRequest {
   deviceName?: string;
 }
 
-type SignInMethod = "password" | "google" | "register" | "otp";
+export type SignInMethod = "password" | "google" | "register" | "otp";
 
 /** Records a sign-in attempt in member_sign_ins (device, platform, app version, language). */
-function recordSignIn(
+export function recordSignIn(
   req: SignInRequest,
   row: {
     method: SignInMethod;
@@ -254,7 +256,21 @@ function recordSignIn(
   );
 }
 
-async function signIn(member: MemberCredentials, method: SignInMethod, req: SignInRequest, locale: Locale): Promise<AuthResult> {
+/**
+ * First factor passed. With two-factor authentication on (not at sign-up), no tokens yet: a
+ * challenge (5 minutes, used once) for /auth/2fa/verify. Otherwise the member is signed in.
+ */
+async function signIn(member: MemberCredentials, method: SignInMethod, req: SignInRequest, locale: Locale): Promise<AuthResult | TwoFactorChallenge> {
+  if (member.two_factor_enabled && method !== "register") {
+    const challengeToken = newChallengeToken();
+    await saveChallenge(member.id, sha256(challengeToken), { method, deviceName: req.deviceName ?? null });
+    return { twoFactorRequired: true, challengeToken, expiresInSeconds: 300 };
+  }
+  return finishSignIn(member, method, req, locale);
+}
+
+/** Issues tokens and records the sign-in (also the last step of a two-factor sign-in). */
+export async function finishSignIn(member: MemberCredentials, method: SignInMethod, req: SignInRequest, locale: Locale): Promise<AuthResult> {
   const tokens = await withTransaction(async (tx) => {
     const issued = await issueTokens(member.id, { deviceName: req.deviceName, deviceId: req.client.deviceId }, tx);
     await markSignedIn(member.id, tx);

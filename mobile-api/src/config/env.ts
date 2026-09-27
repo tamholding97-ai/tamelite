@@ -62,6 +62,9 @@ const schema = z.object({
   TWILIO_FROM: z.preprocess(blankToUndefined, z.string().trim().optional()),
   // Only changed by the tests (a stand-in for Twilio)
   TWILIO_API_URL: z.preprocess(blankToUndefined, z.string().url().default("https://api.twilio.com")),
+  // Two-factor authentication: key that encrypts members' authenticator secrets (AES-256-GCM),
+  // 32 bytes as Base64 or 64 hex characters. Required in production for 2FA; keep it backed up.
+  TWO_FACTOR_ENCRYPTION_KEY: z.preprocess(blankToUndefined, z.string().optional()),
   // Numbers saved without a country code ("55123344") are sent with this one
   SMS_DEFAULT_COUNTRY_CODE: z.preprocess(blankToUndefined, z.string().regex(/^\+\d{1,4}$/).default("+974")),
   // App versions per platform: below MIN the API answers APP_UPDATE_REQUIRED; below LATEST the

@@ -3,7 +3,7 @@ import type { MembershipPeriod, MemberStatus } from "@/config/constants";
 import type { MemberCredentials } from "./auth.types";
 
 const PHONE_KEY = (column: string) => `regexp_replace(${column}, '[^0-9+]', '', 'g')`;
-const CREDENTIALS = `SELECT id, name, email, phone, status, password_hash, must_change_password, google_sub FROM members`;
+const CREDENTIALS = `SELECT id, name, email, phone, status, password_hash, must_change_password, google_sub, two_factor_enabled FROM members`;
 
 // ---------------------------------------------------------------- members
 

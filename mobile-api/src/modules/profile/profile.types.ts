@@ -20,6 +20,7 @@ export interface ProfileRow {
   must_change_password: boolean;
   has_password: boolean;
   google_linked: boolean;
+  two_factor_enabled: boolean;
   email_verified: boolean;
   phone_verified: boolean;
   last_login_at: Date | null;
@@ -57,6 +58,8 @@ export interface Profile {
   mustChangePassword: boolean;
   hasPassword: boolean;
   googleLinked: boolean;
+  /** Two-factor authentication (authenticator app) is on: sign-in asks for a code */
+  twoFactorEnabled: boolean;
   lastLoginAt: string | null;
   createdAt: string | null;
 }

@@ -11,6 +11,7 @@ import {
   listMembers,
   lockMember,
   setMemberPlan,
+  turnOffTwoFactor,
   setMemberStatus,
   updateMember,
 } from "./members.repository";
@@ -52,6 +53,7 @@ const present = (row: MemberRow, locale: Locale): Member => ({
   statusChangedAt: toIso(row.status_changed_at),
   statusChangedBy: row.status_changed_by ? { id: row.status_changed_by, name: row.status_changed_by_name ?? "" } : null,
   closedByMember: row.status === "deleted" && Boolean(row.closed_by_member_at),
+  twoFactorEnabled: row.two_factor_enabled,
   closeReason: row.close_reason,
   cardNumber: row.card_number,
   membershipPeriod: row.membership_period,
@@ -168,6 +170,22 @@ export async function renewMember(id: string, input: RenewMemberBody, renewedBy:
     }
     return startMembershipPeriod({ memberId: id, period: input.period, source: "renewal", createdBy: renewedBy }, tx);
   }).then((period) => notifyMember(id, "membership_renewed", membershipRenewed({ endDate: period.endDate })));
+  return getMember(id, locale);
+}
+
+/**
+ * Super admin turns off a member's two-factor authentication (after checking who they are, when
+ * they've lost their phone and backup codes). They then sign in with just their password or code.
+ */
+export async function disableMemberTwoFactor(id: string, adminId: string, locale: Locale) {
+  if (!isUuid(id)) throw notFound();
+  await withTransaction(async (tx) => {
+    const member = await lockMember(id, tx);
+    if (!member) throw notFound();
+    if (!(await turnOffTwoFactor(id, adminId, tx))) {
+      throw new AppError("TWO_FACTOR_NOT_ENABLED", "Two-factor authentication is already off for this member");
+    }
+  });
   return getMember(id, locale);
 }
 

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
-import { AlertCircle, CalendarPlus, KeyRound, Pencil, Smartphone, ToggleRight, UserPlus, Users } from "lucide-react";
+import { AlertCircle, CalendarPlus, KeyRound, Pencil, ShieldCheck, ShieldOff, Smartphone, ToggleRight, UserPlus, Users } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -29,6 +29,7 @@ import { LastActiveCell, TimeOnAppCell } from "./activity-cells";
 import { EndDateCell, MembershipCell } from "./membership-cell";
 import { MemberStatusDialog, statusTargets } from "./member-status-dialog";
 import { RenewDialog } from "./renew-dialog";
+import { TwoFactorOffDialog } from "./two-factor-off-dialog";
 
 const STATUS_TONES = { active: "success", waiting: "warning", suspended: "danger", expired: "warning", deactivated: "neutral", deleted: "neutral" };
 const SOURCE_ICONS = { mobile_app: Smartphone, admin_request: UserPlus };
@@ -51,6 +52,7 @@ export function MembersView() {
   const [editing, setEditing] = useState(null);
   const [renewing, setRenewing] = useState(null);
   const [statusMember, setStatusMember] = useState(null); // member whose status is being changed
+  const [twoFactorMember, setTwoFactorMember] = useState(null); // member whose 2FA is being turned off
   const { page, setPage, pageSize, setPageSize, resetPage } = usePagination("members");
   const filters = useFilters(NO_FILTERS, { onChange: resetPage });
   const { data: cardTypes = [] } = useCardTypes();
@@ -193,7 +195,14 @@ export function MembersView() {
                         <div className="flex items-center gap-3">
                           <Avatar name={member.name} />
                           <div className="min-w-0 max-w-56 leading-tight">
-                            <p className="truncate font-medium" title={member.name}>{member.name}</p>
+                            <p className="flex items-center gap-1 truncate font-medium" title={member.name}>
+                              <span className="truncate">{member.name}</span>
+                              {member.twoFactorEnabled && (
+                                <Tooltip content={t("members.twoFactor.on")}>
+                                  <ShieldCheck className="size-3.5 shrink-0 text-success" aria-label={t("members.twoFactor.on")} />
+                                </Tooltip>
+                              )}
+                            </p>
                             <p className="truncate text-[13px] text-muted" dir="ltr" title={member.email}>{member.email}</p>
                             {member.phone && <p className="truncate text-[13px] text-muted" dir="ltr">{member.phone}</p>}
                           </div>
@@ -262,6 +271,7 @@ export function MembersView() {
                             onEdit={() => setEditing(member)}
                             onRenew={() => setRenewing(member)}
                             onStatus={() => setStatusMember(member)}
+                            onTwoFactorOff={() => setTwoFactorMember(member)}
                           />
                         </Td>
                       )}
@@ -281,6 +291,7 @@ export function MembersView() {
           <MemberDialog member={editing} onClose={() => setEditing(null)} />
           <RenewDialog member={renewing} onClose={() => setRenewing(null)} />
           <MemberStatusDialog member={statusMember} onClose={() => setStatusMember(null)} />
+          <TwoFactorOffDialog member={twoFactorMember} onClose={() => setTwoFactorMember(null)} />
         </>
       )}
     </>
@@ -291,7 +302,7 @@ export function MembersView() {
  * Edit, Renew and Change status (active / suspended / deactivated).
  * Expired: Renew brings them back. Deactivated: only Change status (to reactivate).
  */
-function MemberActions({ member, freeCard, onEdit, onRenew, onStatus }) {
+function MemberActions({ member, freeCard, onEdit, onRenew, onStatus, onTwoFactorOff }) {
   const t = useTranslations("members.actions");
   const icon = "size-4";
 
@@ -319,6 +330,17 @@ function MemberActions({ member, freeCard, onEdit, onRenew, onStatus }) {
           className={member.status === "expired" ? "text-brand hover:bg-brand-soft" : undefined}
         >
           <CalendarPlus className={icon} />
+        </Button>
+      )}
+      {member.twoFactorEnabled && (
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={onTwoFactorOff}
+          aria-label={t("twoFactorOffLabel", { name: member.name })}
+          tooltip={t("twoFactorOff")}
+        >
+          <ShieldOff className={icon} />
         </Button>
       )}
       {statusButton}

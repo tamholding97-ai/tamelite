@@ -117,6 +117,7 @@ const profileExample = {
   mustChangePassword: false,
   hasPassword: true,
   googleLinked: false,
+  twoFactorEnabled: false,
   lastLoginAt: "2026-09-24T10:15:00.000Z",
   createdAt: "2026-09-24T10:14:00.000Z",
 };
@@ -216,6 +217,7 @@ export const openApiSpec = {
   tags: [
     { name: "Auth", description: "Registration, sign-in, tokens and passwords" },
     { name: "Profile", description: "The signed-in member" },
+    { name: "Two-factor", description: "Authenticator app codes (Google / Microsoft Authenticator, TOTP) at sign-in" },
     { name: "Devices", description: "Push notification (FCM) registration" },
     { name: "Notifications", description: "The member's in-app inbox (every push is also saved here)" },
     { name: "App", description: "Version check and error reports from the app" },
@@ -354,6 +356,7 @@ export const openApiSpec = {
           mustChangePassword: { type: "boolean" },
           hasPassword: { type: "boolean", description: "False for Google-only accounts" },
           googleLinked: { type: "boolean" },
+          twoFactorEnabled: { type: "boolean", description: "Sign-in asks for an authenticator code (the app's Security switch)" },
           lastLoginAt: { type: "string", format: "date-time", nullable: true },
           createdAt: { type: "string", format: "date-time" },
         },
@@ -433,7 +436,11 @@ export const openApiSpec = {
       post: {
         tags: ["Auth"],
         summary: "Sign in with email or mobile number and password",
-        description: "If `mustChangePassword` is true (temporary password from an admin), show the change-password screen next.",
+        description:
+          "If `mustChangePassword` is true (temporary password from an admin), show the change-password screen next." +
+          "\n\n**Two-factor authentication on:** the first step is right but no tokens are issued; the answer is `200` with " +
+          "`code: \"TWO_FACTOR_REQUIRED\"` and `data: { twoFactorRequired: true, challengeToken, expiresInSeconds: 300 }`. Open the " +
+          "\"Enter your authenticator code\" screen and send the code with the challenge to `POST /auth/2fa/verify`.",
         requestBody: jsonBody(
           {
             type: "object",
@@ -472,7 +479,9 @@ export const openApiSpec = {
       post: {
         tags: ["Auth"],
         summary: "Sign in with a code, step 2",
-        description: "Signs in and marks the email / number as verified.",
+        description: "Signs in and marks the email / number as verified." + "\n\n**Two-factor authentication on:** the first step is right but no tokens are issued; the answer is `200` with " +
+          "`code: \"TWO_FACTOR_REQUIRED\"` and `data: { twoFactorRequired: true, challengeToken, expiresInSeconds: 300 }`. Open the " +
+          "\"Enter your authenticator code\" screen and send the code with the challenge to `POST /auth/2fa/verify`.",
         requestBody: jsonBody(
           { type: "object", required: ["code"], properties: { ...CONTACT, code: OTP_CODE, ...SIGN_IN_DEVICE } },
           { phone: "+974 5512 3344", code: "482913" },
@@ -499,7 +508,10 @@ export const openApiSpec = {
           "was issued for one of its `GOOGLE_CLIENT_IDS`. It signs in the member linked to that Google account; otherwise links the account to the " +
           "member with the same verified email; otherwise creates a new member (`isNewMember: true`, no phone yet).\n\n" +
           "**New members start on the Free card** (active right away; `cardType` / `membershipPeriod` are optional). After " +
-          "`isNewMember: true`, show the memberships and let the member choose one (`POST /profile/membership`) or skip.",
+          "`isNewMember: true`, show the memberships and let the member choose one (`POST /profile/membership`) or skip." +
+          "\n\n**Two-factor authentication on:** the first step is right but no tokens are issued; the answer is `200` with " +
+          "`code: \"TWO_FACTOR_REQUIRED\"` and `data: { twoFactorRequired: true, challengeToken, expiresInSeconds: 300 }`. Open the " +
+          "\"Enter your authenticator code\" screen and send the code with the challenge to `POST /auth/2fa/verify`.",
         parameters: [{ $ref: "#/components/parameters/AcceptLanguage" }],
         requestBody: jsonBody(
           {
@@ -530,6 +542,106 @@ export const openApiSpec = {
             VALIDATION,
             TOO_MANY,
           ]),
+        },
+      },
+    },
+    "/api/v1/auth/2fa/setup": {
+      post: {
+        tags: ["Two-factor"],
+        summary: "Two-factor, step 1: a new secret for the authenticator app",
+        description:
+          "Creates a new secret (saved encrypted, **not live yet**) and returns it with an `otpauth://` URI: draw the QR from " +
+          "`otpauthUri` and show `secret` as text. Calling it again before enabling replaces the secret. Next: `/auth/2fa/enable`. " +
+          "Successes on /auth/2fa/* carry `code: \"OK\"` and a `message`; every 2FA error is a **400** (never 401).",
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody({ type: "object" }, {}),
+        responses: {
+          200: ok(
+            "Scan it",
+            { type: "object", properties: { secret: { type: "string" }, otpauthUri: { type: "string" } } },
+            {
+              secret: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
+              otpauthUri: "otpauth://totp/TAM%20Elite%3Asara%40example.com?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=TAM%20Elite&algorithm=SHA1&digits=6&period=30",
+            },
+          ),
+          400: errors(400, [
+            ["TWO_FACTOR_ALREADY_ENABLED", "It's already on: refresh the profile"],
+            ["TWO_FACTOR_UNAVAILABLE", "2FA isn't set up on the server (TWO_FACTOR_ENCRYPTION_KEY)"],
+          ]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/auth/2fa/enable": {
+      post: {
+        tags: ["Two-factor"],
+        summary: "Two-factor, step 2: turn it on with the first code",
+        description:
+          "The first 6-digit code from the authenticator app. Turns 2FA on and returns **10 backup codes, shown once** (each works " +
+          "once instead of a code, at sign-in or to turn 2FA off). New backup codes: turn 2FA off and on again.",
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody({ type: "object", required: ["code"], properties: { code: OTP_CODE } }, { code: "492039" }),
+        responses: {
+          200: ok(
+            "On",
+            { type: "object", properties: { backupCodes: { type: "array", items: { type: "string" } } } },
+            { backupCodes: ["7KQ2-9XMA", "P4TD-2WNE", "…8 more"] },
+          ),
+          400: errors(400, [
+            ["INVALID_TWO_FACTOR_CODE", "Wrong code, or setup wasn't called first"],
+            ["TWO_FACTOR_ALREADY_ENABLED", "It's already on"],
+            ["TOO_MANY_ATTEMPTS", "5 wrong codes within 15 minutes: locked for 15 minutes"],
+          ]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/auth/2fa/verify": {
+      post: {
+        tags: ["Two-factor"],
+        summary: "Sign in with two-factor: the code",
+        description:
+          "After a sign-in answered `TWO_FACTOR_REQUIRED`: the `challengeToken` plus the 6-digit `code` **or** a `backupCode`. No " +
+          "Bearer token. The answer is the same as a normal sign-in (tokens + profile). A challenge works **once** and for **5 " +
+          "minutes**; a new sign-in replaces it. The challenge token is never accepted as an access token.",
+        requestBody: jsonBody(
+          {
+            type: "object",
+            required: ["challengeToken"],
+            properties: { challengeToken: { type: "string" }, code: OTP_CODE, backupCode: { type: "string", example: "7KQ2-9XMA" } },
+          },
+          { challengeToken: "mB7d0Qe1…", code: "492039" },
+        ),
+        responses: {
+          200: ok("Signed in", { $ref: "#/components/schemas/AuthResult" }, { ...authResultExample, member: { ...profileExample, twoFactorEnabled: true } }),
+          400: errors(400, [
+            ["INVALID_TWO_FACTOR_CODE", "Wrong or already used code, or unknown / used backup code: clear the boxes"],
+            ["TWO_FACTOR_CHALLENGE_EXPIRED", "Challenge invalid, used, or older than 5 minutes: back to sign-in"],
+            ["TOO_MANY_ATTEMPTS", "5 wrong codes within 15 minutes: back to sign-in"],
+            ...NOT_ACTIVE,
+            VALIDATION,
+          ]),
+        },
+      },
+    },
+    "/api/v1/auth/2fa/disable": {
+      post: {
+        tags: ["Two-factor"],
+        summary: "Turn two-factor off",
+        description:
+          "A current code **or** a backup code. Clears the secret; the backup codes stop working. Works for Google-only accounts " +
+          "too (no password needed). A member who lost their phone and backup codes asks TAM Elite: a super admin can turn it off " +
+          "in the dashboard.",
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody({ type: "object", properties: { code: OTP_CODE, backupCode: { type: "string" } } }, { code: "492039" }),
+        responses: {
+          200: ok("Off (`data` is null)", { type: "object", nullable: true }),
+          400: errors(400, [
+            ["INVALID_TWO_FACTOR_CODE", "Wrong code or backup code"],
+            ["TWO_FACTOR_NOT_ENABLED", "It's already off: refresh the profile"],
+            ["TOO_MANY_ATTEMPTS", "5 wrong codes within 15 minutes: locked for 15 minutes"],
+          ]),
+          401: errors(401, TOKEN_ERRORS),
         },
       },
     },
