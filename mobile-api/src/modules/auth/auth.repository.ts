@@ -1,5 +1,5 @@
 import { db, queryOne, type Queryable } from "@/lib/db";
-import type { MemberStatus } from "@/config/constants";
+import type { MembershipPeriod, MemberStatus } from "@/config/constants";
 import type { MemberCredentials } from "./auth.types";
 
 const PHONE_KEY = (column: string) => `regexp_replace(${column}, '[^0-9+]', '', 'g')`;
@@ -15,15 +15,15 @@ export async function findAuthMemberById(id: string) {
   return row && { id: row.id, name: row.name, email: row.email, status: row.status, mustChangePassword: row.must_change_password };
 }
 
-/** The current (not deactivated) member with this email. A deactivated member's email is free again. */
+/** The member with this email, in any status except deleted (a deleted account's email is free again). */
 export function findMemberByEmail(email: string, q: Queryable = db) {
-  return queryOne<MemberCredentials>(`${CREDENTIALS} WHERE lower(email) = lower($1) AND status <> 'deactivated'`, [email], q);
+  return queryOne<MemberCredentials>(`${CREDENTIALS} WHERE lower(email) = lower($1) AND status <> 'deleted'`, [email], q);
 }
 
 /** The current member with this mobile number ("+974 5512-3344" = "+97455123344"). */
 export function findMemberByPhone(phone: string, q: Queryable = db) {
   return queryOne<MemberCredentials>(
-    `${CREDENTIALS} WHERE phone IS NOT NULL AND ${PHONE_KEY("phone")} = ${PHONE_KEY("$1")} AND status <> 'deactivated'`,
+    `${CREDENTIALS} WHERE phone IS NOT NULL AND ${PHONE_KEY("phone")} = ${PHONE_KEY("$1")} AND status <> 'deleted'`,
     [phone],
     q,
   );
@@ -41,13 +41,13 @@ export function lockMemberCredentials(id: string, q: Queryable) {
   return queryOne<MemberCredentials>(`${CREDENTIALS} WHERE id = $1 FOR UPDATE`, [id], q);
 }
 
-/** Whether a current member already has this email / phone. */
+/** Whether a member (not deleted) already has this email / phone. */
 export async function findMemberConflict(email: string | null, phone: string | null, q: Queryable = db) {
   const row = await queryOne<{ email: boolean; phone: boolean }>(
     `SELECT bool_or($1::text IS NOT NULL AND lower(email) = lower($1)) AS email,
             bool_or($2::text IS NOT NULL AND ${PHONE_KEY("phone")} = ${PHONE_KEY("$2")}) AS phone
      FROM members
-     WHERE status <> 'deactivated'
+     WHERE status <> 'deleted'
        AND (($1::text IS NOT NULL AND lower(email) = lower($1)) OR ($2::text IS NOT NULL AND ${PHONE_KEY("phone")} = ${PHONE_KEY("$2")}))`,
     [email, phone],
     q,
@@ -56,8 +56,8 @@ export async function findMemberConflict(email: string | null, phone: string | n
 }
 
 /**
- * A member who signed up in the app: "waiting" until they get a card. `verified` is the email or
- * number they just proved they own (with a code, or Google for the email).
+ * A member who signed up in the app with the card type they chose: active right away (no admin
+ * approval). `verified` is the email or number they just proved they own (a code, or Google).
  */
 export async function insertAppMember(
   input: {
@@ -67,19 +67,58 @@ export async function insertAppMember(
     passwordHash: string | null;
     googleSub: string | null;
     verified: "email" | "phone";
+    cardType: string;
   },
   q: Queryable = db,
 ) {
   const row = await queryOne<{ id: string }>(
     `INSERT INTO members (name, email, phone, status, source, password_hash, must_change_password, google_sub, password_changed_at,
-                          email_verified_at, phone_verified_at)
-     VALUES ($1, lower($2), $3, 'waiting', 'mobile_app', $4, false, $5, CASE WHEN $4::text IS NULL THEN NULL ELSE now() END,
-             CASE WHEN $6 = 'email' THEN now() END, CASE WHEN $6 = 'phone' THEN now() END)
+                          email_verified_at, phone_verified_at, plan)
+     VALUES ($1, lower($2), $3, 'active', 'mobile_app', $4, false, $5, CASE WHEN $4::text IS NULL THEN NULL ELSE now() END,
+             CASE WHEN $6 = 'email' THEN now() END, CASE WHEN $6 = 'phone' THEN now() END, $7)
      RETURNING id`,
-    [input.name, input.email, input.phone, input.passwordHash, input.googleSub, input.verified],
+    [input.name, input.email, input.phone, input.passwordHash, input.googleSub, input.verified, input.cardType],
     q,
   );
   return row!.id;
+}
+
+// Length of each period; lifetime and "none" (free cards) have no end date (same rules as the dashboard)
+/**
+ * The first membership period, starting today, a card number, and the history row. The length
+ * comes from the periods table (none for free cards: no end date).
+ */
+export async function startAppMembership(memberId: string, period: MembershipPeriod, q: Queryable) {
+  const row = await queryOne<{ start_date: string; end_date: string | null; plan: string }>(
+    `UPDATE members
+     SET membership_period = $2,
+         membership_start  = CURRENT_DATE,
+         membership_end    = (SELECT (CURRENT_DATE + make_interval(months => p.months) - interval '1 day')::date
+                              FROM periods p WHERE p.key = $2),
+         card_number       = COALESCE(card_number, next_card_number()),
+         card_activated_at = COALESCE(card_activated_at, now())
+     WHERE id = $1
+     RETURNING membership_start::text AS start_date, membership_end::text AS end_date, plan`,
+    [memberId, period],
+    q,
+  );
+  await q.query(
+    `INSERT INTO membership_periods (member_id, period, start_date, end_date, card_type, source)
+     VALUES ($1, $2, $3, $4, $5, 'app_signup')`,
+    [memberId, period, row!.start_date, row!.end_date, row!.plan],
+  );
+}
+
+/** A card type the app may offer (active): whether it's free, and the periods it's offered for. */
+export function findActiveCardType(key: string, q: Queryable = db) {
+  return queryOne<{ key: string; is_free: boolean; periods: string[] }>(
+    `SELECT ct.key, ct.is_free,
+            COALESCE(ARRAY(SELECT cp.period_key FROM card_type_prices cp JOIN periods p ON p.key = cp.period_key
+                           WHERE cp.card_type_key = ct.key AND cp.is_active AND p.is_active), '{}') AS periods
+     FROM card_types ct WHERE ct.key = lower($1) AND ct.is_active`,
+    [key],
+    q,
+  );
 }
 
 export async function linkGoogleAccount(memberId: string, googleSub: string, q: Queryable = db) {
@@ -100,7 +139,7 @@ export async function markContactVerified(memberId: string, channel: "email" | "
 export interface OtpRow {
   id: string;
   member_id: string | null;
-  payload: { name?: string; passwordHash?: string };
+  payload: { name?: string; passwordHash?: string; cardType?: string; period?: MembershipPeriod };
   code_hash: string;
   attempts: number;
 }

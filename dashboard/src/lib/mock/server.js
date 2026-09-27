@@ -42,20 +42,93 @@ function requirePermission(token, permission) {
   return fail("PERMISSION_DENIED", "You don't have permission to do this");
 }
 
+const discounted = (price, percent) => Math.round(price * (100 - percent)) / 100;
+const periodOf = (key) => db.periods.find((p) => p.key === key);
+
+// Active prices of a card type, in the periods' order (only active periods)
+const pricesOf = (ct, locale) =>
+  ct.isFree
+    ? []
+    : db.prices
+        .filter((p) => p.cardTypeKey === ct.key && p.isActive && periodOf(p.periodKey)?.isActive)
+        .sort((a, b) => periodOf(a.periodKey).sortOrder - periodOf(b.periodKey).sortOrder)
+        .map((p) => ({
+          periodKey: p.periodKey,
+          periodName: pick(periodOf(p.periodKey), "name", locale),
+          months: periodOf(p.periodKey).months,
+          price: p.price,
+          discountPercent: p.discountPercent,
+          finalPrice: discounted(p.price, p.discountPercent),
+        }));
+
+const presentPeriod = (p, locale) => ({
+  key: p.key,
+  name: pick(p, "name", locale),
+  nameEn: p.name_en,
+  nameAr: p.name_ar,
+  months: p.months,
+  sortOrder: p.sortOrder,
+  isActive: p.isActive,
+  isSystem: p.isSystem,
+  planCount: db.prices.filter((x) => x.periodKey === p.key && x.isActive).length,
+  memberCount: db.members.filter((m) => m.membershipPeriod === p.key).length,
+});
+
+// Sets a card type's whole offer (others made inactive, never removed)
+function setPrices(ct, list) {
+  db.prices.forEach((p) => {
+    if (p.cardTypeKey === ct.key) p.isActive = false;
+  });
+  for (const item of list) {
+    const row = db.prices.find((p) => p.cardTypeKey === ct.key && p.periodKey === item.periodKey);
+    const values = { price: Number(item.price), discountPercent: Number(item.discountPercent) || 0, isActive: true };
+    if (row) Object.assign(row, values);
+    else db.prices.push({ cardTypeKey: ct.key, periodKey: item.periodKey, ...values });
+  }
+}
+
+const badOffer = (isFree, list) => {
+  if (isFree) return null;
+  if (!list?.length) return fail("PRICE_REQUIRED", "Add a price for at least one period, or make the card free");
+  if (list.some((p) => !periodOf(p.periodKey)?.isActive || periodOf(p.periodKey).isSystem)) return fail("PERIOD_NOT_FOUND", "Period not found");
+  return null;
+};
+
 const presentCardType = (ct, locale) => ({
   id: ct.id,
   key: ct.key,
   name: pick(ct, "name", locale),
+  tagline: pick(ct, "tagline", locale),
   description: pick(ct, "description", locale),
   nameEn: ct.name_en,
   nameAr: ct.name_ar,
+  taglineEn: ct.tagline_en ?? "",
+  taglineAr: ct.tagline_ar ?? "",
   descriptionEn: ct.description_en,
   descriptionAr: ct.description_ar,
-  price: ct.price,
+  isFree: Boolean(ct.isFree),
+  prices: pricesOf(ct, locale),
+  fromPrice: pricesOf(ct, locale).reduce((min, p) => (min === 0 || p.finalPrice < min ? p.finalPrice : min), 0),
+  icon: ct.icon ?? "",
+  cardColor: ct.cardColor ?? "#11718C",
+  isPopular: Boolean(ct.isPopular),
   isActive: ct.isActive,
   sortOrder: ct.sortOrder,
   memberCount: db.members.filter((m) => m.cardType === ct.key).length,
   requestCount: db.cardRequests.filter((r) => r.cardType === ct.key).length,
+});
+
+const presentBenefit = (b, locale) => ({
+  id: b.id,
+  icon: b.icon,
+  title: pick(b, "title", locale),
+  detail: pick(b, "detail", locale),
+  titleEn: b.title_en,
+  titleAr: b.title_ar,
+  detailEn: b.detail_en,
+  detailAr: b.detail_ar,
+  sortOrder: b.sortOrder,
+  isActive: b.isActive,
 });
 
 const cardTypeName = (key, locale) => {
@@ -90,8 +163,13 @@ const canResendPassword = (request) => {
 // Membership, like dashboard-api: start a period (after the current end if still running, else
 // today), give a card number on first card, expired / waiting -> active
 let cardSeq = 100;
+// Free card types have no period ("none"); paid ones keep the chosen period (same as dashboard-api)
+const periodFor = (cardType, period) => (db.cardTypes.find((c) => c.key === cardType)?.isFree ? "none" : period);
+const isOffered = (cardType, period) =>
+  db.prices.some((p) => p.cardTypeKey === cardType && p.periodKey === period && p.isActive && periodOf(period)?.isActive);
+
 function startPeriod(member, period) {
-  const { start, end } = nextPeriod(period, { today: todayIso(), currentEnd: member.membershipEnd });
+  const { start, end } = nextPeriod(periodOf(period)?.months ?? null, { today: todayIso(), currentEnd: member.membershipEnd });
   Object.assign(member, {
     membershipPeriod: period,
     membershipStart: start,
@@ -233,7 +311,7 @@ const routes = [
       if (pending.some((r) => phoneKey(r.phone) === phone)) return fail("CARD_REQUEST_PHONE_PENDING", "This mobile number already has a pending card request");
       const requester = currentUser(token);
       const request = {
-        id: `cr${Date.now()}`, name, email, phone, cardType: body.cardType, membershipPeriod: body.membershipPeriod, status: "pending",
+        id: `cr${Date.now()}`, name, email, phone, cardType: body.cardType, membershipPeriod: periodFor(body.cardType, body.membershipPeriod), status: "pending",
         requestedAt: new Date().toISOString(), requestedBy: { id: requester.id, name: requester.name },
       };
       db.cardRequests.unshift(request);
@@ -271,7 +349,7 @@ const routes = [
       const others = db.cardRequests.filter((r) => r.status === "pending" && r.id !== request.id);
       if (others.some((r) => r.email === email)) return fail("CARD_REQUEST_ALREADY_PENDING", "This email already has a pending card request");
       if (others.some((r) => phoneKey(r.phone) === phone)) return fail("CARD_REQUEST_PHONE_PENDING", "This mobile number already has a pending card request");
-      Object.assign(request, { name, email, phone, cardType: body.cardType, membershipPeriod: body.membershipPeriod });
+      Object.assign(request, { name, email, phone, cardType: body.cardType, membershipPeriod: periodFor(body.cardType, body.membershipPeriod) });
       return ok({ ...request, cardTypeName: cardTypeName(request.cardType, locale) });
     },
   },
@@ -393,7 +471,7 @@ const routes = [
         lastLoginAt: null,
       };
       db.users.unshift(user);
-      return ok(presentUser(user, locale), 201);
+      return ok({ ...presentUser(user, locale), inviteDelivery: { sent: true, error: null } }, 201);
     },
   },
   {
@@ -402,7 +480,7 @@ const routes = [
     handler: ({ params, body, locale, token }) => {
       const denied = requirePermission(token, [
         ...(body?.status ? ["users.suspend"] : []),
-        ...(body?.roleId ? ["users.edit"] : []),
+        ...(body?.roleId || body?.name || body?.email ? ["users.edit"] : []),
       ]);
       if (denied) return denied;
       const user = db.users.find((u) => u.id === params[0]);
@@ -410,9 +488,53 @@ const routes = [
       if (body?.status && token.split(".")[1] === user.id) {
         return fail("ACTION_NOT_ALLOWED", "You cannot change your own status");
       }
+      const email = body?.email ? String(body.email).trim().toLowerCase() : null;
+      if (email && db.users.some((u) => u.email === email && u.id !== user.id)) return fail("EMAIL_ALREADY_EXISTS", "Email already exists");
       if (body?.status) user.status = body.status;
       if (body?.roleId) user.roleId = body.roleId;
+      if (body?.name) user.name = String(body.name).trim();
+      const emailChanged = email && email !== user.email;
+      if (email) user.email = email;
+      const presented = presentUser(user, locale);
+      return ok(emailChanged && user.status === "invited" ? { ...presented, inviteDelivery: { sent: true, error: null } } : presented);
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/v1\/users\/add$/,
+    permission: "users.addDirect",
+    handler: ({ body, locale }) => {
+      const name = String(body?.name || "").trim();
+      const email = String(body?.email || "").trim().toLowerCase();
+      if (!name || !email || !body?.roleId || !body?.password) return fail("VALIDATION_ERROR", "Invalid input");
+      if (db.users.some((u) => u.email === email)) return fail("EMAIL_ALREADY_EXISTS", "Email already exists");
+      if (!db.roles.some((r) => r.id === body.roleId)) return fail("ROLE_NOT_FOUND", "Role not found");
+      const user = { id: `u${Date.now()}`, name, email, roleId: body.roleId, status: "active", createdAt: new Date().toISOString(), lastLoginAt: null };
+      db.users.unshift(user);
+      return ok(presentUser(user, locale), 201);
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/v1\/users\/([^/]+)\/password$/,
+    permission: "users.addDirect",
+    handler: ({ params, locale, token }) => {
+      const user = db.users.find((u) => u.id === params[0]);
+      if (!user) return fail("USER_NOT_FOUND", "User not found");
+      if (token.split(".")[1] === user.id) return fail("ACTION_NOT_ALLOWED", "Use Change password for your own password");
+      if (user.status === "invited") user.status = "active";
       return ok(presentUser(user, locale));
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/v1\/users\/([^/]+)\/invite$/,
+    permission: "users.create",
+    handler: ({ params, locale }) => {
+      const user = db.users.find((u) => u.id === params[0]);
+      if (!user) return fail("USER_NOT_FOUND", "User not found");
+      if (user.status !== "invited") return fail("ACTION_NOT_ALLOWED", "This admin has already accepted the invitation");
+      return ok({ ...presentUser(user, locale), inviteDelivery: { sent: true, error: null } });
     },
   },
   {
@@ -484,10 +606,12 @@ const routes = [
     handler: ({ params, body, locale }) => {
       const member = db.members.find((m) => m.id === params[0]);
       if (!member) return fail("MEMBER_NOT_FOUND", "Member not found");
-      if (!["1_month", "3_months", "1_year", "lifetime"].includes(body?.period)) return fail("VALIDATION_ERROR", "Choose a membership period");
+      if (!body?.period) return fail("VALIDATION_ERROR", "Choose a membership period");
       if (member.status === "deactivated") return fail("MEMBER_DEACTIVATED", "This member has been deactivated");
       if (!member.cardType) return fail("MEMBER_HAS_NO_CARD", "Give this member a card type first");
       if (member.membershipPeriod === "lifetime") return fail("MEMBERSHIP_IS_LIFETIME", "Lifetime membership");
+      if (member.membershipPeriod === "none") return fail("FREE_CARD_NO_RENEWAL", "Free cards have no period");
+      if (!isOffered(member.cardType, body.period)) return fail("MEMBERSHIP_PERIOD_NOT_OFFERED", "Not offered for that period");
       startPeriod(member, body.period);
       return ok({ ...withDaysLeft(member), cardTypeName: cardTypeName(member.cardType, locale) });
     },
@@ -580,15 +704,21 @@ const routes = [
     handler: ({ body, locale }) => {
       const nameEn = String(body?.nameEn || "").trim();
       const nameAr = String(body?.nameAr || "").trim();
-      if (!nameEn || !nameAr || Number(body?.price) < 0) return fail("VALIDATION_ERROR", "Invalid input");
+      if (!nameEn || !nameAr) return fail("VALIDATION_ERROR", "Invalid input");
+      const offerError = badOffer(Boolean(body?.isFree), body?.prices);
+      if (offerError) return offerError;
       const key = nameEn.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || `type-${Date.now()}`;
       if (db.cardTypes.some((c) => c.key === key)) return fail("CARD_TYPE_ALREADY_EXISTS", "A card type with this key already exists");
       const ct = {
         id: `ct${Date.now()}`, key, name_en: nameEn, name_ar: nameAr, description_en: body.descriptionEn || "",
-        description_ar: body.descriptionAr || "", price: Number(body.price) || 0, isActive: body.isActive !== false,
+        description_ar: body.descriptionAr || "", tagline_en: body.taglineEn || "", tagline_ar: body.taglineAr || "",
+        isFree: Boolean(body.isFree), icon: body.icon || "", cardColor: body.cardColor || "#11718C",
+        isPopular: Boolean(body.isPopular), isActive: body.isActive !== false,
         sortOrder: Math.max(0, ...db.cardTypes.map((c) => c.sortOrder)) + 10,
       };
+      if (ct.isPopular) db.cardTypes.forEach((c) => (c.isPopular = false));
       db.cardTypes.push(ct);
+      setPrices(ct, ct.isFree ? [] : body.prices);
       return ok(presentCardType(ct, locale), 201);
     },
   },
@@ -599,8 +729,19 @@ const routes = [
     handler: ({ params, body, locale }) => {
       const ct = db.cardTypes.find((c) => c.id === params[0]);
       if (!ct) return fail("CARD_TYPE_NOT_FOUND", "Card type not found");
-      const map = { nameEn: "name_en", nameAr: "name_ar", descriptionEn: "description_en", descriptionAr: "description_ar", price: "price", isActive: "isActive" };
-      for (const [field, column] of Object.entries(map)) if (body?.[field] !== undefined) ct[column] = field === "price" ? Number(body.price) : body[field];
+      const map = {
+        nameEn: "name_en", nameAr: "name_ar", descriptionEn: "description_en", descriptionAr: "description_ar", taglineEn: "tagline_en",
+        taglineAr: "tagline_ar", isFree: "isFree", icon: "icon", cardColor: "cardColor", isPopular: "isPopular", isActive: "isActive",
+      };
+      if (body?.isPopular) db.cardTypes.forEach((c) => (c.isPopular = false));
+      const isFree = body?.isFree ?? ct.isFree;
+      if (body?.prices !== undefined || body?.isFree !== undefined) {
+        const offerError = badOffer(isFree, body?.prices ?? pricesOf(ct, "en"));
+        if (offerError) return offerError;
+      }
+      for (const [field, column] of Object.entries(map)) if (body?.[field] !== undefined) ct[column] = body[field];
+      if (isFree) setPrices(ct, []);
+      else if (body?.prices) setPrices(ct, body.prices);
       return ok(presentCardType(ct, locale));
     },
   },
@@ -608,13 +749,120 @@ const routes = [
     method: "DELETE",
     pattern: /^\/api\/v1\/card-types\/([^/]+)$/,
     permission: "cardTypes.manage",
+    // Deactivates (card types are never removed)
     handler: ({ params, locale }) => {
-      const index = db.cardTypes.findIndex((c) => c.id === params[0]);
-      if (index === -1) return fail("CARD_TYPE_NOT_FOUND", "Card type not found");
-      const usage = presentCardType(db.cardTypes[index], locale);
-      if (usage.memberCount + usage.requestCount > 0) return fail("CARD_TYPE_IN_USE", "This card type is in use");
-      db.cardTypes.splice(index, 1);
-      return ok({ id: params[0] });
+      const ct = db.cardTypes.find((c) => c.id === params[0]);
+      if (!ct) return fail("CARD_TYPE_NOT_FOUND", "Card type not found");
+      Object.assign(ct, { isActive: false, isPopular: false });
+      return ok(presentCardType(ct, locale));
+    },
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/v1\/periods$/,
+    handler: ({ locale }) => ok([...db.periods].sort((a, b) => a.sortOrder - b.sortOrder).map((p) => presentPeriod(p, locale))),
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/v1\/periods$/,
+    permission: "cardTypes.manage",
+    handler: ({ body, locale }) => {
+      const nameEn = String(body?.nameEn || "").trim();
+      const nameAr = String(body?.nameAr || "").trim();
+      const months = body?.months ?? null;
+      if (!nameEn || !nameAr || (months !== null && !(months >= 1 && months <= 120))) return fail("VALIDATION_ERROR", "Invalid input");
+      const key =
+        months === null
+          ? nameEn.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "never"
+          : months % 12 === 0
+            ? months === 12 ? "1_year" : `${months / 12}_years`
+            : months === 1 ? "1_month" : `${months}_months`;
+      if (periodOf(key)) return fail("PERIOD_ALREADY_EXISTS", "A period with this length already exists");
+      const period = {
+        key, name_en: nameEn, name_ar: nameAr, months, isActive: body?.isActive !== false, isSystem: false,
+        sortOrder: Math.max(0, ...db.periods.map((p) => p.sortOrder)) + 10,
+      };
+      db.periods.push(period);
+      return ok(presentPeriod(period, locale), 201);
+    },
+  },
+  {
+    method: "PATCH",
+    pattern: /^\/api\/v1\/periods\/([^/]+)$/,
+    permission: "cardTypes.manage",
+    handler: ({ params, body, locale }) => {
+      const period = periodOf(params[0]);
+      if (!period) return fail("PERIOD_NOT_FOUND", "Period not found");
+      if (period.isSystem) return fail("PERIOD_IS_SYSTEM", "This period can't be changed");
+      const map = { nameEn: "name_en", nameAr: "name_ar", months: "months", isActive: "isActive", sortOrder: "sortOrder" };
+      for (const [field, column] of Object.entries(map)) if (body?.[field] !== undefined) period[column] = body[field];
+      return ok(presentPeriod(period, locale));
+    },
+  },
+  {
+    method: "DELETE",
+    pattern: /^\/api\/v1\/periods\/([^/]+)$/,
+    permission: "cardTypes.manage",
+    handler: ({ params, locale }) => {
+      const period = periodOf(params[0]);
+      if (!period) return fail("PERIOD_NOT_FOUND", "Period not found");
+      if (period.isSystem) return fail("PERIOD_IS_SYSTEM", "This period can't be changed");
+      period.isActive = false;
+      return ok(presentPeriod(period, locale));
+    },
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/v1\/subscription-plans$/,
+    permission: "members.view",
+    handler: ({ locale, token }) => {
+      const manager = permissionsOf(currentUser(token)).includes("cardTypes.manage");
+      const plans = db.cardTypes
+        .filter((c) => c.isActive)
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+        .map((c) => {
+          const type = presentCardType(c, locale);
+          const holders = db.members.filter((m) => m.cardType === c.key);
+          return {
+            ...type,
+            activeCards: holders.filter((m) => m.status === "active").length,
+            expiredCards: holders.filter((m) => m.status === "expired").length,
+            benefits: db.benefits
+              .filter((b) => b.cardTypeKey === c.key && (manager || b.isActive))
+              .sort((a, b) => a.sortOrder - b.sortOrder)
+              .map((b) => presentBenefit(b, locale)),
+          };
+        });
+      return ok(plans);
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/v1\/card-types\/([^/]+)\/benefits$/,
+    permission: "cardTypes.manage",
+    handler: ({ params, body, locale }) => {
+      const ct = db.cardTypes.find((c) => c.id === params[0]);
+      if (!ct) return fail("CARD_TYPE_NOT_FOUND", "Card type not found");
+      if (!String(body?.titleEn || "").trim() || !String(body?.titleAr || "").trim()) return fail("VALIDATION_ERROR", "Title is required");
+      const benefit = {
+        id: `b${Date.now()}`, cardTypeKey: ct.key, icon: body.icon || "", title_en: body.titleEn.trim(), title_ar: body.titleAr.trim(),
+        detail_en: body.detailEn || "", detail_ar: body.detailAr || "", isActive: true,
+        sortOrder: Math.max(0, ...db.benefits.filter((b) => b.cardTypeKey === ct.key).map((b) => b.sortOrder)) + 10,
+      };
+      db.benefits.push(benefit);
+      return ok(presentBenefit(benefit, locale), 201);
+    },
+  },
+  {
+    method: "PATCH",
+    pattern: /^\/api\/v1\/card-type-benefits\/([^/]+)$/,
+    permission: "cardTypes.manage",
+    handler: ({ params, body, locale }) => {
+      const benefit = db.benefits.find((b) => b.id === params[0]);
+      if (!benefit) return fail("BENEFIT_NOT_FOUND", "Benefit not found");
+      const map = { icon: "icon", titleEn: "title_en", titleAr: "title_ar", detailEn: "detail_en", detailAr: "detail_ar", isActive: "isActive", sortOrder: "sortOrder" };
+      for (const [field, column] of Object.entries(map)) if (body?.[field] !== undefined) benefit[column] = body[field];
+      return ok(presentBenefit(benefit, locale));
     },
   },
   {

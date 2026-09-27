@@ -36,12 +36,31 @@ const jsonBody = (schema: object, example: object) => ({
 const VALIDATION: [string, string] = ["VALIDATION_ERROR", "A field is missing or invalid; `message` names the field"];
 const BAD_JSON: [string, string] = ["INVALID_REQUEST", "The body isn't valid JSON"];
 const TOO_MANY: [string, string] = ["TOO_MANY_ATTEMPTS", "Rate limit hit; wait a few minutes"];
+// Only active members can sign in or stay signed in; each other status has its own code
+const NOT_ACTIVE: [string, string][] = [
+  ["ACCOUNT_SUSPENDED", "Suspended by an admin"],
+  ["ACCOUNT_EXPIRED", "The membership ended without renewal"],
+  ["ACCOUNT_DEACTIVATED", "Deactivated by an admin"],
+  ["ACCOUNT_DELETED", "The member deleted this account"],
+  ["ACCOUNT_NOT_ACTIVE", "Not active yet (older sign-ups without a card)"],
+];
+
 const TOKEN_ERRORS: [string, string][] = [
   ["AUTH_REQUIRED", "No `Authorization: Bearer <accessToken>` header"],
   ["TOKEN_EXPIRED", "Access token expired: call /auth/refresh, then retry"],
   ["TOKEN_INVALID", "Access token is invalid: sign in again"],
-  ["ACCOUNT_SUSPENDED", "The member was suspended by an admin"],
-  ["ACCOUNT_DEACTIVATED", "The membership was closed by an admin"],
+  ...NOT_ACTIVE,
+];
+
+// The card chosen at sign-up (GET /card-types); free cards have no period, paid ones need one
+const CARD_CHOICE = {
+  cardType: { type: "string", example: "premium", description: "`key` from GET /api/v1/card-types" },
+  membershipPeriod: { type: "string", example: "1_year", description: "One of the card type's `periods[].key` (GET /card-types). Required for paid cards; not sent for free cards (they have no period)" },
+};
+const CARD_ERRORS: [string, string][] = [
+  ["CARD_TYPE_NOT_FOUND", "No active card type with this key"],
+  ["MEMBERSHIP_PERIOD_REQUIRED", "A paid card needs membershipPeriod"],
+  ["MEMBERSHIP_PERIOD_NOT_OFFERED", "The card type isn't offered for that period"],
 ];
 
 // Recorded with every sign-in (with X-Device-Id, X-Platform, X-App-Version, the language and IP)
@@ -293,8 +312,10 @@ export const openApiSpec = {
           phoneVerified: { type: "boolean", description: "A code sent to the number was entered; changing the number resets it" },
           status: {
             type: "string",
-            enum: ["waiting", "active", "suspended", "expired", "deactivated"],
-            description: "waiting = registered, no card yet · active = card in use · expired = membership ended without renewal",
+            enum: ["active", "suspended", "expired", "deactivated", "deleted", "waiting"],
+            description:
+              "active = can sign in and use the card (the only status that can sign in) · suspended / deactivated = turned off by an admin · " +
+              "expired = membership ended without renewal · deleted = the member deleted the account · waiting = older sign-ups without a card",
           },
           statusLabel: { type: "string", example: "Active", description: "`status` in the request's language (\"نشط\" in Arabic)" },
           source: { type: "string", enum: ["mobile_app", "admin_request"], description: "Signed up in the app, or added by an admin" },
@@ -315,11 +336,11 @@ export const openApiSpec = {
             nullable: true,
             description: "Null until the member has a membership period",
             properties: {
-              period: { type: "string", enum: ["1_month", "3_months", "1_year", "lifetime"] },
+              period: { type: "string", enum: ["1_month", "3_months", "1_year", "lifetime", "none"], description: "`none` = a free card: no period, never expires" },
               periodLabel: { type: "string", example: "1 year", description: "`period` in the request's language (\"سنة واحدة\")" },
               startDate: { type: "string", format: "date", description: "First valid day (YYYY-MM-DD)" },
-              endDate: { type: "string", format: "date", nullable: true, description: "Last valid day; null for lifetime" },
-              daysLeft: { type: "integer", nullable: true, description: "0 = last day, negative = ended; null for lifetime" },
+              endDate: { type: "string", format: "date", nullable: true, description: "Last valid day; null for lifetime and free cards" },
+              daysLeft: { type: "integer", nullable: true, description: "0 = last day, negative = ended; null for lifetime and free cards" },
             },
           },
           mustChangePassword: { type: "boolean" },
@@ -337,20 +358,21 @@ export const openApiSpec = {
         tags: ["Auth"],
         summary: "Sign up, step 1: send a code",
         description:
-          "Name, an email **or** a mobile number, and a password. Sends a 6-digit code to that email / number; **no account exists yet**. " +
-          "Next: `/auth/register/verify`. To resend, call this again after `resendAfterSeconds`. The email / number must not belong to " +
-          "another member.",
+          "Name, an email **or** a mobile number, a password, and the **card type** (from GET /card-types; paid cards also need a " +
+          "`membershipPeriod`). Sends a 6-digit code to that email / number; **no account exists yet**. Next: `/auth/register/verify`. " +
+          "To resend, call this again after `resendAfterSeconds`. The email / number must not belong to another member.",
         requestBody: jsonBody(
           {
             type: "object",
-            required: ["name", "password"],
+            required: ["name", "password", "cardType"],
             properties: {
               name: { type: "string", minLength: 2, maxLength: 100 },
               ...CONTACT,
               password: { type: "string", minLength: 8, maxLength: 72, format: "password", description: "Upper + lower case letter, number and symbol" },
+              ...CARD_CHOICE,
             },
           },
-          { name: "Mona Saeed", phone: "+974 5512 3344", password: "Secret123!" },
+          { name: "Mona Saeed", phone: "+974 5512 3344", password: "Secret123!", cardType: "premium", membershipPeriod: "1_year" },
         ),
         responses: {
           200: ok("Code sent", CODE_SENT, codeSentExample),
@@ -359,6 +381,7 @@ export const openApiSpec = {
             ["PHONE_ALREADY_EXISTS", "An account with this mobile number already exists"],
             ...CONTACT_ERRORS,
             ["WEAK_PASSWORD", "The password needs 8+ characters with upper and lower case letters, a number and a symbol"],
+            ...CARD_ERRORS,
             ...CODE_SENT_ERRORS,
             VALIDATION,
             BAD_JSON,
@@ -371,7 +394,9 @@ export const openApiSpec = {
       post: {
         tags: ["Auth"],
         summary: "Sign up, step 2: the code",
-        description: "Creates the member (status `waiting`, no card yet), marks the email / number as verified, and signs them in.",
+        description:
+          "Creates the member **active** right away with the chosen card: a card number, and a membership period starting today. No " +
+          "admin approval. Marks the email / number as verified and signs them in.",
         requestBody: jsonBody(
           { type: "object", required: ["code"], properties: { ...CONTACT, code: OTP_CODE, ...SIGN_IN_DEVICE } },
           { phone: "+974 5512 3344", code: "482913" },
@@ -380,7 +405,7 @@ export const openApiSpec = {
           201: ok(
             "Registered and signed in",
             { $ref: "#/components/schemas/AuthResult" },
-            { ...authResultExample, member: { ...profileExample, email: null, emailVerified: false, phoneVerified: true, status: "waiting", card: { number: null, type: null }, membership: null } },
+            { ...authResultExample, member: { ...profileExample, email: null, emailVerified: false, phoneVerified: true } },
           ),
           400: errors(400, [
             ["OTP_INVALID", "Wrong, expired, replaced or over-used code: request a new one"],
@@ -410,7 +435,7 @@ export const openApiSpec = {
           200: ok("Signed in", { $ref: "#/components/schemas/AuthResult" }, authResultExample),
           400: errors(400, [
             ["INVALID_CREDENTIALS", "Wrong email / number or password (same answer when there's no account)"],
-            ["ACCOUNT_SUSPENDED", "The member was suspended by an admin"],
+            ...NOT_ACTIVE,
             ...CONTACT_ERRORS,
             VALIDATION,
             TOO_MANY,
@@ -445,7 +470,7 @@ export const openApiSpec = {
           200: ok("Signed in", { $ref: "#/components/schemas/AuthResult" }, authResultExample),
           400: errors(400, [
             ["OTP_INVALID", "Wrong, expired, replaced or over-used code: request a new one"],
-            ["ACCOUNT_SUSPENDED", "The member was suspended by an admin"],
+            ...NOT_ACTIVE,
             ...CONTACT_ERRORS,
             VALIDATION,
             TOO_MANY,
@@ -460,13 +485,16 @@ export const openApiSpec = {
         description:
           "Send the **ID token** from Google Sign-In on the phone (not the access token). The server checks Google's signature and that the token " +
           "was issued for one of its `GOOGLE_CLIENT_IDS`. It signs in the member linked to that Google account; otherwise links the account to the " +
-          "member with the same verified email; otherwise creates a new member (`isNewMember: true`, no phone yet).",
+          "member with the same verified email; otherwise creates a new member (`isNewMember: true`, no phone yet).\n\n" +
+          "**New members choose a card first:** without `cardType` the answer is `CARD_TYPE_REQUIRED` and nothing is created; show the " +
+          "card types (GET /card-types) and call again with the same ID token plus `cardType` (and `membershipPeriod` for paid cards). " +
+          "The new member is active right away.",
         parameters: [{ $ref: "#/components/parameters/AcceptLanguage" }],
         requestBody: jsonBody(
           {
             type: "object",
             required: ["idToken"],
-            properties: { idToken: { type: "string", description: "Google ID token (JWT)" }, ...SIGN_IN_DEVICE },
+            properties: { idToken: { type: "string", description: "Google ID token (JWT)" }, ...SIGN_IN_DEVICE, ...CARD_CHOICE },
           },
           { idToken: "eyJhbGciOiJSUzI1NiIsImtpZCI6…", deviceName: "Mona's iPhone" },
         ),
@@ -486,7 +514,9 @@ export const openApiSpec = {
             ["GOOGLE_EMAIL_NOT_VERIFIED", "The Google account's email isn't verified"],
             ["GOOGLE_ACCOUNT_MISMATCH", "This email is already linked to a different Google account"],
             ["GOOGLE_SIGN_IN_DISABLED", "Google sign-in isn't set up on the server (GOOGLE_CLIENT_IDS)"],
-            ["ACCOUNT_SUSPENDED", "The member was suspended by an admin"],
+            ["CARD_TYPE_REQUIRED", "New member: choose a card type and call again"],
+            ...CARD_ERRORS,
+            ...NOT_ACTIVE,
             VALIDATION,
             TOO_MANY,
           ]),
@@ -508,8 +538,7 @@ export const openApiSpec = {
             ["REFRESH_TOKEN_INVALID", "Unknown or signed-out refresh token"],
             ["REFRESH_TOKEN_EXPIRED", "The session is older than REFRESH_TOKEN_DAYS"],
             ["REFRESH_TOKEN_REUSED", "An old refresh token was used again; the whole sign-in was revoked for safety"],
-            ["ACCOUNT_SUSPENDED", "The member was suspended by an admin"],
-            ["ACCOUNT_DEACTIVATED", "The membership was closed by an admin"],
+            ...NOT_ACTIVE,
           ]),
         },
       },
@@ -728,6 +757,73 @@ export const openApiSpec = {
         },
       },
     },
+    "/api/v1/card-types": {
+      get: {
+        tags: ["Auth"],
+        summary: "Card types a member can choose when signing up",
+        description:
+          "Active card types in the request's language, in display order. Free cards (`isFree`) have no period (empty `periods`, never " +
+          "expire); paid cards offer every " +
+          "period. Send the chosen `key` (and a `periods[].key` for paid cards) to /auth/register or /auth/google.",
+        responses: {
+          200: ok(
+            "Card types",
+            {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  key: { type: "string", example: "premium" },
+                  name: { type: "string", example: "Premium" },
+                  tagline: { type: "string", example: "Full access, smarter savings" },
+                  description: { type: "string" },
+                  icon: { type: "string", example: "⭐", description: "An emoji" },
+                  color: { type: "string", example: "#11718C", description: "The card's colour" },
+                  isPopular: { type: "boolean" },
+                  fromPrice: { type: "number", example: 99, description: "Lowest price to pay across its periods, QAR; 0 = free" },
+                  benefits: {
+                    type: "array",
+                    items: { type: "object", properties: { icon: { type: "string" }, title: { type: "string" }, detail: { type: "string" } } },
+                  },
+                  isFree: { type: "boolean" },
+                  periods: {
+                    type: "array",
+                    description: "The periods it's offered for (empty for free cards)",
+                    items: {
+                      type: "object",
+                      properties: {
+                        key: { type: "string", example: "1_year" },
+                        label: { type: "string", example: "1 year" },
+                        months: { type: "integer", nullable: true, example: 12, description: "null = never ends" },
+                        price: { type: "number", example: 1188, description: "Actual price, QAR" },
+                        discountPercent: { type: "number", example: 10 },
+                        finalPrice: { type: "number", example: 1069.2, description: "Price to pay, QAR (price less the discount)" },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            [
+              { key: "free", name: "Free", description: "", isFree: true, fromPrice: 0, periods: [] },
+              {
+                key: "premium",
+                name: "Premium",
+                description: "",
+                isFree: false,
+                fromPrice: 99,
+                periods: [
+                  { key: "1_month", label: "1 month", months: 1, price: 99, discountPercent: 0, finalPrice: 99 },
+                  { key: "3_months", label: "3 months", months: 3, price: 297, discountPercent: 0, finalPrice: 297 },
+                  { key: "6_months", label: "6 months", months: 6, price: 594, discountPercent: 5, finalPrice: 564.3 },
+                  { key: "1_year", label: "1 year", months: 12, price: 1188, discountPercent: 10, finalPrice: 1069.2 },
+                ],
+              },
+            ],
+          ),
+        },
+      },
+    },
     "/api/v1/devices": {
       get: {
         tags: ["Devices"],
@@ -835,6 +931,39 @@ export const openApiSpec = {
         responses: {
           200: ok("The updated profile", { $ref: "#/components/schemas/Profile" }, profileExample),
           400: errors(400, [["PHONE_ALREADY_EXISTS", "Another member has this mobile number"], VALIDATION, BAD_JSON]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+      delete: {
+        tags: ["Profile"],
+        summary: "Delete my account",
+        description:
+          "Deletes the member's account (for the app's \"Delete account\" option). The status becomes `deleted`; nothing is erased: the " +
+          "member can no longer sign in, every device is signed out and stops getting notifications, and the email / mobile " +
+          "number can be used for a new account. Send `confirm: true`; accounts with a password must also send it (Google-only " +
+          "accounts don't have one). Afterwards the app should delete its stored tokens and go to the sign-in screen.",
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody(
+          {
+            type: "object",
+            required: ["confirm"],
+            properties: {
+              confirm: { type: "boolean", enum: [true] },
+              password: { type: "string", format: "password", description: "Required when the profile has `hasPassword: true`" },
+              reason: { type: "string", maxLength: 500, description: "Optional: why they're leaving" },
+            },
+          },
+          { confirm: true, password: "Secret123!", reason: "I don't use it any more" },
+        ),
+        responses: {
+          200: ok("Account deleted", { type: "object", properties: { deleted: { type: "boolean", example: true } } }, { deleted: true }),
+          400: errors(400, [
+            ["PASSWORD_REQUIRED", "The account has a password: send it"],
+            ["CURRENT_PASSWORD_INCORRECT", "Wrong password"],
+            VALIDATION,
+            BAD_JSON,
+            TOO_MANY,
+          ]),
           401: errors(401, TOKEN_ERRORS),
         },
       },

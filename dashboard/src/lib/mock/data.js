@@ -12,12 +12,34 @@ export const roles = [
 
 // Same starting card types as database/migrations/009_card_types
 export const cardTypes = [
-  { id: "ct1", key: "free", name_en: "Free", name_ar: "مجانية", description_en: "", description_ar: "", price: 0, isActive: true, sortOrder: 10 },
-  { id: "ct2", key: "premium", name_en: "Premium", name_ar: "بريميوم", description_en: "", description_ar: "", price: 99, isActive: true, sortOrder: 20 },
-  { id: "ct3", key: "vip", name_en: "VIP", name_ar: "VIP", description_en: "", description_ar: "", price: 199, isActive: true, sortOrder: 30 },
+  { id: "ct1", key: "free", name_en: "Free", name_ar: "مجانية", tagline_en: "Start saving today", tagline_ar: "ابدأ التوفير اليوم", description_en: "The essentials of the TAM Elite network, free.", description_ar: "أساسيات شبكة TAM Elite مجانًا.", isFree: true, icon: "🎟️", cardColor: "#5B6B7A", isPopular: false, isActive: true, sortOrder: 10 },
+  { id: "ct2", key: "premium", name_en: "Premium", name_ar: "بريميوم", tagline_en: "Full access, smarter savings", tagline_ar: "وصول كامل وتوفير أذكى", description_en: "Access the complete partner network with generous discounts across dining, wellness, entertainment and retail.", description_ar: "استمتع بشبكة الشركاء الكاملة مع خصومات سخية في المطاعم والعافية والترفيه والتسوق.", isFree: false, icon: "⭐", cardColor: "#11718C", isPopular: true, isActive: true, sortOrder: 20 },
+  { id: "ct3", key: "vip", name_en: "VIP", name_ar: "VIP", tagline_en: "The ultimate TAM Elite experience", tagline_ar: "تجربة TAM Elite المتكاملة", description_en: "Everything in Premium plus priority support and exclusive offers.", description_ar: "كل ما في بريميوم مع دعم ذي أولوية وعروض حصرية.", isFree: false, icon: "👑", cardColor: "#1F2937", isPopular: false, isActive: true, sortOrder: 30 },
 ];
 
 // Registered members (mobile app sign-ups and approved card requests)
+// Membership periods (Administration -> Periods); "none" = free cards
+export const periods = [
+  { key: "1_month", name_en: "1 month", name_ar: "شهر واحد", months: 1, sortOrder: 10, isActive: true, isSystem: false },
+  { key: "3_months", name_en: "3 months", name_ar: "3 أشهر", months: 3, sortOrder: 20, isActive: true, isSystem: false },
+  { key: "6_months", name_en: "6 months", name_ar: "6 أشهر", months: 6, sortOrder: 30, isActive: true, isSystem: false },
+  { key: "1_year", name_en: "1 year", name_ar: "سنة واحدة", months: 12, sortOrder: 40, isActive: true, isSystem: false },
+  { key: "lifetime", name_en: "Lifetime", name_ar: "مدى الحياة", months: null, sortOrder: 50, isActive: false, isSystem: false },
+  { key: "none", name_en: "No period", name_ar: "بدون مدة", months: null, sortOrder: 0, isActive: true, isSystem: true },
+];
+
+// A card type's price per period: actual price and discount %
+export const prices = [
+  { cardTypeKey: "premium", periodKey: "1_month", price: 99, discountPercent: 0, isActive: true },
+  { cardTypeKey: "premium", periodKey: "3_months", price: 297, discountPercent: 0, isActive: true },
+  { cardTypeKey: "premium", periodKey: "6_months", price: 594, discountPercent: 5, isActive: true },
+  { cardTypeKey: "premium", periodKey: "1_year", price: 1188, discountPercent: 10, isActive: true },
+  { cardTypeKey: "vip", periodKey: "1_month", price: 199, discountPercent: 0, isActive: true },
+  { cardTypeKey: "vip", periodKey: "3_months", price: 597, discountPercent: 0, isActive: true },
+  { cardTypeKey: "vip", periodKey: "6_months", price: 1194, discountPercent: 5, isActive: true },
+  { cardTypeKey: "vip", periodKey: "1_year", price: 2388, discountPercent: 10, isActive: true },
+];
+
 export const members = [
   { id: "m1", name: "Mona Saeed", email: "mona@example.com", phone: "+974 5512 3344", status: "active", source: "mobile_app", cardType: "vip", cardActivatedAt: "2026-09-11T14:00:00Z", mustChangePassword: false, createdAt: "2026-08-02T10:00:00Z", cardNumber: "TE000000018", membershipPeriod: "1_month", membershipStart: "2026-09-11", membershipEnd: "2026-10-10", lastActiveAt: new Date(Date.now() - 2 * 60_000).toISOString(), timeOnAppSeconds: 19_560 },
   { id: "m2", name: "Ahmed Hassan", email: "ahmed@example.com", phone: "+974 5533 7788", status: "active", source: "admin_request", cardType: "premium", cardActivatedAt: "2026-09-14T15:00:00Z", mustChangePassword: true, createdAt: "2026-09-14T15:00:00Z", cardNumber: "TE000000026", membershipPeriod: "1_year", membershipStart: "2026-09-14", membershipEnd: "2027-09-13", lastActiveAt: new Date(Date.now() - 3 * 86_400_000).toISOString(), timeOnAppSeconds: 2_700 },
@@ -27,6 +49,7 @@ export const members = [
 export const permissions = [
   { key: "users.view", group: "users", name_en: "View admins", name_ar: "عرض المسؤولين" },
   { key: "users.create", group: "users", name_en: "Invite admins", name_ar: "دعوة المسؤولين" },
+  { key: "users.addDirect", group: "users", name_en: "Add admins and set their passwords", name_ar: "إضافة المسؤولين وتعيين كلمات مرورهم" },
   { key: "users.edit", group: "users", name_en: "Change admin roles", name_ar: "تغيير أدوار المسؤولين" },
   { key: "users.suspend", group: "users", name_en: "Suspend admins", name_ar: "إيقاف المسؤولين" },
   { key: "roles.view", group: "roles", name_en: "View roles", name_ar: "عرض الأدوار" },
@@ -73,7 +96,7 @@ export const users = people.map(([name, roleId], i) => {
 
 export const settings = {
   organizationName: "TAM Elite",
-  supportEmail: "support@temelite.com",
+  supportEmail: "hello@tamelite.com",
   defaultLocale: "en",
   sessionTimeoutMinutes: 480,
 };
@@ -116,4 +139,12 @@ export const cardRequests = [
   { id: "cr6", name: "Khalid Ibrahim", email: "khalid@example.com", cardType: "free", status: "pending", requestedAt: "2026-09-12T10:02:00Z" },
   { id: "cr7", name: "Mona Saeed", email: "mona@example.com", cardType: "vip", status: "approved", requestedAt: "2026-09-11T13:45:00Z" },
   { id: "cr8", name: "Yousef Karim", email: "yousef@example.com", cardType: "premium", status: "pending", requestedAt: "2026-09-10T09:50:00Z" },
+];
+
+// Subscription plan benefits (by card type key); never deleted, only made inactive
+export const benefits = [
+  { id: "b1", cardTypeKey: "premium", icon: "🍽️", title_en: "Full Network Access", title_ar: "وصول كامل للشبكة", detail_en: "All 200+ partner locations", detail_ar: "أكثر من 200 موقع شريك", sortOrder: 10, isActive: true },
+  { id: "b2", cardTypeKey: "premium", icon: "💰", title_en: "Up to 30% Off", title_ar: "خصم حتى 30%", detail_en: "Premium discounts on all categories", detail_ar: "خصومات مميزة في جميع الفئات", sortOrder: 20, isActive: true },
+  { id: "b3", cardTypeKey: "vip", icon: "📞", title_en: "Priority Support", title_ar: "دعم ذو أولوية", detail_en: "1h response customer service", detail_ar: "استجابة خلال ساعة", sortOrder: 10, isActive: true },
+  { id: "b4", cardTypeKey: "free", icon: "✨", title_en: "Monthly Highlights", title_ar: "أبرز العروض الشهرية", detail_en: "Curated monthly partner picks", detail_ar: "مختارات شهرية من الشركاء", sortOrder: 10, isActive: true },
 ];

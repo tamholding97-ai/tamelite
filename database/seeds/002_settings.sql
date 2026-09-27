@@ -1,4 +1,4 @@
 -- Default organization settings (only if none exist yet).
 INSERT INTO settings (id, organization_name, support_email, default_locale, session_timeout_minutes)
-VALUES (1, 'TAM Elite', 'support@temelite.com', 'en', 480)
+VALUES (1, 'TAM Elite', 'hello@tamelite.com', 'en', 480)
 ON CONFLICT (id) DO NOTHING;

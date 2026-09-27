@@ -47,11 +47,23 @@ const schema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   MAIL_FROM: z.string().trim().default("TAM Elite <noreply@tamelite.com>"),
-  // One-time codes by SMS: "webhook" posts { to, message } to SMS_WEBHOOK_URL; "log" (development
-  // only) writes them to the server log. Empty = log in development, SMS unavailable in production.
-  SMS_PROVIDER: z.preprocess(blankToUndefined, z.enum(["webhook", "log"]).optional()),
+  // One-time codes by SMS: "twilio" sends through Twilio (TWILIO_*); "webhook" posts { to, message }
+  // to SMS_WEBHOOK_URL; "log" (development only) writes them to the server log. Empty = log in
+  // development, SMS unavailable in production.
+  SMS_PROVIDER: z.preprocess(blankToUndefined, z.enum(["twilio", "webhook", "log"]).optional()),
   SMS_WEBHOOK_URL: z.preprocess(blankToUndefined, z.string().url().optional()),
   SMS_WEBHOOK_TOKEN: z.preprocess(blankToUndefined, z.string().optional()),
+  // Twilio: Account SID + Auth Token (Console -> Account info), and who the SMS comes from: a
+  // Messaging Service SID ("MG…", recommended) or a sender (Twilio number "+1…" or an approved
+  // alphanumeric sender ID such as "TAMElite").
+  TWILIO_ACCOUNT_SID: z.preprocess(blankToUndefined, z.string().regex(/^AC[0-9a-fA-F]{32}$/, "Starts with AC").optional()),
+  TWILIO_AUTH_TOKEN: z.preprocess(blankToUndefined, z.string().optional()),
+  TWILIO_MESSAGING_SERVICE_SID: z.preprocess(blankToUndefined, z.string().regex(/^MG[0-9a-fA-F]{32}$/, "Starts with MG").optional()),
+  TWILIO_FROM: z.preprocess(blankToUndefined, z.string().trim().optional()),
+  // Only changed by the tests (a stand-in for Twilio)
+  TWILIO_API_URL: z.preprocess(blankToUndefined, z.string().url().default("https://api.twilio.com")),
+  // Numbers saved without a country code ("55123344") are sent with this one
+  SMS_DEFAULT_COUNTRY_CODE: z.preprocess(blankToUndefined, z.string().regex(/^\+\d{1,4}$/).default("+974")),
   // App versions per platform: below MIN the API answers APP_UPDATE_REQUIRED; below LATEST the
   // app is told an update is available (GET /api/v1/app/version). Empty = no check.
   MIN_APP_VERSION_ANDROID: z.preprocess(blankToUndefined, z.string().regex(/^\d+(\.\d+)*$/).optional()),

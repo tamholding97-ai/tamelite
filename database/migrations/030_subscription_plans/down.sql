@@ -1,0 +1,4 @@
+DROP TABLE IF EXISTS card_type_benefits;
+ALTER TABLE card_types
+  DROP COLUMN IF EXISTS price_yearly, DROP COLUMN IF EXISTS is_popular, DROP COLUMN IF EXISTS card_color,
+  DROP COLUMN IF EXISTS icon, DROP COLUMN IF EXISTS tagline_ar, DROP COLUMN IF EXISTS tagline_en;

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
-import { AlertCircle, Plus, Search, UserX } from "lucide-react";
+import { AlertCircle, KeyRound, MailPlus, Pencil, Plus, Search, UserPlus, UserX } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { Avatar } from "@/components/ui/avatar";
@@ -17,17 +17,23 @@ import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useErrorMessage } from "@/hooks/use-error-message";
 import { useAuth } from "@/features/auth/auth-provider";
 import { useRoles } from "@/features/roles/hooks/use-roles";
-import { useUpdateUser, useUsers } from "../hooks/use-users";
+import { useResendInvite, useUpdateUser, useUsers } from "../hooks/use-users";
+import { AddUserDialog } from "./add-user-dialog";
+import { EditUserDialog } from "./edit-user-dialog";
+import { SetPasswordDialog } from "./set-password-dialog";
 import { InviteUserDialog } from "./invite-user-dialog";
+import { inviteToast } from "./invite-toast";
 import { StatusBadge } from "./status-badge";
 
 export function UsersView() {
   const t = useTranslations();
   const format = useFormatter();
   const errorMessage = useErrorMessage();
-  const { can } = useAuth();
+  const { can, user: me } = useAuth();
   const canInvite = can("users.create");
   const canSuspend = can("users.suspend");
+  const canEdit = can("users.edit");
+  const canAddDirect = can("users.addDirect"); // super admin by default
   const canViewRoles = can("roles.view");
 
   const [search, setSearch] = useState("");
@@ -35,6 +41,9 @@ export function UsersView() {
   const [status, setStatus] = useState("");
   const { page, setPage, pageSize, setPageSize } = usePagination("admins");
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [settingPassword, setSettingPassword] = useState(null);
   const debouncedSearch = useDebouncedValue(search);
 
   const { data: roles = [] } = useRoles({ enabled: canViewRoles });
@@ -46,6 +55,13 @@ export function UsersView() {
     status,
   });
   const updateUser = useUpdateUser();
+  const resendInvite = useResendInvite();
+
+  const reinvite = (user) =>
+    resendInvite.mutate(user.id, {
+      onSuccess: (saved) => inviteToast(t, saved),
+      onError: (err) => toast.error(errorMessage(err)),
+    });
 
   const resetPage = (setter) => (e) => {
     setter(e.target.value);
@@ -71,11 +87,21 @@ export function UsersView() {
         title={t("users.title")}
         description={t("users.description")}
         actions={
-          canInvite && (
-            <Button onClick={() => setInviteOpen(true)}>
-              <Plus className="size-4" aria-hidden />
-              {t("users.inviteButton")}
-            </Button>
+          (canInvite || canAddDirect) && (
+            <div className="flex flex-wrap gap-2">
+              {canAddDirect && (
+                <Button variant="secondary" onClick={() => setAddOpen(true)} tooltip={t("users.add.tooltip")}>
+                  <UserPlus className="size-4" aria-hidden />
+                  {t("users.add.button")}
+                </Button>
+              )}
+              {canInvite && (
+                <Button onClick={() => setInviteOpen(true)} tooltip={t("users.invite.tooltip")}>
+                  <Plus className="size-4" aria-hidden />
+                  {t("users.inviteButton")}
+                </Button>
+              )}
+            </div>
           )
         }
       />
@@ -175,7 +201,34 @@ export function UsersView() {
                     <Td className="whitespace-nowrap text-muted">
                       {user.lastLoginAt ? format.relativeTime(new Date(user.lastLoginAt), new Date()) : t("users.never")}
                     </Td>
-                    <Td className="text-end">
+                    <Td className="whitespace-nowrap text-end">
+                      {canInvite && user.status === "invited" && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => reinvite(user)}
+                          loading={resendInvite.isPending && resendInvite.variables === user.id}
+                          tooltip={t("users.resendInviteTooltip")}
+                        >
+                          <MailPlus className="size-4" aria-hidden />
+                          {t("users.resendInvite")}
+                        </Button>
+                      )}
+                      {canAddDirect && user.id !== me?.id && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => setSettingPassword(user)}
+                          aria-label={t("users.setPassword.button", { name: user.name })}
+                        >
+                          <KeyRound className="size-4" aria-hidden />
+                        </Button>
+                      )}
+                      {canEdit && (
+                        <Button variant="ghost" size="icon" onClick={() => setEditing(user)} aria-label={t("users.edit.button", { name: user.name })}>
+                          <Pencil className="size-4" aria-hidden />
+                        </Button>
+                      )}
                       {canSuspend && user.status !== "invited" && (
                         <Button
                           variant="ghost"
@@ -198,6 +251,9 @@ export function UsersView() {
       </Panel>
 
       {canInvite && <InviteUserDialog open={inviteOpen} onClose={() => setInviteOpen(false)} />}
+      {canEdit && <EditUserDialog user={editing} onClose={() => setEditing(null)} />}
+      {canAddDirect && <AddUserDialog open={addOpen} onClose={() => setAddOpen(false)} />}
+      {canAddDirect && <SetPasswordDialog user={settingPassword} onClose={() => setSettingPassword(null)} />}
     </>
   );
 }

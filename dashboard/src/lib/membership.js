@@ -1,7 +1,5 @@
-// Membership periods, in the order forms offer them. Labels: messages membership.periods.<key>.
-export const MEMBERSHIP_PERIODS = ["1_month", "3_months", "1_year", "lifetime"];
-
-const MONTHS = { "1_month": 1, "3_months": 3, "1_year": 12 };
+// Membership periods are data (Administration -> Periods); a card type lists the ones it's offered
+// for in `prices` ({ periodKey, periodName, months, price, discountPercent, finalPrice }).
 
 const toIso = (d) => d.toISOString().slice(0, 10);
 const parse = (iso) => {
@@ -20,12 +18,13 @@ function addMonths(date, months) {
 /**
  * The period a renewal would create, mirroring dashboard-api: it starts the day after the current
  * end date if that hasn't passed, otherwise today, and ends the day before the same date one
- * period later. `today` / `currentEnd` are YYYY-MM-DD. Returns { start, end } (end null = lifetime).
+ * period later. `months` is the period's length (null = never ends). `today` / `currentEnd` are
+ * YYYY-MM-DD. Returns { start, end } (end null = no end date).
  */
-export function nextPeriod(period, { today, currentEnd }) {
+export function nextPeriod(months, { today, currentEnd }) {
   const start = currentEnd && currentEnd >= today ? new Date(parse(currentEnd).getTime() + 86_400_000) : parse(today);
-  if (period === "lifetime") return { start: toIso(start), end: null };
-  const end = addMonths(start, MONTHS[period]);
+  if (!months) return { start: toIso(start), end: null };
+  const end = addMonths(start, months);
   end.setUTCDate(end.getUTCDate() - 1);
   return { start: toIso(start), end: toIso(end) };
 }

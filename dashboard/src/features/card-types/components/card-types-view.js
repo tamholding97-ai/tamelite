@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
-import { AlertCircle, Layers, Pencil, Plus, Trash2 } from "lucide-react";
+import { AlertCircle, Crown, Layers, Pencil, Plus, PowerOff, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -14,7 +14,8 @@ import { StateMessage } from "@/components/ui/state-message";
 import { Table, Td, Th } from "@/components/ui/table";
 import { useErrorMessage } from "@/hooks/use-error-message";
 import { CardTypeBadge } from "@/features/card-requests/components/card-badges";
-import { useCardTypes, useDeleteCardType } from "../hooks/use-card-types";
+import { Link } from "@/i18n/navigation";
+import { useCardTypes, useDeactivateCardType, useUpdateCardType } from "../hooks/use-card-types";
 import { CardTypeDialog } from "./card-type-dialog";
 
 export function CardTypesView() {
@@ -22,24 +23,49 @@ export function CardTypesView() {
   const format = useFormatter();
   const errorMessage = useErrorMessage();
   const { data: cardTypes, isPending, isError, error, refetch } = useCardTypes({ includeInactive: true });
-  const remove = useDeleteCardType();
+  const deactivate = useDeactivateCardType();
+  const update = useUpdateCardType();
 
   const [editing, setEditing] = useState(undefined); // undefined = closed, null = new, object = edit
-  const [deleting, setDeleting] = useState(null);
+  const [deactivating, setDeactivating] = useState(null);
 
-  const usage = (type) => type.memberCount + type.requestCount;
-  const closeDelete = () => {
-    remove.reset();
-    setDeleting(null);
+  const closeDeactivate = () => {
+    deactivate.reset();
+    setDeactivating(null);
   };
-  const confirmDelete = () =>
-    remove.mutate(deleting.id, {
+  const confirmDeactivate = () =>
+    deactivate.mutate(deactivating.id, {
       onSuccess: () => {
-        toast.success(t("cardTypes.deleteDialog.deleted", { name: deleting.name }));
-        closeDelete();
+        toast.success(t("cardTypes.deactivateDialog.done", { name: deactivating.name }));
+        closeDeactivate();
       },
       onError: (err) => toast.error(errorMessage(err)),
     });
+  const activate = (type) =>
+    update.mutate(
+      { id: type.id, isActive: true },
+      {
+        onSuccess: () => toast.success(t("cardTypes.activated", { name: type.name })),
+        onError: (err) => toast.error(errorMessage(err)),
+      },
+    );
+
+  const priceText = (type) => {
+    if (type.isFree) return t("cardTypes.free");
+    if (type.prices.length === 0) return <span className="text-muted">{t("cardTypes.noPrices")}</span>;
+    return (
+      <ul className="flex flex-col gap-0.5 text-[13px]">
+        {type.prices.map((p) => (
+          <li key={p.periodKey}>
+            <span className="text-muted">{p.periodName}:</span>{" "}
+            {p.discountPercent > 0 && <s className="text-muted me-1">{format.number(p.price)}</s>}
+            <span className="font-semibold">{t("cardTypes.qar", { amount: format.number(p.finalPrice) })}</span>
+            {p.discountPercent > 0 && <span className="text-success ms-1 text-xs font-semibold">−{format.number(p.discountPercent)}%</span>}
+          </li>
+        ))}
+      </ul>
+    );
+  };
 
   return (
     <>
@@ -47,10 +73,19 @@ export function CardTypesView() {
         title={t("cardTypes.title")}
         description={t("cardTypes.description")}
         actions={
-          <Button onClick={() => setEditing(null)}>
-            <Plus className="size-4" aria-hidden />
-            {t("cardTypes.addButton")}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href="/subscription-plans"
+              className="inline-flex h-10 items-center gap-2 rounded-[var(--radius-control)] border border-line bg-surface px-4 text-sm font-medium text-ink hover:bg-paper"
+            >
+              <Crown className="size-4" aria-hidden />
+              {t("cardTypes.viewPlans")}
+            </Link>
+            <Button onClick={() => setEditing(null)}>
+              <Plus className="size-4" aria-hidden />
+              {t("cardTypes.addButton")}
+            </Button>
+          </div>
         }
       />
 
@@ -74,7 +109,7 @@ export function CardTypesView() {
             action={<Button onClick={() => setEditing(null)}>{t("cardTypes.addButton")}</Button>}
           />
         ) : (
-          <Table className="min-w-[640px]">
+          <Table className="min-w-[720px]">
             <thead>
               <tr>
                 <Th>{t("cardTypes.columns.name")}</Th>
@@ -90,14 +125,20 @@ export function CardTypesView() {
               {cardTypes.map((type) => (
                 <tr key={type.id} className="hover:bg-paper/50">
                   <Td>
-                    <div className="flex flex-col items-start gap-1">
-                      <CardTypeBadge type={type.key} name={type.name} />
-                      {type.description && <p className="text-[13px] text-muted">{type.description}</p>}
+                    <div className="flex items-start gap-2.5">
+                      <span className="mt-0.5 text-lg leading-none" aria-hidden>
+                        {type.icon || "💳"}
+                      </span>
+                      <div className="flex flex-col items-start gap-1">
+                        <div className="flex items-center gap-2">
+                          <CardTypeBadge type={type.key} name={type.name} />
+                          {type.isPopular && <Badge tone="brand">{t("plans.popular")}</Badge>}
+                        </div>
+                        {(type.tagline || type.description) && <p className="text-[13px] text-muted">{type.tagline || type.description}</p>}
+                      </div>
                     </div>
                   </Td>
-                  <Td className="whitespace-nowrap">
-                    {type.price > 0 ? t("cardTypes.perMonth", { amount: format.number(type.price) }) : t("cardTypes.free")}
-                  </Td>
+                  <Td className="whitespace-nowrap">{priceText(type)}</Td>
                   <Td className="text-end tabular-nums">{format.number(type.memberCount)}</Td>
                   <Td>
                     <Badge tone={type.isActive ? "success" : "neutral"} dot>
@@ -109,15 +150,27 @@ export function CardTypesView() {
                       <Button variant="ghost" size="icon" onClick={() => setEditing(type)} aria-label={`${t("cardTypes.edit")} ${type.name}`}>
                         <Pencil className="size-4" />
                       </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => setDeleting(type)}
-                        aria-label={`${t("cardTypes.delete")} ${type.name}`}
-                        className="text-danger hover:bg-danger-soft"
-                      >
-                        <Trash2 className="size-4" />
-                      </Button>
+                      {type.isActive ? (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => setDeactivating(type)}
+                          aria-label={t("cardTypes.deactivateLabel", { name: type.name })}
+                          className="text-danger hover:bg-danger-soft"
+                        >
+                          <PowerOff className="size-4" />
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => activate(type)}
+                          loading={update.isPending && update.variables?.id === type.id}
+                          aria-label={t("cardTypes.activateLabel", { name: type.name })}
+                        >
+                          <RotateCcw className="size-4" />
+                        </Button>
+                      )}
                     </div>
                   </Td>
                 </tr>
@@ -129,44 +182,21 @@ export function CardTypesView() {
 
       <CardTypeDialog open={editing !== undefined} cardType={editing ?? null} onClose={() => setEditing(undefined)} />
 
-      {deleting && (
+      {deactivating && (
         <Dialog
           open
-          onClose={closeDelete}
-          title={t("cardTypes.deleteDialog.title", { name: deleting.name })}
-          description={
-            usage(deleting) > 0
-              ? t("cardTypes.deleteDialog.inUse", { count: usage(deleting) })
-              : t("cardTypes.deleteDialog.body")
-          }
+          onClose={closeDeactivate}
+          title={t("cardTypes.deactivateDialog.title", { name: deactivating.name })}
+          description={t("cardTypes.deactivateDialog.body", { count: deactivating.memberCount })}
           closeLabel={t("common.close")}
         >
           <div className="flex justify-end gap-2">
-            {usage(deleting) > 0 ? (
-              <>
-                <Button variant="secondary" onClick={closeDelete}>
-                  {t("common.close")}
-                </Button>
-                <Button
-                  onClick={() => {
-                    const type = deleting;
-                    closeDelete();
-                    setEditing(type);
-                  }}
-                >
-                  {t("cardTypes.edit")}
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button variant="secondary" onClick={closeDelete} disabled={remove.isPending}>
-                  {t("common.cancel")}
-                </Button>
-                <Button variant="danger" onClick={confirmDelete} loading={remove.isPending}>
-                  {t("cardTypes.deleteDialog.submit")}
-                </Button>
-              </>
-            )}
+            <Button variant="secondary" onClick={closeDeactivate} disabled={deactivate.isPending}>
+              {t("common.cancel")}
+            </Button>
+            <Button variant="danger" onClick={confirmDeactivate} loading={deactivate.isPending}>
+              {t("cardTypes.deactivateDialog.submit")}
+            </Button>
           </div>
         </Dialog>
       )}

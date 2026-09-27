@@ -5,7 +5,7 @@ import { localized } from "@/lib/locale";
 import { sendMail, type MailResult } from "@/lib/mailer";
 import { generateTemporaryPassword, hashPassword } from "@/lib/password";
 import type { MembershipPeriod } from "@/config/constants";
-import { findCardTypeByKey } from "@/modules/card-types/card-types.repository";
+import { findCardTypeByKey, isPeriodOffered } from "@/modules/card-types/card-types.repository";
 import { requireActiveCardType } from "@/modules/card-types/card-types.service";
 import { findMemberConflict, lockMember, setTemporaryPassword } from "@/modules/members/members.repository";
 import { startMembershipPeriod } from "@/modules/membership/membership.repository";
@@ -85,7 +85,7 @@ const present = (row: CardRequestRow, locale: Locale): CardRequest => ({
     row.status === "approved" &&
     row.member_must_change_password === true &&
     row.member_status !== null &&
-    row.member_status !== "deactivated",
+    row.member_status !== "deactivated" && row.member_status !== "deleted",
 });
 
 const deletedError = () => new AppError("CARD_REQUEST_DELETED", "This card request has been deleted");
@@ -102,18 +102,21 @@ export async function getCardRequest(id: string, locale: Locale) {
 }
 
 /**
- * A free card type (price 0) never expires: its membership is always lifetime and no period is
- * chosen. Paid card types need a period.
+ * A free card type has no period ("none") and never expires, so no period is chosen. Paid card
+ * types need one of the periods they're offered for.
  */
-function periodFor(cardType: { price: string | number }, chosen: MembershipPeriod | undefined): MembershipPeriod {
-  if (Number(cardType.price) === 0) return "lifetime";
+async function periodFor(cardType: { key: string; is_free: boolean }, chosen: MembershipPeriod | undefined): Promise<MembershipPeriod> {
+  if (cardType.is_free) return "none";
   if (!chosen) throw new AppError("MEMBERSHIP_PERIOD_REQUIRED", "Choose a membership period for a paid card type");
+  if (!(await isPeriodOffered(cardType.key, chosen))) {
+    throw new AppError("MEMBERSHIP_PERIOD_NOT_OFFERED", "This card type isn't offered for that period");
+  }
   return chosen;
 }
 
 export async function addCardRequest(input: CreateCardRequestBody, requestedBy: string, locale: Locale) {
   const cardType = await requireActiveCardType(input.cardType);
-  const membershipPeriod = periodFor(cardType, input.membershipPeriod);
+  const membershipPeriod = await periodFor(cardType, input.membershipPeriod);
   if (input.memberId && !(await memberExists(input.memberId))) {
     throw new AppError("MEMBER_NOT_FOUND", "Member not found");
   }
@@ -148,7 +151,7 @@ export async function editCardRequest(id: string, input: UpdateCardRequestBody, 
     // A type the request already has stays allowed even if it has since been deactivated
     const cardType = input.cardType !== request.card_type ? await requireActiveCardType(input.cardType) : await findCardTypeByKey(input.cardType, tx);
     if (!cardType) throw new AppError("CARD_TYPE_NOT_FOUND", "Card type not found");
-    const membershipPeriod = periodFor(cardType, input.membershipPeriod);
+    const membershipPeriod = await periodFor(cardType!, input.membershipPeriod);
 
     const member = await findMemberConflict(input.email, input.phone, request.member_id, tx);
     if (member.email) throw CONFLICTS.memberEmail();
@@ -214,7 +217,7 @@ export async function reviewCardRequest(
       startMembershipPeriod({ memberId, period, source: "approval", createdBy: reviewerId, cardRequestId: id }, tx);
 
     const existing = request.member_id ? await lockMemberById(request.member_id, tx) : null;
-    if (request.member_id && (!existing || existing.status === "deactivated")) {
+    if (request.member_id && (!existing || existing.status === "deactivated" || existing.status === "deleted")) {
       throw new AppError("MEMBER_NOT_FOUND", "Member not found");
     }
 
@@ -272,7 +275,8 @@ export async function reviewCardRequest(
         cardTypeNameEn: row.card_type_name_en ?? row.card_type,
         cardTypeNameAr: row.card_type_name_ar ?? row.card_type,
         cardNumber: outcome.member.cardNumber,
-        validUntil: outcome.membership?.endDate ?? null,
+        // Free cards have no period: the email doesn't mention an end date
+        validUntil: outcome.membership?.endDate ?? (outcome.membership ? undefined : null),
       }),
     );
     emailDelivery = result.sent ? { sent: true, error: null } : { sent: false, error: result.reason };
@@ -314,7 +318,7 @@ export async function resendTemporaryPassword(id: string): Promise<ResendPasswor
     }
     const found = await lockMember(request.member_id, tx);
     if (!found) throw new AppError("MEMBER_NOT_FOUND", "Member not found");
-    if (found.status === "deactivated") throw new AppError("MEMBER_DEACTIVATED", "This member has been deactivated");
+    if (found.status === "deactivated" || found.status === "deleted") throw new AppError("MEMBER_DEACTIVATED", "This member has been deactivated");
     if (!found.must_change_password) {
       throw new AppError("PASSWORD_ALREADY_CHANGED", "The member has already replaced their temporary password");
     }

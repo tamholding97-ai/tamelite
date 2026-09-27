@@ -8,7 +8,8 @@ import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/input";
 import { useErrorMessage } from "@/hooks/use-error-message";
-import { MEMBERSHIP_PERIODS, nextPeriod, todayIso } from "@/lib/membership";
+import { nextPeriod, todayIso } from "@/lib/membership";
+import { useCardTypes } from "@/features/card-types/hooks/use-card-types";
 import { useRenewMember } from "../hooks/use-members";
 
 const dayFormat = { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" };
@@ -24,15 +25,20 @@ export function RenewDialog({ member, onClose }) {
   const errorMessage = useErrorMessage();
   const renew = useRenewMember();
   const [period, setPeriod] = useState("");
+  const { data: cardTypes } = useCardTypes({ includeInactive: true, enabled: Boolean(member) });
+  // The periods the member's card type is offered for now, with their prices
+  const offered = cardTypes?.find((c) => c.key === member?.cardType)?.prices ?? [];
 
   useEffect(() => {
-    // Start from the member's current period (a renewal usually repeats it)
-    if (member) setPeriod(member.membershipPeriod && member.membershipPeriod !== "lifetime" ? member.membershipPeriod : "");
-  }, [member]);
+    // Start from the member's current period if it's still offered (a renewal usually repeats it)
+    if (member) setPeriod(offered.some((p) => p.periodKey === member.membershipPeriod) ? member.membershipPeriod : "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- offered is derived from cardTypes
+  }, [member, cardTypes]);
 
   if (!member) return null;
 
-  const preview = period ? nextPeriod(period, { today: todayIso(), currentEnd: member.membershipEnd }) : null;
+  const chosen = offered.find((p) => p.periodKey === period);
+  const preview = chosen ? nextPeriod(chosen.months, { today: todayIso(), currentEnd: member.membershipEnd }) : null;
   const day = (iso) => format.dateTime(toDate(iso), dayFormat);
 
   const close = () => {
@@ -66,9 +72,9 @@ export function RenewDialog({ member, onClose }) {
         <Field label={t("membership.fields.period")} htmlFor="renew-period">
           <Select id="renew-period" value={period} onChange={(e) => setPeriod(e.target.value)}>
             <option value="">{t("membership.choosePeriod")}</option>
-            {MEMBERSHIP_PERIODS.map((p) => (
-              <option key={p} value={p}>
-                {t(`membership.periods.${p}`)}
+            {offered.map((p) => (
+              <option key={p.periodKey} value={p.periodKey}>
+                {p.periodName} · {t("cardTypes.qar", { amount: format.number(p.finalPrice) })}
               </option>
             ))}
           </Select>
@@ -81,7 +87,7 @@ export function RenewDialog({ member, onClose }) {
             </div>
             <div>
               <dt className="text-xs text-muted">{t("membership.fields.newEnd")}</dt>
-              <dd className="font-medium">{preview.end ? day(preview.end) : t("membership.periods.lifetime")}</dd>
+              <dd className="font-medium">{preview.end ? day(preview.end) : t("membership.noEnd")}</dd>
             </div>
           </dl>
         )}
@@ -89,7 +95,7 @@ export function RenewDialog({ member, onClose }) {
           <Button variant="secondary" onClick={close} disabled={renew.isPending}>
             {t("common.cancel")}
           </Button>
-          <Button onClick={confirm} loading={renew.isPending} disabled={!period}>
+          <Button onClick={confirm} loading={renew.isPending} disabled={!chosen}>
             {t("members.renew.submit")}
           </Button>
         </div>

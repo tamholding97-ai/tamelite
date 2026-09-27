@@ -78,7 +78,7 @@ export async function touchDevice(memberId: string, device: { deviceId: string; 
 /** Stop sending to the member's devices (sign-out), optionally except one. */
 export async function deactivateMemberDevices(
   memberId: string,
-  reason: "logout" | "signed_out",
+  reason: "logout" | "signed_out" | "account_closed",
   q: Queryable,
   only: { deviceId?: string | null; exceptDeviceId?: string | null } = {},
 ) {

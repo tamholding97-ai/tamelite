@@ -28,6 +28,7 @@
       "certificates": "Certificates",
       "campaigns": "Campaigns & Notifications",
       "subscriptionPlans": "Subscription Plans",
+      "periods": "Periods",
       "payments": "Payments",
       "users": "Users",
       "settings": "General Settings",
@@ -122,6 +123,15 @@
       "symbol": "A symbol, e.g. ! @ # ?",
       "met": "(done)",
       "notMet": "(missing)"
+    },
+    "invite": {
+      "title": "Welcome to TAM Elite",
+      "subtitle": "Set a password to activate your admin account.",
+      "submit": "Activate my account",
+      "doneTitle": "Your account is ready",
+      "done": "Sign in with your email and the password you just set.",
+      "invalidTitle": "This invitation doesn't work",
+      "invalid": "It has expired, was already used, or a newer invitation was sent. Ask the admin who invited you to resend it, or use \"Send a new link\" with your email."
     }
   },
   "validation": {
@@ -184,7 +194,16 @@
     "PASSWORD_UNCHANGED": "The new password must be different from the current one.",
     "WEAK_PASSWORD": "Use a stronger password (see the checklist).",
     "RESET_LINK_INVALID": "This link has expired or was already used. Ask for a new one.",
-    "EMAIL_OR_PHONE_REQUIRED": "Enter an email or a mobile number."
+    "EMAIL_OR_PHONE_REQUIRED": "Enter an email or a mobile number.",
+    "INVITE_LINK_INVALID": "This invitation has expired or was already used. Ask for a new one.",
+    "MEMBER_DELETED": "This member deleted their account in the app. They can register again with the same email or number.",
+    "FREE_CARD_NO_RENEWAL": "Free cards have no period, so there's nothing to renew.",
+    "BENEFIT_NOT_FOUND": "This benefit no longer exists.",
+    "PERIOD_NOT_FOUND": "That period doesn't exist or is inactive.",
+    "PERIOD_ALREADY_EXISTS": "A period with this length already exists.",
+    "PERIOD_IS_SYSTEM": "This period is used by free cards and can't be changed.",
+    "PRICE_REQUIRED": "Offer the card for at least one period, or make it free.",
+    "MEMBERSHIP_PERIOD_NOT_OFFERED": "This card type isn't offered for that period."
   },
   "overview": {
     "loadFailed": "Overview didn't load",
@@ -268,10 +287,39 @@
     },
     "invite": {
       "title": "Invite admin",
-      "description": "They'll get an email with a link to set their password.",
+      "description": "They'll get an email with a link to set their password (valid 48 hours).",
       "chooseRole": "Choose a role",
       "submit": "Send invite",
-      "sent": "Invite sent to {email}"
+      "sent": "Invitation emailed to {email}",
+      "notConfigured": "{email} was invited, but email isn't set up on the server, so no invitation was sent. Use Resend invite once email works.",
+      "failed": "{email} was invited, but the invitation email couldn't be sent. Try Resend invite.",
+      "tooltip": "Email them a link to set their own password"
+    },
+    "resendInvite": "Resend invite",
+    "resendInviteTooltip": "Email a new link to set their password (the old link stops working)",
+    "edit": {
+      "button": "Edit {name}",
+      "title": "Edit admin",
+      "description": "Correct their name or the email they sign in with.",
+      "invitedHint": "Changing the email sends the invitation to the new address; the old link stops working.",
+      "saved": "{name} was updated"
+    },
+    "add": {
+      "button": "Add admin",
+      "tooltip": "Create an admin with a password you choose; they can sign in right away (no email)",
+      "title": "Add admin",
+      "description": "They can sign in right away with this email and password. Nothing is emailed.",
+      "submit": "Add admin",
+      "shareHint": "Share the password with them privately. They can change it any time from their name at the top right → Change password.",
+      "done": "{name} can now sign in with {email} and the password you set."
+    },
+    "setPassword": {
+      "button": "Set a new password for {name}",
+      "title": "New password for {name}",
+      "description": "They'll be signed out everywhere and must sign in with this password.",
+      "submit": "Set password",
+      "done": "{name}'s password was changed. They've been signed out everywhere.",
+      "doneActivated": "{name} can now sign in with this password (their invitation is no longer needed)."
     }
   },
   "roles": {
@@ -485,7 +533,8 @@
       "waiting": "Waiting",
       "suspended": "Suspended",
       "deactivated": "Deactivated",
-      "expired": "Expired"
+      "expired": "Expired",
+      "deleted": "Deleted"
     },
     "source": {
       "mobile_app": "Mobile app",
@@ -529,7 +578,7 @@
       },
       "deactivate": {
         "title": "Deactivate {name}?",
-        "body": "This closes {name}'s membership. Nothing is deleted: the record is kept (filter by Deactivated to see it) and their email and mobile number become free to register again. You can reactivate them later.",
+        "body": "{name} won't be able to sign in or use their membership. Nothing is deleted: the record is kept (filter by Deactivated to see it), and their email and mobile number stay reserved for them. You can reactivate them later.",
         "submit": "Deactivate",
         "done": "{name} deactivated"
       },
@@ -542,11 +591,12 @@
     },
     "all": "All",
     "tabTooltips": {
-      "all": "All members except deactivated ones",
+      "all": "All members except deactivated and deleted ones",
       "active": "Members whose card is in use",
       "suspended": "Temporarily blocked by an admin",
       "expired": "Membership ended without renewal",
-      "deactivated": "Closed memberships, kept for the record"
+      "deactivated": "Turned off by a super admin; they keep their email and number and can be reactivated",
+      "deleted": "Members who deleted their account in the app; kept for the record"
     },
     "statusChangedAutomatically": "automatically · {date}",
     "renew": {
@@ -564,7 +614,8 @@
       "underAMinute": "< 1 min",
       "timeOnAppHelp": "Total time the member has had the app open, as reported by the app."
     },
-    "emailOrPhone": "Enter an email or a mobile number."
+    "emailOrPhone": "Enter an email or a mobile number.",
+    "closedByMember": "deleted in the app · {date}"
   },
   "cardTypes": {
     "title": "Card Types",
@@ -574,11 +625,9 @@
     "empty": "No card types yet",
     "emptyHint": "Add the first card type so admins can request cards.",
     "free": "Free",
-    "perMonth": "{amount} QAR / month",
     "active": "Active",
     "inactive": "Inactive",
     "edit": "Edit",
-    "delete": "Delete",
     "columns": {
       "name": "Card type",
       "price": "Price",
@@ -590,9 +639,12 @@
       "nameAr": "Name (Arabic)",
       "descriptionEn": "Description (English)",
       "descriptionAr": "Description (Arabic)",
-      "price": "Monthly price (QAR)",
-      "priceHint": "Use 0 for a free card.",
-      "isActive": "Active: can be chosen for new card requests"
+      "isActive": "Active: can be chosen for new card requests",
+      "taglineEn": "Short line (English)",
+      "taglineAr": "Short line (Arabic)",
+      "icon": "Icon",
+      "cardColor": "Card colour",
+      "isPopular": "Mark as Popular (shown on the plans page and in the app)"
     },
     "add": {
       "title": "Add card type",
@@ -604,12 +656,38 @@
       "submit": "Save changes",
       "saved": "{name} saved"
     },
-    "deleteDialog": {
-      "title": "Delete {name}?",
-      "body": "No member or card request uses this card type. Deleting it can't be undone.",
-      "inUse": "{count, plural, one {# member or card request uses} other {# members and card requests use}} this card type, so it can't be deleted. Make it inactive instead.",
-      "submit": "Delete",
-      "deleted": "{name} deleted"
+    "viewPlans": "Subscription Plans",
+    "activated": "{name} is active again",
+    "deactivateLabel": "Deactivate {name}",
+    "activateLabel": "Activate {name}",
+    "deactivateDialog": {
+      "title": "Deactivate {name}?",
+      "body": "It won't be offered for new cards or in the app. {count, plural, =0 {No member holds it.} one {The # member who holds it keeps it.} other {The # members who hold it keep it.}} Nothing is deleted, and you can activate it again at any time.",
+      "submit": "Deactivate",
+      "done": "{name} deactivated"
+    },
+    "qar": "{amount} QAR",
+    "fromPrice": "from {amount} QAR",
+    "noPrices": "No prices set",
+    "pricing": {
+      "title": "Price",
+      "isFree": "Free card (no period, no price, never expires)",
+      "freeHint": "Free cards have no period and don't expire.",
+      "hint": "Tick each period this card is offered for. Enter the actual price and a discount % or the discounted price — the other is worked out.",
+      "noPeriods": "No active periods. Add one in Periods first.",
+      "period": "Period",
+      "price": "Actual price (QAR)",
+      "discount": "Discount",
+      "finalPrice": "Discounted price (QAR)",
+      "offerLabel": "Offer for {period}",
+      "priceLabel": "Actual price for {period}",
+      "discountLabel": "Discount % for {period}",
+      "finalPriceLabel": "Discounted price for {period}",
+      "youSave": "Members save {amount} QAR",
+      "needOne": "Offer the card for at least one period, or make it free.",
+      "priceInvalid": "Enter a price",
+      "discountInvalid": "0 to 100%",
+      "finalTooHigh": "Can't be more than the actual price"
     }
   },
   "membership": {
@@ -617,7 +695,9 @@
       "1_month": "1 month",
       "3_months": "3 months",
       "1_year": "1 year",
-      "lifetime": "Lifetime"
+      "lifetime": "Lifetime",
+      "none": "No period",
+      "6_months": "6 months"
     },
     "fields": {
       "period": "Membership period",
@@ -632,7 +712,8 @@
     "range": "{start} – {end}",
     "since": "From {start}",
     "noEnd": "No end date",
-    "freeIsLifetime": "Free cards don't expire: this membership is lifetime, so no period is needed."
+    "freeNoPeriod": "Free cards have no period and don't expire, so no period is needed.",
+    "noExpiry": "Doesn't expire"
   },
   "notificationsPage": {
     "title": "Notifications",
@@ -710,5 +791,107 @@
   },
   "phoneInput": {
     "countryCode": "Country code"
+  },
+  "plans": {
+    "title": "Subscription Plans",
+    "description": "TAM Elite membership tiers — prices in Qatari Riyals.",
+    "save": "Save {percent}%",
+    "allQar": "All prices in QAR",
+    "free": "Free",
+    "popular": "Popular",
+    "activeCardsShort": "active cards",
+    "activeCards": "Active cards",
+    "expiredCards": "Expired",
+    "membershipTitle": "{name} Membership",
+    "editPlan": "Edit plan",
+    "noDescription": "No description yet — use Edit plan to add one.",
+    "includedBenefits": "Included benefits",
+    "noBenefits": "No benefits listed yet.",
+    "inactiveBenefits": "{count, plural, one {# inactive benefit} other {# inactive benefits}}",
+    "loadFailed": "Plans didn't load",
+    "empty": "No active card types",
+    "emptyHint": "Add or activate a card type to see it here.",
+    "goToCardTypes": "Go to Card Types",
+    "cardPreview": "{name} card preview",
+    "cardMember": "{name} Member",
+    "cardHolderLabel": "Card holder",
+    "cardHolderSample": "Member Name",
+    "validThru": "Valid thru",
+    "noPeriod": "No period",
+    "benefit": {
+      "add": "Add benefit",
+      "addTitle": "Add a benefit to {plan}",
+      "editTitle": "Edit benefit",
+      "icon": "Icon",
+      "titleEn": "Title (English)",
+      "titleAr": "Title (Arabic)",
+      "detailEn": "Detail (English)",
+      "detailAr": "Detail (Arabic)",
+      "added": "{title} added",
+      "saved": "{title} saved",
+      "editLabel": "Edit {title}",
+      "deactivateLabel": "Deactivate {title}",
+      "reactivateLabel": "Activate {title} again",
+      "deactivated": "{title} deactivated (kept, not deleted)",
+      "reactivated": "{title} is active again"
+    },
+    "periodTabs": "Period",
+    "upTo": "up to −{percent}%",
+    "notOffered": "Not offered for {period}",
+    "perPeriod": "QAR / {period}",
+    "qar": "{amount} QAR",
+    "pricesTitle": "Prices",
+    "freeNoPeriod": "Free: no period, no price, never expires.",
+    "noPrices": "No prices set yet — use Edit plan to add them."
+  },
+  "periods": {
+    "title": "Periods",
+    "description": "The membership lengths card types are offered for. Set each card type's price per period in Card Types.",
+    "addButton": "Add period",
+    "loadFailed": "Periods didn't load",
+    "empty": "No periods yet",
+    "emptyHint": "Add a period such as 1 month or 1 year, then give card types a price for it.",
+    "active": "Active",
+    "inactive": "Inactive",
+    "neverEnds": "Never ends",
+    "months": "{count, plural, one {# month} other {# months}}",
+    "activated": "{name} is active again",
+    "editLabel": "Edit {name}",
+    "deactivateLabel": "Deactivate {name}",
+    "activateLabel": "Activate {name}",
+    "columns": {
+      "name": "Period",
+      "length": "Length",
+      "plans": "Card types offering it",
+      "members": "Members on it",
+      "status": "Status"
+    },
+    "fields": {
+      "nameEn": "Name (English)",
+      "nameAr": "Name (Arabic)",
+      "months": "Length in months",
+      "monthsHint": "1 to 120 months (12 = 1 year).",
+      "monthsChangeHint": "A new length applies to periods started from now on; members keep their current end dates.",
+      "monthsInvalid": "Enter a whole number of months from 1 to 120",
+      "neverEnds": "Never ends (no end date)",
+      "isActive": "Active: can be offered on card types"
+    },
+    "add": {
+      "title": "Add period",
+      "description": "Card types can then be offered for it, each with its own price and discount.",
+      "submit": "Add period",
+      "saved": "{name} added"
+    },
+    "editDialog": {
+      "title": "Edit {name}",
+      "submit": "Save changes",
+      "saved": "{name} saved"
+    },
+    "deactivateDialog": {
+      "title": "Deactivate {name}?",
+      "body": "It won't be offered for new cards, renewals or in the app ({plans, plural, =0 {no card type offers it} one {# card type offers it now} other {# card types offer it now}}). {members, plural, =0 {No member is on it.} one {The # member on it keeps it until it ends.} other {The # members on it keep it until it ends.}} Nothing is deleted, and you can activate it again at any time.",
+      "submit": "Deactivate",
+      "done": "{name} deactivated"
+    }
   }
 }

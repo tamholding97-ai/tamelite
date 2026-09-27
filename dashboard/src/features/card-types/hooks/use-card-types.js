@@ -19,6 +19,7 @@ function useCardTypeMutation(mutationFn) {
     mutationFn,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["card-types"] });
+      queryClient.invalidateQueries({ queryKey: ["subscription-plans"] });
       queryClient.invalidateQueries({ queryKey: ["overview"] });
     },
   });
@@ -26,4 +27,11 @@ function useCardTypeMutation(mutationFn) {
 
 export const useCreateCardType = () => useCardTypeMutation(cardTypesService.create);
 export const useUpdateCardType = () => useCardTypeMutation(({ id, ...payload }) => cardTypesService.update(id, payload));
-export const useDeleteCardType = () => useCardTypeMutation((id) => cardTypesService.remove(id));
+export const useDeactivateCardType = () => useCardTypeMutation((id) => cardTypesService.deactivate(id));
+export const useAddBenefit = () => useCardTypeMutation(({ cardTypeId, ...payload }) => cardTypesService.addBenefit(cardTypeId, payload));
+export const useUpdateBenefit = () => useCardTypeMutation(({ id, ...payload }) => cardTypesService.updateBenefit(id, payload));
+
+export function useSubscriptionPlans() {
+  const locale = useLocale();
+  return useQuery({ queryKey: ["subscription-plans", locale], queryFn: cardTypesService.plans });
+}

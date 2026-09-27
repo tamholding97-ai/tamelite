@@ -45,9 +45,18 @@ export async function setPassword(id: string, passwordHash: string, q: Queryable
   );
 }
 
-/** A new reset link replaces the admin's earlier unused ones. */
+/** Unused links (reset or invite) stop working, e.g. after the admin's email changed. */
+export async function invalidatePasswordLinks(userId: string, q: Queryable = db) {
+  await q.query(
+    `UPDATE admin_password_resets SET invalidated_at = now()
+     WHERE user_id = $1 AND used_at IS NULL AND invalidated_at IS NULL`,
+    [userId],
+  );
+}
+
+/** A new link (reset or invite) replaces the admin's earlier unused ones. */
 export async function insertPasswordReset(
-  row: { userId: string; tokenHash: string; ip: string; minutes: number },
+  row: { userId: string; tokenHash: string; ip: string | null; minutes: number; purpose?: "reset" | "invite"; sentBy?: string | null },
   q: Queryable = db,
 ) {
   await q.query(
@@ -56,17 +65,17 @@ export async function insertPasswordReset(
     [row.userId],
   );
   await q.query(
-    `INSERT INTO admin_password_resets (user_id, token_hash, requested_ip, expires_at)
-     VALUES ($1, $2, $3, now() + make_interval(mins => $4))`,
-    [row.userId, row.tokenHash, row.ip, row.minutes],
+    `INSERT INTO admin_password_resets (user_id, token_hash, requested_ip, expires_at, purpose, sent_by)
+     VALUES ($1, $2, $3, now() + make_interval(mins => $4), $5, $6)`,
+    [row.userId, row.tokenHash, row.ip, row.minutes, row.purpose ?? "reset", row.sentBy ?? null],
   );
 }
 
 /** The reset link's row and its admin, locked, if it can still be used. */
 export function findUsableReset(tokenHash: string, q: Queryable) {
   return q
-    .query<{ id: string; user_id: string; status: string }>(
-      `SELECT r.id, r.user_id, u.status
+    .query<{ id: string; user_id: string; status: string; purpose: "reset" | "invite" }>(
+      `SELECT r.id, r.user_id, u.status, r.purpose
        FROM admin_password_resets r JOIN users u ON u.id = r.user_id
        WHERE r.token_hash = $1 AND r.used_at IS NULL AND r.invalidated_at IS NULL AND r.expires_at > now()
        FOR UPDATE OF r`,
@@ -77,4 +86,8 @@ export function findUsableReset(tokenHash: string, q: Queryable) {
 
 export async function markResetUsed(id: string, q: Queryable) {
   await q.query(`UPDATE admin_password_resets SET used_at = now() WHERE id = $1`, [id]);
+}
+
+export async function activateUser(id: string, q: Queryable) {
+  await q.query(`UPDATE users SET status = 'active' WHERE id = $1 AND status = 'invited'`, [id]);
 }

@@ -10,6 +10,7 @@ const SELECT = `
          ct.name_en AS card_type_name_en, ct.name_ar AS card_type_name_ar,
          m.card_activated_at, m.must_change_password, m.created_at,
          m.status_changed_at, m.status_changed_by, sc.name AS status_changed_by_name,
+         m.closed_by_member_at, m.close_reason,
          m.card_number, m.membership_period, m.membership_start::text AS membership_start,
          m.membership_end::text AS membership_end, (m.membership_end - CURRENT_DATE) AS days_left,
          m.last_active_at, m.app_time_seconds::int AS app_time_seconds
@@ -24,7 +25,7 @@ const SORT_SQL: Record<ListMembersQuery["sortBy"], string> = {
   cardType: "ct.sort_order",
   membershipStart: "m.membership_start",
   membershipEnd: "COALESCE(m.membership_end, 'infinity'::date)", // lifetime sorts last
-  status: "CASE m.status WHEN 'active' THEN 1 WHEN 'waiting' THEN 2 WHEN 'suspended' THEN 3 WHEN 'expired' THEN 4 ELSE 5 END",
+  status: "CASE m.status WHEN 'active' THEN 1 WHEN 'waiting' THEN 2 WHEN 'suspended' THEN 3 WHEN 'expired' THEN 4 WHEN 'deactivated' THEN 5 ELSE 6 END",
   source: "m.source",
   lastActive: "m.last_active_at",
   timeOnApp: "m.app_time_seconds",
@@ -47,7 +48,7 @@ export async function listMembers(filters: ListMembersQuery) {
     q.values.push(filters.status);
     q.where.push(`m.status = $${q.values.length}`);
   } else {
-    q.where.push(`m.status <> 'deactivated'`); // deactivated members only when asked for
+    q.where.push(`m.status NOT IN ('deactivated', 'deleted')`); // deactivated and deleted members only when asked for
   }
   if (filters.source) {
     q.values.push(filters.source);
@@ -75,7 +76,7 @@ export async function findMemberConflict(email: string | null, phone: string | n
     `SELECT bool_or($1::text IS NOT NULL AND lower(email) = lower($1)) AS email,
             bool_or($2::text IS NOT NULL AND ${PHONE_KEY("phone")} = ${PHONE_KEY("$2")}) AS phone
      FROM members
-     WHERE status <> 'deactivated' AND ($3::uuid IS NULL OR id <> $3)
+     WHERE status <> 'deleted' AND ($3::uuid IS NULL OR id <> $3)
        AND (($1::text IS NOT NULL AND lower(email) = lower($1)) OR ($2::text IS NOT NULL AND ${PHONE_KEY("phone")} = ${PHONE_KEY("$2")}))`,
     [email, phone, exceptId],
     q,
@@ -129,6 +130,7 @@ export async function setMemberStatus(id: string, status: MemberStatus, changedB
     `UPDATE members
      SET status = CASE WHEN $2 = 'active' AND membership_end < CURRENT_DATE THEN 'expired' ELSE $2 END,
          status_changed_at = now(), status_changed_by = $3,
+
          card_activated_at = CASE WHEN $2 = 'active' AND plan IS NOT NULL
                                   THEN COALESCE(card_activated_at, now()) ELSE card_activated_at END
      WHERE id = $1`,

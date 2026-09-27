@@ -30,7 +30,7 @@ import { EndDateCell, MembershipCell } from "./membership-cell";
 import { MemberStatusDialog } from "./member-status-dialog";
 import { RenewDialog } from "./renew-dialog";
 
-const STATUS_TONES = { active: "success", waiting: "warning", suspended: "danger", expired: "warning", deactivated: "neutral" };
+const STATUS_TONES = { active: "success", waiting: "warning", suspended: "danger", expired: "warning", deactivated: "neutral", deleted: "neutral" };
 const SOURCE_ICONS = { mobile_app: Smartphone, admin_request: UserPlus };
 const NO_FILTERS = { name: "", email: "", phone: "", cardNumber: "", cardType: "", source: "", dateFrom: "", dateTo: "" };
 const dateFormat = { month: "short", day: "numeric", year: "numeric" };
@@ -44,7 +44,7 @@ export function MembersView() {
   const { can } = useAuth();
   const canManage = can("members.manage"); // super admin only by default
   // Like Card Requests: "All" leaves out deactivated members, which only managers can list
-  const statusTabs = ["", "active", "suspended", "expired", ...(canManage ? ["deactivated"] : [])];
+  const statusTabs = ["", "active", "suspended", "expired", ...(canManage ? ["deactivated", "deleted"] : [])];
 
   const [status, setStatus] = useState("");
   const [sort, setSort] = useState({ by: "createdAt", dir: "asc" }); // oldest first, like Card Requests
@@ -186,7 +186,7 @@ export function MembersView() {
               <tbody>
                 {data.items.map((member) => {
                   const SourceIcon = SOURCE_ICONS[member.source] ?? Smartphone;
-                  const changed = member.statusChangedAt && ["suspended", "expired", "deactivated"].includes(member.status);
+                  const changed = member.statusChangedAt && ["suspended", "expired", "deactivated", "deleted"].includes(member.status);
                   return (
                     <tr key={member.id} className="group hover:bg-paper/50">
                       <Td>
@@ -221,7 +221,9 @@ export function MembersView() {
                         </Badge>
                         {changed && (
                           <p className="mt-1 whitespace-nowrap text-xs text-muted">
-                            {member.statusChangedBy
+                            {member.closedByMember
+                              ? t("members.closedByMember", { date: format.dateTime(new Date(member.statusChangedAt), dateFormat) })
+                              : member.statusChangedBy
                               ? t("members.statusChangedBy", {
                                   name: member.statusChangedBy.name,
                                   date: format.dateTime(new Date(member.statusChangedAt), dateFormat),
@@ -255,6 +257,7 @@ export function MembersView() {
                       {canManage && (
                         <Td className={cn(STICKY_END, "bg-surface group-hover:bg-[color-mix(in_srgb,var(--color-paper)_50%,var(--color-surface))]")}>
                           <MemberActions
+                            freeCard={cardTypes.some((c) => c.key === member.cardType && c.isFree)}
                             member={member}
                             onEdit={() => setEditing(member)}
                             onRenew={() => setRenewing(member)}
@@ -288,10 +291,12 @@ export function MembersView() {
  * Edit, Renew, Suspend / Reactivate, Deactivate.
  * Expired: Renew brings them back. Deactivated: only Reactivate.
  */
-function MemberActions({ member, onEdit, onRenew, onStatus }) {
+function MemberActions({ member, freeCard, onEdit, onRenew, onStatus }) {
   const t = useTranslations("members.actions");
   const icon = "size-4";
 
+  // Deleted by the member in the app: kept for the record, nothing to change
+  if (member.status === "deleted") return null;
   if (member.status === "deactivated") {
     return (
       <div className="flex justify-end">
@@ -302,7 +307,8 @@ function MemberActions({ member, onEdit, onRenew, onStatus }) {
       </div>
     );
   }
-  const canRenew = Boolean(member.cardType) && member.membershipPeriod !== "lifetime";
+  // Lifetime memberships and free cards (no period) have nothing to renew
+  const canRenew = Boolean(member.cardType) && !freeCard && !["lifetime", "none"].includes(member.membershipPeriod);
   return (
     <div className="flex items-center justify-end gap-1">
       <Button variant="ghost" size="icon" onClick={onEdit} aria-label={t("edit", { name: member.name })}>

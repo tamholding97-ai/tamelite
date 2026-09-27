@@ -154,7 +154,7 @@ export async function markReviewed(
 }
 
 export function memberExists(id: string) {
-  return queryOne<{ id: string }>(`SELECT id FROM members WHERE id = $1 AND status <> 'deactivated'`, [id]);
+  return queryOne<{ id: string }>(`SELECT id FROM members WHERE id = $1 AND status NOT IN ('deactivated', 'deleted')`, [id]);
 }
 
 type MemberLookup = { id: string; name: string; email: string; status: string };

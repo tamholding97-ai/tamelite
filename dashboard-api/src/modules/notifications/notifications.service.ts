@@ -126,7 +126,7 @@ async function checkAudience(a: AudienceQuery) {
   if (a.audience === "member") {
     const member = await findMemberForAudience(a.memberId!);
     if (!member) throw new AppError("MEMBER_NOT_FOUND", "Member not found");
-    if (member.status === "suspended" || member.status === "deactivated") {
+    if (member.status === "suspended" || member.status === "deactivated" || member.status === "deleted") {
       throw new AppError("MEMBER_CANNOT_RECEIVE", "Suspended and deactivated members don't receive notifications");
     }
   }

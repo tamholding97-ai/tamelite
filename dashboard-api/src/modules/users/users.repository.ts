@@ -58,10 +58,39 @@ export async function insertInvitedUser(input: { name: string; email: string; ro
   return row!.id;
 }
 
-export async function updateUser(id: string, changes: { status?: UserStatus; roleId?: string }, q: Queryable = db) {
+/** An admin added with a password: active right away. */
+export async function insertActiveUser(input: { name: string; email: string; roleId: string; passwordHash: string }) {
+  const row = await queryOne<{ id: string }>(
+    `INSERT INTO users (name, email, role_id, status, password_hash, password_changed_at)
+     VALUES ($1, lower($2), $3, 'active', $4, now()) RETURNING id`,
+    [input.name, input.email, input.roleId, input.passwordHash],
+  );
+  return row!.id;
+}
+
+/**
+ * A new password set by the super admin: the admin's earlier sign-ins end (password_changed_at),
+ * and an invited admin becomes active.
+ */
+export async function setUserPassword(id: string, passwordHash: string, q: Queryable = db) {
   await q.query(
-    `UPDATE users SET status = COALESCE($2, status), role_id = COALESCE($3, role_id) WHERE id = $1`,
-    [id, changes.status ?? null, changes.roleId ?? null],
+    `UPDATE users SET password_hash = $2, password_changed_at = now(),
+                      status = CASE WHEN status = 'invited' THEN 'active' ELSE status END
+     WHERE id = $1`,
+    [id, passwordHash],
+  );
+}
+
+export async function updateUser(
+  id: string,
+  changes: { status?: UserStatus; roleId?: string; name?: string; email?: string },
+  q: Queryable = db,
+) {
+  await q.query(
+    `UPDATE users SET status = COALESCE($2, status), role_id = COALESCE($3, role_id), name = COALESCE($4, name),
+                      email = COALESCE(lower($5), email)
+     WHERE id = $1`,
+    [id, changes.status ?? null, changes.roleId ?? null, changes.name ?? null, changes.email ?? null],
   );
 }
 

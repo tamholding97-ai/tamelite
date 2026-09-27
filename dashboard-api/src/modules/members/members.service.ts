@@ -1,5 +1,5 @@
 import type { Locale } from "@/config/constants";
-import { isUniqueViolation, withTransaction } from "@/lib/db";
+import { isUniqueViolation, withTransaction, type Queryable } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { localized } from "@/lib/locale";
 import { requireActiveCardType } from "@/modules/card-types/card-types.service";
@@ -14,12 +14,14 @@ import {
 } from "./members.repository";
 import type { Member, MemberRow } from "./members.types";
 import type { ChangeMemberStatusBody, ListMembersQuery, RenewMemberBody, UpdateMemberBody } from "./members.validation";
+import { isPeriodOffered } from "@/modules/card-types/card-types.repository";
 import { startMembershipPeriod } from "@/modules/membership/membership.repository";
 import { membershipRenewed } from "@/modules/notifications/notifications.templates";
 import { notifyMember } from "@/modules/notifications/notifications.service";
 
 const notFound = () => new AppError("MEMBER_NOT_FOUND", "Member not found");
 const deactivatedError = () => new AppError("MEMBER_DEACTIVATED", "This member has been deactivated");
+const deletedError = () => new AppError("MEMBER_DELETED", "This member deleted their account");
 const emailTaken = () => new AppError("MEMBER_EMAIL_EXISTS", "A member with this email already exists");
 const phoneTaken = () => new AppError("MEMBER_PHONE_EXISTS", "A member with this mobile number already exists");
 
@@ -47,6 +49,8 @@ const present = (row: MemberRow, locale: Locale): Member => ({
   createdAt: toIso(row.created_at),
   statusChangedAt: toIso(row.status_changed_at),
   statusChangedBy: row.status_changed_by ? { id: row.status_changed_by, name: row.status_changed_by_name ?? "" } : null,
+  closedByMember: row.status === "deleted" && Boolean(row.closed_by_member_at),
+  closeReason: row.close_reason,
   cardNumber: row.card_number,
   membershipPeriod: row.membership_period,
   membershipStart: row.membership_start,
@@ -74,6 +78,7 @@ export async function editMember(id: string, input: UpdateMemberBody, locale: Lo
   await withTransaction(async (tx) => {
     const member = await lockMember(id, tx);
     if (!member) throw notFound();
+    if (member.status === "deleted") throw deletedError();
     if (member.status === "deactivated") throw deactivatedError();
     // A type they already hold stays allowed even if it has since been deactivated
     if (input.cardType && input.cardType !== member.plan) await requireActiveCardType(input.cardType);
@@ -98,6 +103,7 @@ export async function changeMemberStatus(id: string, input: ChangeMemberStatusBo
     const member = await lockMember(id, tx);
     if (!member) throw notFound();
     if (member.status === input.status) return; // already there
+    if (member.status === "deleted") throw deletedError(); // the member's own choice; they can sign up again
 
     if (member.status === "deactivated" && input.status !== "active") throw deactivatedError();
     // An expired membership comes back through Renew, which starts a new period
@@ -127,12 +133,25 @@ export async function renewMember(id: string, input: RenewMemberBody, renewedBy:
   await withTransaction(async (tx) => {
     const member = await lockMember(id, tx);
     if (!member) throw notFound();
+    if (member.status === "deleted") throw deletedError();
     if (member.status === "deactivated") throw deactivatedError();
     if (!member.plan) throw new AppError("MEMBER_HAS_NO_CARD", "Give this member a card type before renewing");
     if (member.membership_period === "lifetime") {
       throw new AppError("MEMBERSHIP_IS_LIFETIME", "This member has a lifetime membership; there's nothing to renew");
     }
+    if (await isFreeCardType(member.plan, tx)) {
+      throw new AppError("FREE_CARD_NO_RENEWAL", "Free cards have no period; there's nothing to renew");
+    }
+    if (!(await isPeriodOffered(member.plan, input.period, tx))) {
+      throw new AppError("MEMBERSHIP_PERIOD_NOT_OFFERED", "This member's card type isn't offered for that period");
+    }
     return startMembershipPeriod({ memberId: id, period: input.period, source: "renewal", createdBy: renewedBy }, tx);
   }).then((period) => notifyMember(id, "membership_renewed", membershipRenewed({ endDate: period.endDate })));
   return getMember(id, locale);
+}
+
+/** Whether a card type is free (price 0). */
+async function isFreeCardType(key: string, q: Queryable) {
+  const { rows } = await q.query<{ free: boolean }>(`SELECT is_free AS free FROM card_types WHERE key = $1`, [key]);
+  return Boolean(rows[0]?.free);
 }

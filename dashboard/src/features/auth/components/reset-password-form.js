@@ -28,12 +28,18 @@ function Notice({ icon: Icon, tone, title, children }) {
   );
 }
 
-/** Opened from the emailed link (?token=…). */
-export function ResetPasswordForm({ token }) {
+/**
+ * Opened from an emailed link (?token=…): "forgot password" (mode "reset"), or an invitation to
+ * set the first password (mode "invite").
+ */
+export function ResetPasswordForm({ token, mode = "reset" }) {
   const t = useTranslations();
   const errorMessage = useErrorMessage();
+  const k = mode === "invite" ? "auth.invite" : "auth.reset"; // texts for this mode
   const [state, setState] = useState(token ? "form" : "invalid"); // form | done | invalid
-  const reset = useMutation({ mutationFn: ({ newPassword }) => authService.resetPassword(token, newPassword) });
+  const reset = useMutation({
+    mutationFn: ({ newPassword }) => (mode === "invite" ? authService.acceptInvite(token, newPassword) : authService.resetPassword(token, newPassword)),
+  });
 
   const schema = z
     .object({ newPassword: newPasswordField(t), confirmPassword: z.string() })
@@ -53,7 +59,7 @@ export function ResetPasswordForm({ token }) {
         setState("done");
       },
       onError: (error) => {
-        if (error.code === "RESET_LINK_INVALID") setState("invalid");
+        if (error.code === "RESET_LINK_INVALID" || error.code === "INVITE_LINK_INVALID") setState("invalid");
         else if (error.code === "WEAK_PASSWORD") setError("newPassword", { message: t("validation.weakPassword") });
         else setError("root", { message: errorMessage(error) });
       },
@@ -62,8 +68,8 @@ export function ResetPasswordForm({ token }) {
   if (state === "done") {
     return (
       <div className="flex flex-col gap-4">
-        <Notice icon={CircleCheck} tone="text-success" title={t("auth.reset.doneTitle")}>
-          {t("auth.reset.done")}
+        <Notice icon={CircleCheck} tone="text-success" title={t(`${k}.doneTitle`)}>
+          {t(`${k}.done`)}
         </Notice>
         <Link href="/login" className="inline-flex h-10 items-center justify-center rounded-[var(--radius-control)] bg-brand text-sm font-medium text-white hover:bg-brand-strong">
           {t("auth.signIn")}
@@ -75,8 +81,8 @@ export function ResetPasswordForm({ token }) {
   if (state === "invalid") {
     return (
       <div className="flex flex-col gap-4">
-        <Notice icon={LinkIcon} tone="text-danger" title={t("auth.reset.invalidTitle")}>
-          {t("auth.reset.invalid")}
+        <Notice icon={LinkIcon} tone="text-danger" title={t(`${k}.invalidTitle`)}>
+          {t(`${k}.invalid`)}
         </Notice>
         <Link href="/forgot-password" className="inline-flex h-10 items-center justify-center rounded-[var(--radius-control)] bg-brand text-sm font-medium text-white hover:bg-brand-strong">
           {t("auth.reset.requestNew")}
@@ -118,7 +124,7 @@ export function ResetPasswordForm({ token }) {
         </p>
       )}
       <Button type="submit" loading={reset.isPending} className="mt-2 w-full">
-        {t("auth.reset.submit")}
+        {t(`${k}.submit`)}
       </Button>
     </form>
   );

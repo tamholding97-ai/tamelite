@@ -20,8 +20,9 @@ npm run dev:mobile                # from the repo root, or `npm run dev` here �
 
 | Method | Path | Auth | What it does | Route file → logic |
 | --- | --- | --- | --- | --- |
-| POST | `/api/v1/auth/register` | – | Sign up, step 1: name, **email or phone**, password → sends a 6-digit code. No account yet. | `src/app/api/v1/auth/register/route.ts` |
-| POST | `/api/v1/auth/register/verify` | – | Sign up, step 2: the code → creates the member (`waiting`, no card yet) and returns tokens + profile. | `src/app/api/v1/auth/register/verify/route.ts` |
+| GET | `/api/v1/card-types` | – | The card types a member can choose at sign-up (localized), with the periods each is offered for (actual price, discount %, price to pay). Free cards have no period. | `src/app/api/v1/card-types/route.ts` |
+| POST | `/api/v1/auth/register` | – | Sign up, step 1: name, **email or phone**, password, **cardType** (+ `membershipPeriod` for paid cards) → sends a 6-digit code. No account yet. | `src/app/api/v1/auth/register/route.ts` |
+| POST | `/api/v1/auth/register/verify` | – | Sign up, step 2: the code → creates the member **active** with the chosen card (card number, period starting today; no admin approval) and returns tokens + profile. | `src/app/api/v1/auth/register/verify/route.ts` |
 | POST | `/api/v1/auth/login` | – | **Email or phone** + password; returns tokens + profile. `mustChangePassword: true` after an admin-issued temporary password. | `src/app/api/v1/auth/login/route.ts` |
 | POST | `/api/v1/auth/otp/send` | – | Sign in with a code, step 1: sends a code to the email or phone. Same answer when there's no account. | `src/app/api/v1/auth/otp/send/route.ts` |
 | POST | `/api/v1/auth/otp/verify` | – | Sign in with a code, step 2: the code → tokens + profile. | `src/app/api/v1/auth/otp/verify/route.ts` |
@@ -34,6 +35,7 @@ npm run dev:mobile                # from the repo root, or `npm run dev` here �
 | GET | `/api/v1/profile` | Bearer | The signed-in member: card number and type, membership period and dates, flags. | `src/app/api/v1/profile/route.ts` |
 | POST | `/api/v1/devices/register` | Bearer | Saves this device's FCM token (device from the `X-*` headers). 201 first time, then 200. | `src/app/api/v1/devices/register/route.ts` |
 | GET | `/api/v1/devices` | Bearer | The member's devices that can receive notifications (FCM token never returned). | `src/app/api/v1/devices/route.ts` |
+| DELETE | `/api/v1/profile` | Bearer | Delete (close) my account: `{ confirm: true, password?, reason? }` (password required when the account has one). Deactivated, never erased; signed out everywhere; email / number free again. | `src/app/api/v1/profile/route.ts` |
 | PATCH | `/api/v1/profile` | Bearer | Change name and / or mobile number (Google sign-ups add their number here). | `src/app/api/v1/profile/route.ts` |
 | GET | `/api/v1/notifications` | Bearer | The inbox, newest first, in the request's language, with `unreadCount`. | `src/app/api/v1/notifications/route.ts` |
 | POST | `/api/v1/notifications/:id/read` | Bearer | Mark one read (e.g. when the push is tapped: its `data.notificationId`). | `src/app/api/v1/notifications/[id]/read/route.ts` |
@@ -74,8 +76,10 @@ Every response follows the root [README §25](../README.md#25-api-response-stand
 
 ## 2a. Language, passwords, app versions, error tracking
 
+- **Statuses:** only `active` members can sign in or stay signed in. The others get their own code at sign-in (HTTP 400) and on every signed-in request (HTTP 401): `ACCOUNT_SUSPENDED`, `ACCOUNT_EXPIRED` (membership ended), `ACCOUNT_DEACTIVATED` (turned off by an admin; keeps their email / number), `ACCOUNT_DELETED` (deleted in the app; email / number free again), `ACCOUNT_NOT_ACTIVE` (older sign-ups without a card). Nothing is ever removed from the database.
+- **Card at sign-up:** app sign-ups choose a card type (and a period for paid ones) and are active right away, without admin approval. Google sign-up does the same: a new Google member gets `CARD_TYPE_REQUIRED` until the app sends `cardType`. When in-app payment is added, paid cards activate once the payment succeeds.
 - **Email or mobile number:** members sign up and sign in with an email **or** a mobile number. Every auth body takes exactly one of `email` / `phone` (`EMAIL_OR_PHONE_REQUIRED` otherwise). Sign-up sends a 6-digit code to it and creates the account once the code is entered (`register` → `register/verify`). Sign-in works with the password (`login`) **or** a code (`otp/send` → `otp/verify`); forgot password sends a code the same way. Codes: valid 10 minutes, 5 wrong tries, resend after 60 seconds (call the same endpoint again: the new code replaces the old one), at most 5 per hour per address; only an HMAC is stored (`member_otps`). The profile says which are confirmed (`emailVerified`, `phoneVerified`); changing the number in `PATCH /profile` un-confirms it. Members who signed up with a number have `email: null`.
-- **SMS:** codes to phone numbers go through `SMS_PROVIDER` (see §5). Until a provider is chosen, codes are written to the server log in development, and in production SMS answers `OTP_DELIVERY_UNAVAILABLE` (the app should offer email instead).
+- **SMS:** codes to phone numbers go through `SMS_PROVIDER` (see §5) — Twilio (`SMS_PROVIDER=twilio`). Until it's set up (temporary), codes aren't sent: they're written to the server log — in production too — and the app gets the normal "code sent" answer; read them with `pm2 logs tamelite-mobile-api`. If Twilio refuses a number (invalid, not a mobile, region not allowed) the API answers `OTP_DELIVERY_FAILED` and logs Twilio's error code.
 - **Language:** `Accept-Language: ar` makes everything Arabic: error messages (validation messages name the field: `رقم الجوال: قيمة غير صالحة`), card type names, notifications and the display labels in the profile (`statusLabel`, `sourceLabel`, `membership.periodLabel`). Raw values (`status: "active"`) stay the same in both languages for app logic.
 - **Strong passwords** for register, reset and change: 8–72 characters with an uppercase letter, a lowercase letter, a number and a symbol, no leading/trailing spaces → `WEAK_PASSWORD` otherwise.
 - **Sign-in history:** register / login / code sign-in / Google write a row to `member_sign_ins` (successes and failures) with the email or phone tried, `X-Device-Id`, `X-Platform`, `X-App-Version`, the language, IP and user agent. (The phone model and OS version are no longer collected; older rows keep theirs.)
@@ -145,7 +149,9 @@ See [`.env.example`](.env.example). Key ones:
 | `ACCESS_TOKEN_MINUTES` / `REFRESH_TOKEN_DAYS` | Default 15 / 30 |
 | `GOOGLE_CLIENT_IDS` | Your Android, iOS and/or web OAuth client IDs, comma-separated. Empty = Google sign-in off (`GOOGLE_SIGN_IN_DISABLED`) |
 | `SMTP_*`, `MAIL_FROM` | One-time codes by email; same settings as the Dashboard API. In development without SMTP, codes go to the server log |
-| `SMS_PROVIDER`, `SMS_WEBHOOK_URL`, `SMS_WEBHOOK_TOKEN` | One-time codes by SMS. `webhook` POSTs `{ "to", "message" }` as JSON (Bearer token) to your SMS gateway adapter. Empty: log in development, unavailable in production |
+| `SMS_PROVIDER`, `SMS_WEBHOOK_URL`, `SMS_WEBHOOK_TOKEN` | One-time codes by SMS. `twilio` sends through Twilio (below). `webhook` POSTs `{ "to", "message" }` as JSON (Bearer token) to another gateway's adapter. Empty: log in development, unavailable in production |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_MESSAGING_SERVICE_SID` or `TWILIO_FROM` | Twilio (Console → Account info). Sender: a Messaging Service SID `MG…` (recommended) or `TWILIO_FROM` (a Twilio number or an approved alphanumeric sender ID). Qatar must be allowed under Messaging → Settings → Geo permissions |
+| `SMS_DEFAULT_COUNTRY_CODE` | Country code for numbers saved without one (default `+974`) |
 | `API_DOCS` | `on` / `off`; default on except in production |
 | `MIN_APP_VERSION_ANDROID` / `_IOS` | Older apps get `APP_UPDATE_REQUIRED`. Empty = no check |
 | `LATEST_APP_VERSION_ANDROID` / `_IOS`, `STORE_URL_*` | For `GET /app/version` ("update available", store link) |

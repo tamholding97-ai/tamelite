@@ -1,20 +1,12 @@
 import { queryOne, queryRows, type Queryable } from "@/lib/db";
 import type { MembershipPeriod } from "@/config/constants";
 
-// Length of each period. Lifetime has no end date.
-const PERIOD_INTERVAL: Record<MembershipPeriod, string | null> = {
-  "1_month": "1 month",
-  "3_months": "3 months",
-  "1_year": "1 year",
-  lifetime: null,
-};
-
 /**
  * Starts a membership period for a member and records it in membership_periods.
  * - Start: the day after their current end date if it hasn't passed (a renewal follows on
  *   without a gap or overlap), otherwise today.
- * - End: the day before the same date one period later (1 month from 24 Sep ends 23 Oct);
- *   none for lifetime.
+ * - End: the day before the same date one period later (1 month from 24 Sep ends 23 Oct), from
+ *   the period's length in the periods table; none for periods without a length (free cards).
  * Also gives them a card number if they don't have one, and makes an expired / waiting member
  * active again. Dates come back as YYYY-MM-DD.
  */
@@ -30,23 +22,24 @@ export async function startMembershipPeriod(
 ) {
   const row = await queryOne<{ start_date: string; end_date: string | null; plan: string | null }>(
     `WITH current AS (
-       SELECT CASE WHEN membership_end >= CURRENT_DATE THEN membership_end + 1 ELSE CURRENT_DATE END AS start_date
+       SELECT CASE WHEN membership_end >= CURRENT_DATE THEN membership_end + 1 ELSE CURRENT_DATE END AS start_date,
+              (SELECT months FROM periods WHERE key = $2) AS months
        FROM members WHERE id = $1
      )
      UPDATE members m
      SET membership_period = $2,
          membership_start  = current.start_date,
-         membership_end    = CASE WHEN $3::interval IS NULL THEN NULL
-                                  ELSE (current.start_date + $3::interval - interval '1 day')::date END,
+         membership_end    = CASE WHEN current.months IS NULL THEN NULL
+                                  ELSE (current.start_date + make_interval(months => current.months) - interval '1 day')::date END,
          card_number       = COALESCE(m.card_number, next_card_number()),
          card_activated_at = COALESCE(m.card_activated_at, now()),
          status_changed_at = CASE WHEN m.status IN ('expired', 'waiting') THEN now() ELSE m.status_changed_at END,
-         status_changed_by = CASE WHEN m.status IN ('expired', 'waiting') THEN $4::uuid ELSE m.status_changed_by END,
+         status_changed_by = CASE WHEN m.status IN ('expired', 'waiting') THEN $3::uuid ELSE m.status_changed_by END,
          status            = CASE WHEN m.status IN ('expired', 'waiting') THEN 'active' ELSE m.status END
      FROM current
      WHERE m.id = $1
      RETURNING m.membership_start::text AS start_date, m.membership_end::text AS end_date, m.plan`,
-    [input.memberId, input.period, PERIOD_INTERVAL[input.period], input.createdBy],
+    [input.memberId, input.period, input.createdBy],
     q,
   );
   if (!row) throw new Error(`Member ${input.memberId} not found`);

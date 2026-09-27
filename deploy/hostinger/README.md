@@ -60,7 +60,7 @@ Fill them in (`nano dashboard-api/.env.production`, etc.):
 | | `SEED_*` | first admin accounts (a strong `SEED_ADMIN_PASSWORD`, changed after first sign-in) |
 | `mobile-api/.env.production` | `JWT_SECRET` | a **different** `openssl rand -base64 48` |
 | | `GOOGLE_CLIENT_IDS`, `SMTP_*`, `MAIL_FROM` | as in development. **SMTP is required**: sign-up and sign-in codes are emailed |
-| | `SMS_PROVIDER`, `SMS_WEBHOOK_URL`, `SMS_WEBHOOK_TOKEN` | once an SMS provider is chosen; until then members sign up with an email (SMS answers `OTP_DELIVERY_UNAVAILABLE`) |
+| | `SMS_PROVIDER=twilio`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_MESSAGING_SERVICE_SID` (or `TWILIO_FROM`) | SMS codes through Twilio; until set, SMS codes aren't sent: the app gets "code sent" and the code is in `pm2 logs tamelite-mobile-api` (temporary) |
 | | `MIN_APP_VERSION_*`, `LATEST_APP_VERSION_*`, `STORE_URL_*` | when the app is in the stores |
 | | `API_DOCS` | `off` unless you want Swagger public |
 

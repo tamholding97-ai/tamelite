@@ -21,6 +21,10 @@ export const resetPasswordBody = z.object({
   newPassword: strongPassword,
 });
 
+// The invited admin sets their first password from the emailed link
+export const acceptInviteBody = resetPasswordBody;
+
 export type ChangePasswordBody = z.infer<typeof changePasswordBody>;
+export type AcceptInviteBody = z.infer<typeof acceptInviteBody>;
 export type ForgotPasswordBody = z.infer<typeof forgotPasswordBody>;
 export type ResetPasswordBody = z.infer<typeof resetPasswordBody>;

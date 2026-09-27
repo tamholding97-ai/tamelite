@@ -1,7 +1,8 @@
 import type { NextRequest } from "next/server";
-import { AppError, Errors } from "@/lib/errors";
+import { Errors } from "@/lib/errors";
 import { verifyAccessToken } from "@/lib/jwt";
 import { findAuthMemberById } from "@/modules/auth/auth.repository";
+import { inactiveError } from "@/modules/auth/auth.service";
 import type { AuthMember } from "@/modules/auth/auth.types";
 
 /**
@@ -16,7 +17,8 @@ export async function authenticate(req: NextRequest): Promise<AuthMember> {
   const { memberId, sessionFamily } = await verifyAccessToken(token);
   const member = await findAuthMemberById(memberId);
   if (!member) throw Errors.tokenInvalid();
-  if (member.status === "suspended") throw new AppError("ACCOUNT_SUSPENDED", "This account is suspended", 401);
-  if (member.status === "deactivated") throw new AppError("ACCOUNT_DEACTIVATED", "This account has been closed", 401);
+  // Only active members can use the app; a change in the dashboard takes effect immediately
+  const blocked = inactiveError(member.status, 401);
+  if (blocked) throw blocked;
   return { ...member, sessionFamily };
 }

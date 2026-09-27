@@ -1,8 +1,8 @@
 import type { NextRequest } from "next/server";
 import { parseBody, publicRoute, route } from "@/middleware/route";
 import { ok } from "@/lib/response";
-import { changePassword as changeMyPassword, forgotPassword as sendResetLink, login as loginUser, me as currentUser, resetPassword as setNewPassword } from "./auth.service";
-import { changePasswordBody, forgotPasswordBody, loginBody, resetPasswordBody } from "./auth.validation";
+import { acceptInvite as activateInvite, changePassword as changeMyPassword, forgotPassword as sendResetLink, login as loginUser, me as currentUser, resetPassword as setNewPassword } from "./auth.service";
+import { acceptInviteBody, changePasswordBody, forgotPasswordBody, loginBody, resetPasswordBody } from "./auth.validation";
 
 const NEW_PASSWORD = { newPassword: "WEAK_PASSWORD" };
 
@@ -33,4 +33,9 @@ export const forgotPassword = publicRoute(async ({ req, locale }) =>
 // POST /api/v1/auth/reset-password  { token, newPassword }  -> { passwordReset: true }, then sign in
 export const resetPassword = publicRoute(async ({ req }) =>
   ok(await setNewPassword(await parseBody(req, resetPasswordBody, NEW_PASSWORD), clientIp(req))),
+);
+
+// POST /api/v1/auth/accept-invite  { token, newPassword }  -> { accepted: true }; the admin is active, then signs in
+export const acceptInvite = publicRoute(async ({ req }) =>
+  ok(await activateInvite(await parseBody(req, acceptInviteBody, NEW_PASSWORD), clientIp(req))),
 );

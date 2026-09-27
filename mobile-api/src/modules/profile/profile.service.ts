@@ -5,8 +5,15 @@ import { localized } from "@/lib/locale";
 import type { Queryable } from "@/lib/db";
 import { toIso } from "@/utils/validation";
 import { isUniqueViolation } from "@/lib/db";
-import { findProfileRow, phoneTakenByOther, updateProfile } from "./profile.repository";
-import type { UpdateProfileBody } from "./profile.validation";
+import { findProfileRow, markClosedByMember, phoneTakenByOther, updateProfile } from "./profile.repository";
+import type { CloseAccountBody, UpdateProfileBody } from "./profile.validation";
+import { withTransaction } from "@/lib/db";
+import { Errors } from "@/lib/errors";
+import { verifyPassword } from "@/lib/password";
+import { hitRateLimit } from "@/lib/rate-limit";
+import { lockMemberCredentials, revokeMemberSessions } from "@/modules/auth/auth.repository";
+import type { AuthMember } from "@/modules/auth/auth.types";
+import { deactivateMemberDevices } from "@/modules/devices/devices.repository";
 import type { Profile, ProfileRow } from "./profile.types";
 
 export function presentProfile(row: ProfileRow, locale: Locale): Profile {
@@ -31,7 +38,9 @@ export function presentProfile(row: ProfileRow, locale: Locale): Profile {
       row.membership_period && row.membership_start
         ? {
             period: row.membership_period,
-            periodLabel: label("period", row.membership_period, locale),
+            periodLabel: row.period_name_en
+              ? localized(row as unknown as Record<string, unknown>, "period_name", locale)
+              : label("period", row.membership_period, locale),
             startDate: row.membership_start,
             endDate: row.membership_end,
             daysLeft: row.days_left,
@@ -63,4 +72,28 @@ export async function editProfile(memberId: string, changes: UpdateProfileBody, 
     throw error;
   }
   return getProfile(memberId, locale);
+}
+
+/**
+ * The member deletes their account in the app. Nothing is removed from the database: the member
+ * becomes "deleted" (their email and number can be used for a new account), every sign-in ends
+ * and their devices stop getting notifications. The password is asked again when the account has
+ * one, so a stolen or forgotten-open phone can't delete it.
+ */
+export async function closeAccount(auth: AuthMember, input: CloseAccountBody) {
+  if (hitRateLimit(`close-account:${auth.id}`, 5, 15 * 60_000)) throw Errors.tooManyAttempts();
+  await withTransaction(async (tx) => {
+    const member = await lockMemberCredentials(auth.id, tx);
+    if (!member) throw Errors.tokenInvalid();
+    if (member.password_hash) {
+      if (!input.password) throw new AppError("PASSWORD_REQUIRED", "Enter your password to delete your account");
+      if (!(await verifyPassword(input.password, member.password_hash))) {
+        throw new AppError("CURRENT_PASSWORD_INCORRECT", "Current password is incorrect");
+      }
+    }
+    await markClosedByMember(member.id, input.reason || null, tx);
+    await revokeMemberSessions(member.id, "account_closed", tx);
+    await deactivateMemberDevices(member.id, "account_closed", tx);
+  });
+  return { deleted: true };
 }

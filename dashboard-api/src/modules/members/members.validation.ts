@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MEMBER_SOURCES, MEMBER_STATUSES, MEMBERSHIP_PERIODS, PAGE_SIZE_MAX } from "@/config/constants";
+import { MEMBER_SOURCES, MEMBER_STATUSES, PAGE_SIZE_MAX } from "@/config/constants";
 import { email, isoDate, optionalQuery, personName, phone, queryWithDefault } from "@/utils/validation";
 
 const text = optionalQuery(z.string().trim().max(100));
@@ -51,7 +51,7 @@ export const updateMemberBody = z.object({
 
 // Super admin renews: a new period starts the day after the current end date (or today if it ended)
 export const renewMemberBody = z.object({
-  period: z.enum(MEMBERSHIP_PERIODS, { message: "Choose a membership period" }),
+  period: z.string().trim().min(1, "Choose a membership period").max(40),
 });
 
 export const changeMemberStatusBody = z.object({

@@ -12,7 +12,6 @@ import { PhoneInput } from "@/components/ui/phone-input";
 import { Field } from "@/components/ui/field";
 import { Input, Select } from "@/components/ui/input";
 import { useErrorMessage } from "@/hooks/use-error-message";
-import { MEMBERSHIP_PERIODS } from "@/lib/membership";
 import { emailField, NAME_MAX, nameField, phoneField } from "@/lib/validation";
 import { useCardTypes } from "@/features/card-types/hooks/use-card-types";
 import { useCreateCardRequest, useUpdateCardRequest } from "../hooks/use-card-requests";
@@ -58,9 +57,9 @@ export function CardRequestDialog({ open, onClose, request = null }) {
       membershipPeriod: z.string(),
     })
     .superRefine((values, ctx) => {
-      // Paid card types need a period; free ones are always lifetime
+      // Paid card types need one of the periods they're offered for; free ones have none
       const type = cardTypes.find((c) => c.key === values.cardType);
-      if (type && type.price > 0 && !values.membershipPeriod) {
+      if (type && !type.isFree && !type.prices.some((p) => p.periodKey === values.membershipPeriod)) {
         ctx.addIssue({
           code: "custom",
           path: ["membershipPeriod"],
@@ -79,7 +78,8 @@ export function CardRequestDialog({ open, onClose, request = null }) {
     watch,
   } = useForm({ resolver: zodResolver(schema), defaultValues: EMPTY });
   const selectedType = cardTypes.find((c) => c.key === watch("cardType"));
-  const isFree = Boolean(selectedType) && selectedType.price === 0;
+  const isFree = Boolean(selectedType?.isFree);
+  const offered = selectedType?.prices ?? [];
 
   // Filled once the card types are there, so the select can show the saved type
   useEffect(() => {
@@ -117,8 +117,10 @@ export function CardRequestDialog({ open, onClose, request = null }) {
     });
   };
 
-  const priceLabel = (price) =>
-    price > 0 ? t("cardTypes.perMonth", { amount: format.number(price) }) : t("cardTypes.free");
+  const priceLabel = (type) =>
+    type.isFree || type.prices.length === 0
+      ? t("cardTypes.free")
+      : t("cardTypes.fromPrice", { amount: format.number(type.fromPrice) });
 
   return (
     <Dialog
@@ -181,14 +183,14 @@ export function CardRequestDialog({ open, onClose, request = null }) {
             {keepType && <option value={keepType.cardType}>{keepType.cardTypeName}</option>}
             {cardTypes.map((type) => (
               <option key={type.id} value={type.key}>
-                {type.name} · {priceLabel(type.price)}
+                {type.name} · {priceLabel(type)}
               </option>
             ))}
           </Select>
         </Field>
         {isFree ? (
           <p className="border-line bg-paper/60 text-muted rounded-[var(--radius-control)] border px-3 py-2 text-sm">
-            {t("membership.freeIsLifetime")}
+            {t("membership.freeNoPeriod")}
           </p>
         ) : (
           <Field
@@ -202,9 +204,10 @@ export function CardRequestDialog({ open, onClose, request = null }) {
               {...register("membershipPeriod")}
             >
               <option value="">{t("membership.choosePeriod")}</option>
-              {MEMBERSHIP_PERIODS.map((p) => (
-                <option key={p} value={p}>
-                  {t(`membership.periods.${p}`)}
+              {offered.map((p) => (
+                <option key={p.periodKey} value={p.periodKey}>
+                  {p.periodName} · {t("cardTypes.qar", { amount: format.number(p.finalPrice) })}
+                  {p.discountPercent > 0 ? ` (−${format.number(p.discountPercent)}%)` : ""}
                 </option>
               ))}
             </Select>

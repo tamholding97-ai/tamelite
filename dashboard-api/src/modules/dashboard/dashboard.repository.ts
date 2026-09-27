@@ -21,7 +21,7 @@ export function findMemberStats() {
       count(*) FILTER (WHERE card_activated_at IS NOT NULL)::int                      AS cards_activated,
       count(*) FILTER (WHERE card_activated_at >= date_trunc('month', now()))::int    AS activated_this_month
     FROM members
-    WHERE status <> 'deactivated'`);
+    WHERE status NOT IN ('deactivated', 'deleted')`);
 }
 
 export function findPartnerStats() {
@@ -55,7 +55,7 @@ export function findGrowth(months: number) {
     )
     SELECT to_char(m.month_start, 'YYYY-MM') AS month,
            (SELECT count(*)::int FROM members mb
-             WHERE mb.created_at < m.month_start + interval '1 month' AND mb.status <> 'deactivated') AS users,
+             WHERE mb.created_at < m.month_start + interval '1 month' AND mb.status NOT IN ('deactivated', 'deleted')) AS users,
            (SELECT COALESCE(sum(p.amount), 0)::text FROM payments p
              WHERE p.status = 'paid' AND p.paid_at >= m.month_start AND p.paid_at < m.month_start + interval '1 month') AS revenue
     FROM months m

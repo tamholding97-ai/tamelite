@@ -5,6 +5,7 @@
 INSERT INTO permissions (key, group_key, name_en, name_ar, sort_order) VALUES
   ('users.view',           'users',        'View admins',              'عرض المسؤولين',           10),
   ('users.create',         'users',        'Invite admins',            'دعوة المسؤولين',          20),
+  ('users.addDirect',      'users',        'Add admins and set their passwords', 'إضافة المسؤولين وتعيين كلمات مرورهم', 25),
   ('users.edit',           'users',        'Change admin roles',       'تغيير أدوار المسؤولين',   30),
   ('users.suspend',        'users',        'Suspend admins',           'إيقاف المسؤولين',         40),
   ('roles.view',           'roles',        'View roles',               'عرض الأدوار',             50),

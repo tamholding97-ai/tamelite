@@ -3,7 +3,7 @@ import type { BroadcastRow, NotificationContent, NotificationKind } from "./noti
 import type { AudienceQuery, SendBroadcastBody } from "./notifications.validation";
 
 // Suspended and deactivated members don't receive notifications
-const CAN_RECEIVE = `m.status NOT IN ('suspended', 'deactivated')`;
+const CAN_RECEIVE = `m.status NOT IN ('suspended', 'deactivated', 'deleted')`;
 
 function audienceWhere(a: Pick<AudienceQuery, "audience" | "cardType" | "memberId">, values: unknown[]) {
   const where = [CAN_RECEIVE];

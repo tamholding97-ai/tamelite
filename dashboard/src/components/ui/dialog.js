@@ -4,7 +4,7 @@ import { useEffect, useId, useRef } from "react";
 import { X } from "lucide-react";
 import { Button } from "./button";
 
-export function Dialog({ open, onClose, title, description, children, closeLabel = "Close" }) {
+export function Dialog({ open, onClose, title, description, children, closeLabel = "Close", wide = false }) {
   const titleId = useId();
   const panelRef = useRef(null);
   // Latest onClose without re-running the effect: callers often pass a new function each render,
@@ -39,7 +39,7 @@ export function Dialog({ open, onClose, title, description, children, closeLabel
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative w-full max-w-md rounded-[var(--radius-panel)] border border-line bg-surface shadow-[0_24px_60px_-20px_rgb(19_35_43/0.45)]"
+        className={`relative w-full ${wide ? "max-w-2xl" : "max-w-md"} rounded-[var(--radius-panel)] border border-line bg-surface shadow-[0_24px_60px_-20px_rgb(19_35_43/0.45)]`}
       >
         <div className="flex items-start justify-between gap-4 px-5 pt-5">
           <div>

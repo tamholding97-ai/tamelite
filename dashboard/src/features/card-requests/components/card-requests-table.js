@@ -1,6 +1,7 @@
 "use client";
 
 import { useFormatter, useTranslations } from "next-intl";
+import { usePeriodName } from "@/features/periods/hooks/use-periods";
 import { AlertCircle, Check, CreditCard, MailPlus, Pencil, SearchX, Trash2, X } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,7 @@ const dateFormat = { month: "short", day: "numeric", year: "numeric" };
  */
 export function CardRequestsTable({ query, onReview, onEdit, onDelete, onResendPassword, sort, onSort, filtered = false }) {
   const t = useTranslations();
+  const periodName = usePeriodName();
   const format = useFormatter();
   const errorMessage = useErrorMessage();
   const { data, isPending, isError, error, refetch } = query;
@@ -82,7 +84,7 @@ export function CardRequestsTable({ query, onReview, onEdit, onDelete, onResendP
             </Td>
             <Td>
               <CardTypeBadge type={row.cardType} name={row.cardTypeName} />
-              {row.membershipPeriod && row.membershipPeriod !== "lifetime" && <p className="mt-1 text-xs text-muted">{t(`membership.periods.${row.membershipPeriod}`)}</p>}
+              {row.membershipPeriod && row.membershipPeriod !== "none" && <p className="mt-1 text-xs text-muted">{periodName(row.membershipPeriod)}</p>}
             </Td>
             <Td className="whitespace-nowrap text-[13px] text-muted">
               <time dateTime={row.requestedAt}>{format.dateTime(new Date(row.requestedAt), dateFormat)}</time>

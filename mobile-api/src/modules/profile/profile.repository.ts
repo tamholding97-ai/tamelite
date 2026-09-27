@@ -7,11 +7,22 @@ export async function phoneTakenByOther(memberId: string, phone: string) {
   const row = await queryOne<{ taken: boolean }>(
     `SELECT EXISTS (
        SELECT 1 FROM members
-       WHERE id <> $1 AND status <> 'deactivated' AND phone IS NOT NULL AND ${PHONE_KEY("phone")} = ${PHONE_KEY("$2")}
+       WHERE id <> $1 AND status <> 'deleted' AND phone IS NOT NULL AND ${PHONE_KEY("phone")} = ${PHONE_KEY("$2")}
      ) AS taken`,
     [memberId, phone],
   );
   return Boolean(row?.taken);
+}
+
+/** The member deletes their own account: status "deleted" (their email and number become free again). */
+export async function markClosedByMember(memberId: string, reason: string | null, q: Queryable) {
+  await q.query(
+    `UPDATE members
+     SET status = 'deleted', status_changed_at = now(), status_changed_by = NULL,
+         closed_by_member_at = now(), close_reason = $2
+     WHERE id = $1`,
+    [memberId, reason],
+  );
 }
 
 export async function updateProfile(memberId: string, changes: { name?: string; phone?: string }) {
@@ -35,13 +46,15 @@ export function findProfileRow(memberId: string, q: Queryable = db) {
   return queryOne<ProfileRow>(
     `SELECT m.id, m.name, m.email, m.phone, m.status, m.source, m.card_number, m.plan,
             ct.name_en AS card_type_name_en, ct.name_ar AS card_type_name_ar,
-            m.membership_period, m.membership_start::text AS membership_start,
+            m.membership_period, pr.name_en AS period_name_en, pr.name_ar AS period_name_ar,
+            m.membership_start::text AS membership_start,
             m.membership_end::text AS membership_end, (m.membership_end - CURRENT_DATE) AS days_left,
             m.must_change_password, (m.password_hash IS NOT NULL) AS has_password,
             (m.google_sub IS NOT NULL) AS google_linked, (m.email_verified_at IS NOT NULL) AS email_verified,
             (m.phone_verified_at IS NOT NULL) AS phone_verified, m.last_login_at, m.created_at
      FROM members m
      LEFT JOIN card_types ct ON ct.key = m.plan
+     LEFT JOIN periods pr ON pr.key = m.membership_period
      WHERE m.id = $1`,
     [memberId],
     q,

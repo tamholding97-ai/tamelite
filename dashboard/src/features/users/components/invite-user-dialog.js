@@ -4,7 +4,6 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useTranslations } from "next-intl";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
@@ -12,6 +11,7 @@ import { Input, Select } from "@/components/ui/input";
 import { useErrorMessage } from "@/hooks/use-error-message";
 import { useRoles } from "@/features/roles/hooks/use-roles";
 import { useInviteUser } from "../hooks/use-users";
+import { inviteToast } from "./invite-toast";
 
 const FIELD_ERRORS = { EMAIL_ALREADY_EXISTS: "email", INVALID_EMAIL: "email", ROLE_NOT_FOUND: "roleId" };
 
@@ -44,7 +44,7 @@ export function InviteUserDialog({ open, onClose }) {
   const onSubmit = (values) =>
     invite.mutate(values, {
       onSuccess: (user) => {
-        toast.success(t("users.invite.sent", { email: user.email }));
+        inviteToast(t, user);
         close();
       },
       onError: (error) => {

@@ -12,8 +12,10 @@ import { hitRateLimit, resetRateLimit } from "@/lib/rate-limit";
 import { hashResetCode, hashToken, newRefreshToken, newResetCode, sameHash } from "@/lib/secrets";
 import { deactivateMemberDevices } from "@/modules/devices/devices.repository";
 import { getProfile } from "@/modules/profile/profile.service";
+import type { MembershipPeriod } from "@/config/constants";
 import {
   countFailedOtp,
+  findActiveCardType,
   findFamilyDeviceId,
   findMemberByEmail,
   findMemberByGoogleSub,
@@ -36,6 +38,7 @@ import {
   revokeMemberSessions,
   revokeSession,
   setMemberPassword,
+  startAppMembership,
   type OtpRow,
 } from "./auth.repository";
 import type { AuthMember, AuthResult, AuthTokens, MemberCredentials } from "./auth.types";
@@ -253,44 +256,94 @@ async function signIn(member: MemberCredentials, method: SignInMethod, req: Sign
   return { ...publicTokens, mustChangePassword: profile.mustChangePassword, member: profile };
 }
 
+/** Only active members can sign in; the others are told why. */
 function assertCanSignIn(member: MemberCredentials) {
-  if (member.status === "suspended") throw suspended();
-  // "deactivated" members are never found by email / phone (their account is closed)
+  const error = inactiveError(member.status);
+  if (error) throw error;
+}
+
+/** Why a member who isn't active can't sign in (null when they can). `status` is 400 at sign-in, 401 on tokens. */
+export function inactiveError(status: string, httpStatus: 400 | 401 = 400) {
+  switch (status) {
+    case "active":
+      return null;
+    case "suspended":
+      return new AppError("ACCOUNT_SUSPENDED", "This account is suspended. Please contact support.", httpStatus);
+    case "expired":
+      return new AppError("ACCOUNT_EXPIRED", "Your membership has ended. Please contact us to renew it.", httpStatus);
+    case "deactivated":
+      return new AppError("ACCOUNT_DEACTIVATED", "This account has been deactivated. Please contact us.", httpStatus);
+    case "deleted":
+      return new AppError("ACCOUNT_DELETED", "This account was deleted.", httpStatus);
+    default:
+      return new AppError("ACCOUNT_NOT_ACTIVE", "This account isn't active yet. Please contact us.", httpStatus);
+  }
+}
+
+/** The card type chosen at sign-up must be active; paid ones need one of their periods, free ones have none. */
+async function chooseCard(cardType: string, period: MembershipPeriod | undefined) {
+  const type = await findActiveCardType(cardType);
+  if (!type) throw new AppError("CARD_TYPE_NOT_FOUND", "This card type isn't available");
+  if (type.is_free) return { cardType: type.key, period: "none" as MembershipPeriod };
+  if (!period) throw new AppError("MEMBERSHIP_PERIOD_REQUIRED", "Choose a membership period for this card");
+  if (!type.periods.includes(period)) throw new AppError("MEMBERSHIP_PERIOD_NOT_OFFERED", "This card isn't offered for that period");
+  return { cardType: type.key, period };
 }
 
 // ---------------------------------------------------------------- register
 
 /**
- * Sign-up, step 1: name, an email OR a mobile number, and a password. Sends a 6-digit code to the
- * email / number; nothing is created until the code is entered (step 2). Sending again (after
- * `resendAfterSeconds`) replaces the code.
+ * Sign-up, step 1: name, an email OR a mobile number, a password and the card type (+ period for
+ * paid cards). Sends a 6-digit code to the email / number; nothing is created until the code is
+ * entered (step 2). Sending again (after `resendAfterSeconds`) replaces the code.
  */
 export async function register(input: RegisterBody, ip: string, locale: Locale) {
   limit(`register:${ip}`, 60, 10);
   const contact = contactOf(input);
+  const card = await chooseCard(input.cardType, input.membershipPeriod);
   assertChannelAvailable(contact.channel);
   const taken = await findMemberConflict(contact.email, contact.phone);
   if (taken.email) throw emailTaken();
   if (taken.phone) throw phoneTaken();
   const passwordHash = await hashPassword(input.password);
-  return sendCode({ purpose: "register", contact, memberId: null, name: input.name, payload: { name: input.name, passwordHash }, ip, locale });
+  return sendCode({
+    purpose: "register",
+    contact,
+    memberId: null,
+    name: input.name,
+    payload: { name: input.name, passwordHash, cardType: card.cardType, period: card.period },
+    ip,
+    locale,
+  });
 }
 
-/** Sign-up, step 2: the code. Creates the member ("waiting" until they get a card) and signs them in. */
+/**
+ * Sign-up, step 2: the code. Creates the member with their card, ACTIVE right away (no admin
+ * approval; when in-app payment is added, paid cards activate once the payment succeeds), and signs
+ * them in.
+ */
 export async function verifyRegistration(input: VerifyCodeBody, req: SignInRequest, locale: Locale) {
   limit(`register-verify:${req.ip}`, 60, 10);
   const contact = contactOf(input);
   const otp = await useCode("register", contact, input.code);
-  const { name, passwordHash } = otp.payload;
-  if (!name || !passwordHash) throw otpInvalid();
+  const { name, passwordHash, cardType, period } = otp.payload;
+  if (!name || !passwordHash || !cardType || !period) throw otpInvalid();
 
-  const memberId = await insertAppMember({
-    name,
-    email: contact.email,
-    phone: contact.phone,
-    passwordHash,
-    googleSub: null,
-    verified: contact.channel === "email" ? "email" : "phone",
+  const memberId = await withTransaction(async (tx) => {
+    const id = await insertAppMember(
+      {
+        name,
+        email: contact.email,
+        phone: contact.phone,
+        passwordHash,
+        googleSub: null,
+        verified: contact.channel === "email" ? "email" : "phone",
+        cardType,
+      },
+      tx,
+    );
+    await startAppMembership(id, period, tx);
+    return id;
   }).catch((error) => {
     throw conflictError(error);
   });
@@ -339,7 +392,8 @@ export async function sendLoginCode(input: ContactInput, ip: string, locale: Loc
   const contact = contactOf(input);
   assertChannelAvailable(contact.channel);
   const member = await findMemberByContact(contact);
-  if (!member || member.status === "suspended") return sentAnswer(contact);
+  // Only active members can sign in, so the others get no code (same answer either way)
+  if (!member || member.status !== "active") return sentAnswer(contact);
   return sendCode({ purpose: "login", contact, memberId: member.id, name: member.name, ip, locale });
 }
 
@@ -351,7 +405,7 @@ export async function verifyLoginCode(input: VerifyCodeBody, req: SignInRequest,
   try {
     const otp = await useCode("login", contact, input.code);
     member = otp.member_id ? await findMemberById(otp.member_id) : null;
-    if (!member || member.status === "deactivated") throw otpInvalid();
+    if (!member || member.status === "deleted") throw otpInvalid();
     assertCanSignIn(member);
   } catch (error) {
     if (error instanceof AppError) {
@@ -377,7 +431,7 @@ export async function googleSignIn(input: GoogleBody, req: SignInRequest, locale
 
   let isNewMember = false;
   let member: MemberCredentials | null = await findMemberByGoogleSub(google.sub);
-  if (member?.status === "deactivated") member = null; // closed account: start fresh below
+  if (member?.status === "deleted") member = null; // deleted account: start fresh below
   if (!member) {
     const byEmail = await findMemberByEmail(google.email);
     if (byEmail) {
@@ -387,15 +441,25 @@ export async function googleSignIn(input: GoogleBody, req: SignInRequest, locale
       await linkGoogleAccount(byEmail.id, google.sub);
       member = { ...byEmail, google_sub: google.sub };
     } else {
+      // A new member chooses their card first: the app shows the card types and calls again
+      if (!input.cardType) throw new AppError("CARD_TYPE_REQUIRED", "Choose a card type to finish signing up");
+      const card = await chooseCard(input.cardType, input.membershipPeriod);
       const fallbackName = google.email.split("@")[0];
       const name = (google.name ?? fallbackName).trim().slice(0, 100);
-      await insertAppMember({
-        name: name.length >= 2 ? name : fallbackName.padEnd(2, "_"),
-        email: google.email,
-        phone: null,
-        passwordHash: null,
-        googleSub: google.sub,
-        verified: "email",
+      await withTransaction(async (tx) => {
+        const id = await insertAppMember(
+          {
+            name: name.length >= 2 ? name : fallbackName.padEnd(2, "_"),
+            email: google.email,
+            phone: null,
+            passwordHash: null,
+            googleSub: google.sub,
+            verified: "email",
+            cardType: card.cardType,
+          },
+          tx,
+        );
+        await startAppMembership(id, card.period, tx);
       }).catch((error) => {
         throw conflictError(error);
       });
@@ -432,14 +496,10 @@ export async function refresh(refreshToken: string): Promise<AuthTokens> {
     if (session.expired) throw new AppError("REFRESH_TOKEN_EXPIRED", "Your session has expired. Please sign in again.", 401);
 
     const member = await lockMemberCredentials(session.member_id, tx);
-    if (!member || member.status === "deactivated" || member.status === "suspended") {
+    // Only active members stay signed in
+    if (!member || member.status !== "active") {
       await revokeFamily(session.family_id, "account_blocked", tx);
-      return {
-        error:
-          member?.status === "suspended"
-            ? new AppError("ACCOUNT_SUSPENDED", "This account is suspended", 401)
-            : new AppError("ACCOUNT_DEACTIVATED", "This account has been closed", 401),
-      };
+      return { error: inactiveError(member?.status ?? "deleted", 401)! };
     }
 
     const next = await issueTokens(
@@ -483,7 +543,7 @@ export async function forgotPassword(input: ContactInput, ip: string, locale: Lo
   assertChannelAvailable(contact.channel);
   const member = await findMemberByContact(contact);
   const answer =
-    member && member.status !== "suspended"
+    member && member.status === "active"
       ? await sendCode({ purpose: "reset_password", contact, memberId: member.id, name: member.name, ip, locale })
       : sentAnswer(contact);
   return { sent: true, ...answer };

@@ -6,5 +6,6 @@ export const authService = {
   changePassword: (currentPassword, newPassword) =>
     apiFetch("/api/v1/auth/change-password", { method: "POST", body: { currentPassword, newPassword } }),
   forgotPassword: (email) => apiFetch("/api/v1/auth/forgot-password", { method: "POST", body: { email } }),
+  acceptInvite: (token, newPassword) => apiFetch("/api/v1/auth/accept-invite", { method: "POST", body: { token, newPassword } }),
   resetPassword: (token, newPassword) => apiFetch("/api/v1/auth/reset-password", { method: "POST", body: { token, newPassword } }),
 };

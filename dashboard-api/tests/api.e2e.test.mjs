@@ -5,7 +5,7 @@
 //
 // They create data (an invited admin, a card request), so point them at a disposable database.
 import assert from "node:assert/strict";
-import { before, describe, test } from "node:test";
+import { after, before, describe, test } from "node:test";
 
 const API_URL = (process.env.API_URL || "http://localhost:4000").replace(/\/$/, "");
 const PASSWORD = process.env.TEST_PASSWORD || "password123";
@@ -96,6 +96,49 @@ describe("users (admins)", () => {
     assert.equal(res.body.data.pageSize, 2);
     assert.ok(res.body.data.items.length <= 2);
     assert.ok(res.body.data.total >= res.body.data.items.length);
+  });
+
+  test("super admin adds an admin with a password, and can set a new one later", async () => {
+    const roles = (await call("GET", "/api/v1/roles", { token: admin })).body.data;
+    const roleId = roles.find((r) => r.key !== "super_admin").id;
+    const email = `added.${Date.now()}@tamelite.com`;
+    const body = { name: "Added Admin", email, roleId, password: "Added#Pass1" };
+    // Only the super admin (users.addDirect), strong password, free email
+    expectError(await call("POST", "/api/v1/users/add", { token: limited, body }), 400, "PERMISSION_DENIED");
+    expectError(await call("POST", "/api/v1/users/add", { token: admin, body: { ...body, password: "weakpass1" } }), 400, "WEAK_PASSWORD");
+    expectError(await call("POST", "/api/v1/users/add", { token: admin, body: { ...body, email: SUPER } }), 400, "EMAIL_ALREADY_EXISTS");
+
+    const added = await call("POST", "/api/v1/users/add", { token: admin, body: { ...body, email: email.toUpperCase() } });
+    assert.equal(added.status, 201, JSON.stringify(added.body));
+    assert.equal(added.body.data.status, "active");
+    assert.equal(added.body.data.email, email);
+    assert.equal(added.body.data.inviteDelivery, undefined, "nothing emailed");
+
+    const signIn = await call("POST", "/api/v1/auth/login", { body: { email, password: "Added#Pass1" } });
+    assert.equal(signIn.status, 200, JSON.stringify(signIn.body));
+    const session = signIn.body.data.accessToken;
+
+    // Super admin sets a new password: the old one and the old session stop working
+    const url = `/api/v1/users/${added.body.data.id}/password`;
+    expectError(await call("POST", url, { token: limited, body: { password: "Newer#Pass2" } }), 400, "PERMISSION_DENIED");
+    expectError(await call("POST", url, { token: admin, body: { password: "weak" } }), 400, "WEAK_PASSWORD");
+    const me = (await call("GET", "/api/v1/auth/me", { token: admin })).body.data;
+    expectError(await call("POST", `/api/v1/users/${me.id}/password`, { token: admin, body: { password: "Newer#Pass2" } }), 400, "ACTION_NOT_ALLOWED");
+    await new Promise((r) => setTimeout(r, 1100)); // the session to end was issued a second earlier
+    assert.equal((await call("POST", url, { token: admin, body: { password: "Newer#Pass2" } })).status, 200);
+    expectError(await call("GET", "/api/v1/auth/me", { token: session }), 401, "TOKEN_INVALID");
+    expectError(await call("POST", "/api/v1/auth/login", { body: { email, password: "Added#Pass1" } }), 400, "INVALID_CREDENTIALS");
+    assert.equal((await call("POST", "/api/v1/auth/login", { body: { email, password: "Newer#Pass2" } })).status, 200);
+
+    // Setting a password for an invited admin activates them
+    const invited = await call("POST", "/api/v1/users", { token: admin, body: { name: "Invited Then Set", email: `set.${Date.now()}@tamelite.com`, roleId } });
+    const activated = await call("POST", `/api/v1/users/${invited.body.data.id}/password`, { token: admin, body: { password: "Invite#Set1" } });
+    assert.equal(activated.body.data.status, "active");
+
+    // Suspended afterwards (admins are never deleted)
+    for (const id of [added.body.data.id, invited.body.data.id]) {
+      assert.equal((await call("PATCH", `/api/v1/users/${id}`, { token: admin, body: { status: "suspended" } })).status, 200);
+    }
   });
 
   test("invite, duplicate email, and role checks", async () => {
@@ -344,18 +387,24 @@ describe("card requests", () => {
     assert.deepEqual(await q(`email=${encodeURIComponent(base.email)}&dateFrom=2999-01-01`), []);
   });
 
-  test("free card types need no period (lifetime); paid ones do", async () => {
+  test("free card types have no period and never expire; paid ones need a period", async () => {
     const base = () => ({ name: "Period Rule", email: `period.${Date.now()}.${uniquePhoneDigits()}@example.com`, phone: `+974${uniquePhoneDigits()}` });
     const free = await call("POST", "/api/v1/card-requests", { token: limited, body: { ...base(), cardType: "free" } });
     assert.equal(free.status, 201, JSON.stringify(free.body));
-    assert.equal(free.body.data.membershipPeriod, "lifetime");
-    // Even if a period is sent, a free card is lifetime
+    assert.equal(free.body.data.membershipPeriod, "none");
+    // Even if a period is sent, a free card has none
     const freeWithPeriod = await call("POST", "/api/v1/card-requests", { token: limited, body: { ...base(), cardType: "free", membershipPeriod: "1_month" } });
-    assert.equal(freeWithPeriod.body.data.membershipPeriod, "lifetime");
+    assert.equal(freeWithPeriod.body.data.membershipPeriod, "none");
     expectError(await call("POST", "/api/v1/card-requests", { token: limited, body: { ...base(), cardType: "vip" } }), 400, "MEMBERSHIP_PERIOD_REQUIRED");
     const approved = await call("PATCH", `/api/v1/card-requests/${free.body.data.id}`, { token: admin, body: { status: "approved" } });
     assert.equal(approved.status, 200, JSON.stringify(approved.body));
-    assert.equal(approved.body.data.membership.endDate, null, "lifetime: no end date");
+    assert.equal(approved.body.data.membership.endDate, null, "free cards: no end date");
+    const member = (await call("GET", `/api/v1/members/${approved.body.data.member.id}`, { token: admin })).body.data;
+    assert.equal(member.membershipPeriod, "none");
+    assert.equal(member.membershipEnd, null);
+    // Nothing to renew on a free card
+    const renew = await call("POST", `/api/v1/members/${approved.body.data.member.id}/renew`, { token: admin, body: { period: "1_month" } });
+    expectError(renew, 400, "FREE_CARD_NO_RENEWAL");
   });
 
   test("page sizes up to 100 are accepted", async () => {
@@ -491,7 +540,7 @@ describe("members", () => {
     expectError(await call("PATCH", url, { token: admin, body: { status: "waiting" } }), 400, "VALIDATION_ERROR");
   });
 
-  test("deactivating only marks the member, frees their email and phone, and can be undone", async () => {
+  test("deactivating only marks the member, keeps their email and phone reserved, and can be undone", async () => {
     const m = await registerMember("deact");
     const url = `/api/v1/members/${m.id}`;
 
@@ -515,13 +564,32 @@ describe("members", () => {
     assert.equal((await call("PATCH", url, { token: admin, body: { status: "active" } })).body.data.status, "active");
     await call("PATCH", url, { token: admin, body: { status: "deactivated" } });
 
-    // The same person can register again; then the old record can't be reactivated
-    const req = await call("POST", "/api/v1/card-requests", { token: limited, body: { name: "Back Again", email: m.email, phone: m.phone, cardType: "free", membershipPeriod: "1_month" } });
+    // A deactivated member keeps their email and phone: nobody else can take them, they can be reactivated
+    const body = { name: "Someone Else", email: m.email, phone: `+974${uniquePhoneDigits()}`, cardType: "free" };
+    expectError(await call("POST", "/api/v1/card-requests", { token: limited, body }), 400, "MEMBER_EMAIL_EXISTS");
+    expectError(await call("POST", "/api/v1/card-requests", { token: limited, body: { ...body, email: `other.${Date.now()}@example.com`, phone: m.phone } }), 400, "MEMBER_PHONE_EXISTS");
+    assert.equal((await call("PATCH", url, { token: admin, body: { status: "active" } })).body.data.status, "active");
+  });
+
+  test("a member who deleted their account in the app is shown as deleted and can't be changed", { skip: !process.env.TEST_DATABASE_URL && "set TEST_DATABASE_URL" }, async () => {
+    const m = await registerMember("deleted");
+    const { default: pg } = await import("pg");
+    const pool = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 1 });
+    await pool.query("UPDATE members SET status = 'deleted', status_changed_at = now(), closed_by_member_at = now() WHERE id = $1", [m.id]);
+    await pool.end();
+    const url = `/api/v1/members/${m.id}`;
+    const one = (await call("GET", url, { token: admin })).body.data;
+    assert.equal(one.status, "deleted");
+    assert.equal(one.closedByMember, true);
+    // Hidden from the normal list, listed under Deleted (managers only)
+    const byEmail = `/api/v1/members?email=${encodeURIComponent(m.email)}`;
+    assert.equal((await call("GET", byEmail, { token: admin })).body.data.total, 0);
+    assert.equal((await call("GET", `${byEmail}&status=deleted`, { token: admin })).body.data.total, 1);
+    expectError(await call("GET", "/api/v1/members?status=deleted", { token: limited }), 400, "PERMISSION_DENIED");
+    expectError(await call("PATCH", url, { token: admin, body: { status: "active" } }), 400, "MEMBER_DELETED");
+    // Their email is free again: a new card request can use it
+    const req = await call("POST", "/api/v1/card-requests", { token: limited, body: { name: "Back Again", email: m.email, phone: `+974${uniquePhoneDigits()}`, cardType: "free" } });
     assert.equal(req.status, 201, JSON.stringify(req.body));
-    const approved = await call("PATCH", `/api/v1/card-requests/${req.body.data.id}`, { token: admin, body: { status: "approved" } });
-    assert.equal(approved.status, 200, JSON.stringify(approved.body));
-    assert.notEqual(approved.body.data.member.id, m.id);
-    expectError(await call("PATCH", url, { token: admin, body: { status: "active" } }), 400, "MEMBER_EMAIL_EXISTS");
   });
 
   test("last active and time on app: in the list, sortable", async () => {
@@ -595,7 +663,10 @@ describe("members", () => {
     // Renewing before it ends: the new period starts the day after the current end date
     const url = `/api/v1/members/${m.id}/renew`;
     expectError(await call("POST", url, { token: limited, body: { period: "3_months" } }), 400, "PERMISSION_DENIED");
-    expectError(await call("POST", url, { token: admin, body: { period: "2_weeks" } }), 400, "VALIDATION_ERROR");
+    expectError(await call("POST", url, { token: admin, body: { period: "" } }), 400, "VALIDATION_ERROR");
+    expectError(await call("POST", url, { token: admin, body: { period: "2_weeks" } }), 400, "MEMBERSHIP_PERIOD_NOT_OFFERED");
+    // Lifetime is no longer offered (inactive period)
+    expectError(await call("POST", url, { token: admin, body: { period: "lifetime" } }), 400, "MEMBERSHIP_PERIOD_NOT_OFFERED");
     const renewed = await call("POST", url, { token: admin, body: { period: "3_months" } });
     assert.equal(renewed.status, 200, JSON.stringify(renewed.body));
     const nextDay = new Date(Date.parse(`${expectedEnd}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
@@ -604,11 +675,14 @@ describe("members", () => {
     assert.ok(renewed.body.data.membershipEnd > nextDay);
     assert.equal(renewed.body.data.cardNumber, member.cardNumber, "card number stays");
 
-    // Lifetime: no end date, nothing to renew
-    const life = await call("POST", url, { token: admin, body: { period: "lifetime" } });
-    assert.equal(life.body.data.membershipEnd, null);
-    assert.equal(life.body.data.daysLeft, null);
-    expectError(await call("POST", url, { token: admin, body: { period: "1_year" } }), 400, "MEMBERSHIP_IS_LIFETIME");
+    // 6 months (a period from the periods table) runs six months on from there
+    const six = await call("POST", url, { token: admin, body: { period: "6_months" } });
+    assert.equal(six.status, 200, JSON.stringify(six.body));
+    assert.equal(six.body.data.membershipPeriod, "6_months");
+    const sixStart = new Date(Date.parse(`${six.body.data.membershipStart}T00:00:00Z`));
+    const sixEnd = new Date(Date.parse(`${six.body.data.membershipEnd}T00:00:00Z`));
+    const monthsApart = (sixEnd.getUTCFullYear() - sixStart.getUTCFullYear()) * 12 + sixEnd.getUTCMonth() - sixStart.getUTCMonth();
+    assert.ok(monthsApart === 5 || monthsApart === 6, `${six.body.data.membershipStart} .. ${six.body.data.membershipEnd}`);
   });
 
   test("members sort by any column", async () => {
@@ -734,26 +808,69 @@ describe("notifications (admin messages)", () => {
   });
 });
 
+describe("periods", () => {
+  test("super admin adds, edits and deactivates periods (never deleted); admins can list", async () => {
+    const list = await call("GET", "/api/v1/periods", { token: limited });
+    assert.equal(list.status, 200, JSON.stringify(list.body));
+    const keys = list.body.data.map((p) => p.key);
+    for (const key of ["1_month", "3_months", "6_months", "1_year", "lifetime", "none"]) assert.ok(keys.includes(key), key);
+    const none = list.body.data.find((p) => p.key === "none");
+    assert.deepEqual([none.isSystem, none.months], [true, null]);
+    assert.equal(list.body.data.find((p) => p.key === "lifetime").isActive, false);
+    assert.equal((await call("GET", "/api/v1/periods", { token: admin, lang: "ar" })).body.data.find((p) => p.key === "1_year").name, "سنة واحدة");
+
+    expectError(await call("POST", "/api/v1/periods", { token: limited, body: { nameEn: "2 years", nameAr: "سنتان", months: 24 } }), 400, "PERMISSION_DENIED");
+    expectError(await call("POST", "/api/v1/periods", { token: admin, body: { nameEn: "Too long", nameAr: "طويل", months: 500 } }), 400, "VALIDATION_ERROR");
+    expectError(await call("POST", "/api/v1/periods", { token: admin, body: { nameEn: "Year", nameAr: "سنة", months: 12 } }), 400, "PERIOD_ALREADY_EXISTS");
+
+    // A test-only length (never used by the seed): up to 120 months
+    const months = 100 + (Date.now() % 20);
+    const existing = list.body.data.find((p) => p.months === months);
+    const created = existing
+      ? { status: 201, body: { data: existing } }
+      : await call("POST", "/api/v1/periods", { token: admin, body: { nameEn: `${months} months`, nameAr: `${months} شهر`, months } });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const period = created.body.data;
+    assert.equal(period.key, `${months}_months`);
+
+    const edited = await call("PATCH", `/api/v1/periods/${period.key}`, { token: admin, body: { nameEn: `${months} mo`, isActive: true } });
+    assert.equal(edited.status, 200, JSON.stringify(edited.body));
+    assert.equal(edited.body.data.name, `${months} mo`);
+    expectError(await call("PATCH", "/api/v1/periods/none", { token: admin, body: { nameEn: "Nope" } }), 400, "PERIOD_IS_SYSTEM");
+    expectError(await call("PATCH", "/api/v1/periods/no-such", { token: admin, body: { nameEn: "Nope" } }), 400, "PERIOD_NOT_FOUND");
+
+    // "Delete" = inactive: still listed, can't be offered on a card type
+    const removed = await call("DELETE", `/api/v1/periods/${period.key}`, { token: admin });
+    assert.equal(removed.body.data.isActive, false);
+    assert.ok((await call("GET", "/api/v1/periods", { token: admin })).body.data.some((p) => p.key === period.key));
+    expectError(
+      await call("POST", "/api/v1/card-types", { token: admin, body: { nameEn: `P ${Date.now()}`, nameAr: "خ", prices: [{ periodKey: period.key, price: 1 }] } }),
+      400,
+      "PERIOD_NOT_FOUND",
+    );
+  });
+});
+
 describe("card types", () => {
-  test("super admin adds, edits and deletes; admin can only list", async () => {
+  test("super admin adds, edits and deactivates (never deletes); admin can only list", async () => {
     const list = await call("GET", "/api/v1/card-types", { token: limited });
     assert.equal(list.status, 200);
     assert.ok(["free", "premium", "vip"].every((key) => list.body.data.some((ct) => ct.key === key)));
 
     const nameEn = `Gold ${Date.now()}`;
     expectError(await call("POST", "/api/v1/card-types", { token: limited, body: { nameEn, nameAr: "ذهبية" } }), 400, "PERMISSION_DENIED");
-    const created = await call("POST", "/api/v1/card-types", { token: admin, body: { nameEn, nameAr: "ذهبية", price: 149 } });
+    const created = await call("POST", "/api/v1/card-types", { token: admin, body: { nameEn, nameAr: "ذهبية", prices: [{ periodKey: "1_month", price: 149 }] } });
     assert.equal(created.status, 201, JSON.stringify(created.body));
     const type = created.body.data;
     assert.match(type.key, /^gold-\d+$/);
-    expectError(await call("POST", "/api/v1/card-types", { token: admin, body: { key: type.key, nameEn: "Dup", nameAr: "مكرر" } }), 400, "CARD_TYPE_ALREADY_EXISTS");
+    expectError(await call("POST", "/api/v1/card-types", { token: admin, body: { key: type.key, nameEn: "Dup", nameAr: "مكرر", isFree: true } }), 400, "CARD_TYPE_ALREADY_EXISTS");
 
     const ar = await call("GET", "/api/v1/card-types", { token: admin, lang: "ar" });
     assert.equal(ar.body.data.find((ct) => ct.id === type.id).name, "ذهبية");
 
     // Deactivated types disappear from the default list and can't be requested
-    const edited = await call("PATCH", `/api/v1/card-types/${type.id}`, { token: admin, body: { price: 159, isActive: false } });
-    assert.equal(edited.body.data.price, 159);
+    const edited = await call("PATCH", `/api/v1/card-types/${type.id}`, { token: admin, body: { prices: [{ periodKey: "1_month", price: 159 }], isActive: false } });
+    assert.equal(edited.body.data.prices[0].price, 159);
     assert.equal(edited.body.data.isActive, false);
     assert.ok(!(await call("GET", "/api/v1/card-types", { token: admin })).body.data.some((ct) => ct.id === type.id));
     assert.ok((await call("GET", "/api/v1/card-types?includeInactive=true", { token: admin })).body.data.some((ct) => ct.id === type.id));
@@ -763,13 +880,109 @@ describe("card types", () => {
       "CARD_TYPE_NOT_FOUND",
     );
 
-    assert.equal((await call("DELETE", `/api/v1/card-types/${type.id}`, { token: admin })).status, 200);
-    expectError(await call("DELETE", `/api/v1/card-types/${type.id}`, { token: admin }), 400, "CARD_TYPE_NOT_FOUND");
+    // "Delete" only deactivates: the card type is still there
+    await call("PATCH", `/api/v1/card-types/${type.id}`, { token: admin, body: { isActive: true } });
+    const deleted = await call("DELETE", `/api/v1/card-types/${type.id}`, { token: admin });
+    assert.equal(deleted.status, 200, JSON.stringify(deleted.body));
+    assert.equal(deleted.body.data.isActive, false);
+    assert.ok((await call("GET", "/api/v1/card-types?includeInactive=true", { token: admin })).body.data.some((ct) => ct.id === type.id));
+    expectError(await call("DELETE", "/api/v1/card-types/00000000-0000-0000-0000-000000000000", { token: admin }), 400, "CARD_TYPE_NOT_FOUND");
   });
 
-  test("a card type in use can't be deleted", async () => {
-    const vip = (await call("GET", "/api/v1/card-types", { token: admin })).body.data.find((ct) => ct.key === "vip");
-    expectError(await call("DELETE", `/api/v1/card-types/${vip.id}`, { token: admin }), 400, "CARD_TYPE_IN_USE");
+  test("plan details: tagline, icon, colour, prices per period with discounts, one Popular", async () => {
+    const body = { nameEn: `Plan ${Date.now()}`, nameAr: "خطة", taglineEn: "Great value", taglineAr: "قيمة رائعة", icon: "💎", cardColor: "#6F4FB0", isPopular: true };
+    expectError(await call("POST", "/api/v1/card-types", { token: admin, body }), 400, "PRICE_REQUIRED");
+    expectError(await call("POST", "/api/v1/card-types", { token: admin, body: { ...body, prices: [{ periodKey: "lifetime", price: 5 }] } }), 400, "PERIOD_NOT_FOUND");
+    expectError(await call("POST", "/api/v1/card-types", { token: admin, body: { ...body, prices: [{ periodKey: "1_month", price: 5, discountPercent: 120 }] } }), 400, "VALIDATION_ERROR");
+    const created = await call("POST", "/api/v1/card-types", {
+      token: admin,
+      body: {
+        ...body,
+        prices: [
+          { periodKey: "1_year", price: 1200, discountPercent: 10 },
+          { periodKey: "1_month", price: 100 },
+        ],
+      },
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const plan = created.body.data;
+    assert.deepEqual(
+      { isFree: plan.isFree, fromPrice: plan.fromPrice, icon: plan.icon, cardColor: plan.cardColor, isPopular: plan.isPopular, tagline: plan.tagline },
+      { isFree: false, fromPrice: 100, icon: "💎", cardColor: "#6F4FB0", isPopular: true, tagline: "Great value" },
+    );
+    // In the periods' order, with the discounted price worked out
+    assert.deepEqual(
+      plan.prices.map((p) => [p.periodKey, p.months, p.price, p.discountPercent, p.finalPrice]),
+      [
+        ["1_month", 1, 100, 0, 100],
+        ["1_year", 12, 1200, 10, 1080],
+      ],
+    );
+    expectError(await call("PATCH", `/api/v1/card-types/${plan.id}`, { token: admin, body: { cardColor: "purple" } }), 400, "VALIDATION_ERROR");
+    // The list is the whole offer: 1 month left out is no longer offered, and can't be requested
+    const only = await call("PATCH", `/api/v1/card-types/${plan.id}`, { token: admin, body: { prices: [{ periodKey: "1_year", price: 1200, discountPercent: 12.5 }] } });
+    assert.deepEqual(only.body.data.prices.map((p) => [p.periodKey, p.finalPrice]), [["1_year", 1050]]);
+    expectError(
+      await call("POST", "/api/v1/card-requests", {
+        token: admin,
+        body: { name: "Period Check", email: `pc.${Date.now()}@example.com`, phone: `+974${uniquePhoneDigits()}`, cardType: plan.key, membershipPeriod: "1_month" },
+      }),
+      400,
+      "MEMBERSHIP_PERIOD_NOT_OFFERED",
+    );
+    // Free: no period, no prices
+    const free = await call("PATCH", `/api/v1/card-types/${plan.id}`, { token: admin, body: { isFree: true } });
+    assert.deepEqual([free.body.data.isFree, free.body.data.prices], [true, []]);
+    const paid = await call("PATCH", `/api/v1/card-types/${plan.id}`, { token: admin, body: { isFree: false, prices: [{ periodKey: "1_month", price: 100 }] } });
+    assert.deepEqual(paid.body.data.prices.map((p) => p.periodKey), ["1_month"]);
+    expectError(await call("PATCH", `/api/v1/card-types/${plan.id}`, { token: admin, body: { prices: [] } }), 400, "PRICE_REQUIRED");
+
+    // Only one plan is Popular
+    const types = (await call("GET", "/api/v1/card-types", { token: admin })).body.data;
+    assert.deepEqual(types.filter((ct) => ct.isPopular).map((ct) => ct.id), [plan.id]);
+
+    // The plans page: active plans with live counts, saving and benefits
+    const plans = await call("GET", "/api/v1/subscription-plans", { token: limited });
+    assert.equal(plans.status, 200, JSON.stringify(plans.body));
+    const shown = plans.body.data.find((p) => p.id === plan.id);
+    assert.deepEqual(shown.prices.map((p) => p.periodKey), ["1_month"]);
+    assert.equal(typeof shown.activeCards, "number");
+    assert.equal(typeof shown.expiredCards, "number");
+    assert.deepEqual(shown.benefits, []);
+    const arPlans = await call("GET", "/api/v1/subscription-plans", { token: admin, lang: "ar" });
+    assert.equal(arPlans.body.data.find((p) => p.id === plan.id).tagline, "قيمة رائعة");
+
+    await call("DELETE", `/api/v1/card-types/${plan.id}`, { token: admin });
+    assert.ok(!(await call("GET", "/api/v1/subscription-plans", { token: admin })).body.data.some((p) => p.id === plan.id), "inactive plans aren't shown");
+    // Give Premium its Popular badge back
+    const premium = types.find((ct) => ct.key === "premium");
+    if (premium) await call("PATCH", `/api/v1/card-types/${premium.id}`, { token: admin, body: { isPopular: true } });
+  });
+
+  test("benefits: super admin adds, edits and deactivates (never deletes)", async () => {
+    const premium = (await call("GET", "/api/v1/card-types", { token: admin })).body.data.find((ct) => ct.key === "premium");
+    const url = `/api/v1/card-types/${premium.id}/benefits`;
+    const body = { icon: "🍽️", titleEn: `Dining ${Date.now()}`, titleAr: "المطاعم", detailEn: "All partner restaurants", detailAr: "جميع المطاعم الشريكة" };
+    expectError(await call("POST", url, { token: limited, body }), 400, "PERMISSION_DENIED");
+    expectError(await call("POST", url, { token: admin, body: { ...body, titleEn: "" } }), 400, "VALIDATION_ERROR");
+    const added = await call("POST", url, { token: admin, body });
+    assert.equal(added.status, 201, JSON.stringify(added.body));
+    const benefit = added.body.data;
+    assert.equal(benefit.title, body.titleEn);
+    assert.equal(benefit.isActive, true);
+
+    const plansOf = async (token) => (await call("GET", "/api/v1/subscription-plans", { token })).body.data.find((p) => p.key === "premium").benefits;
+    assert.ok((await plansOf(limited)).some((b) => b.id === benefit.id));
+
+    const edited = await call("PATCH", `/api/v1/card-type-benefits/${benefit.id}`, { token: admin, body: { detailEn: "200+ restaurants" } });
+    assert.equal(edited.body.data.detail, "200+ restaurants");
+    expectError(await call("PATCH", `/api/v1/card-type-benefits/${benefit.id}`, { token: limited, body: { isActive: false } }), 400, "PERMISSION_DENIED");
+
+    // Deactivated: hidden from other admins, still listed (inactive) for the super admin
+    await call("PATCH", `/api/v1/card-type-benefits/${benefit.id}`, { token: admin, body: { isActive: false } });
+    assert.ok(!(await plansOf(limited)).some((b) => b.id === benefit.id));
+    assert.equal((await plansOf(admin)).find((b) => b.id === benefit.id).isActive, false);
+    expectError(await call("PATCH", "/api/v1/card-type-benefits/00000000-0000-0000-0000-000000000000", { token: admin, body: { isActive: true } }), 400, "BENEFIT_NOT_FOUND");
   });
 });
 
@@ -797,12 +1010,68 @@ describe("dashboard overview and misc", () => {
 // reset rows, so the seeded accounts other tests use keep their password and sessions.
 describe("admin passwords", { skip: !process.env.TEST_DATABASE_URL && "set TEST_DATABASE_URL" }, () => {
   let pool;
+  after(() => pool?.end());
   const sql = async (text, values) => {
     const { default: pg } = await import("pg");
     pool ??= new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 2 });
     return (await pool.query(text, values)).rows;
   };
   const sha256 = async (value) => (await import("node:crypto")).createHash("sha256").update(value).digest("hex");
+
+  test("invite: emailed link sets the first password; resend; edit name and email", async () => {
+    const roles = (await call("GET", "/api/v1/roles", { token: admin })).body.data;
+    const roleId = roles.find((r) => r.key !== "super_admin").id;
+    const email = `invite.${Date.now()}@tamelite.com`;
+    const created = await call("POST", "/api/v1/users", { token: admin, body: { name: "Invited Admin", email, roleId } });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.equal(created.body.data.status, "invited");
+    assert.ok(created.body.data.inviteDelivery && "sent" in created.body.data.inviteDelivery, "says whether the email went out");
+    const id = created.body.data.id;
+    try {
+      const [link] = await sql("SELECT purpose, round(extract(epoch from expires_at - created_at) / 3600) AS hours, sent_by IS NOT NULL AS by_admin FROM admin_password_resets WHERE user_id = $1", [id]);
+      assert.deepEqual({ ...link, hours: Number(link.hours) }, { purpose: "invite", hours: 48, by_admin: true });
+
+      // Resend replaces the link; only invited admins can be re-invited
+      assert.equal((await call("POST", `/api/v1/users/${id}/invite`, { token: admin })).status, 200);
+      const counts = await sql("SELECT count(*) FILTER (WHERE invalidated_at IS NULL)::int AS open, count(*)::int AS total FROM admin_password_resets WHERE user_id = $1", [id]);
+      assert.deepEqual({ ...counts[0] }, { open: 1, total: 2 });
+
+      // Edit: a new email for an invited admin sends the invite there; the old link stops working
+      const newEmail = `invite.moved.${Date.now()}@tamelite.com`;
+      expectError(await call("PATCH", `/api/v1/users/${id}`, { token: admin, body: { email: "superadmin@tamelite.com" } }), 400, "EMAIL_ALREADY_EXISTS");
+      expectError(await call("PATCH", `/api/v1/users/${id}`, { token: admin, body: { email: "nope" } }), 400, "INVALID_EMAIL");
+      const moved = await call("PATCH", `/api/v1/users/${id}`, { token: admin, body: { name: "Invited Person", email: newEmail } });
+      assert.equal(moved.status, 200, JSON.stringify(moved.body));
+      assert.equal(moved.body.data.email, newEmail);
+      assert.equal(moved.body.data.name, "Invited Person");
+      assert.ok(moved.body.data.inviteDelivery, "invite re-sent to the new address");
+
+      // Accept with a known token (the real one is only in the email)
+      const token = `invite-${Date.now()}-${Math.random().toString(36).slice(2)}-token`;
+      await sql("UPDATE admin_password_resets SET invalidated_at = now() WHERE user_id = $1 AND invalidated_at IS NULL", [id]);
+      await sql("INSERT INTO admin_password_resets (user_id, token_hash, expires_at, purpose) VALUES ($1, $2, now() + interval '48 hours', 'invite')", [id, await sha256(token)]);
+      // An invite link isn't a password-reset link
+      expectError(await call("POST", "/api/v1/auth/reset-password", { body: { token, newPassword: "Invite#Pass1" } }), 400, "RESET_LINK_INVALID");
+      expectError(await call("POST", "/api/v1/auth/accept-invite", { body: { token, newPassword: "weakpass" } }), 400, "WEAK_PASSWORD");
+      assert.deepEqual((await call("POST", "/api/v1/auth/accept-invite", { body: { token, newPassword: "Invite#Pass1" } })).body.data, { accepted: true });
+      expectError(await call("POST", "/api/v1/auth/accept-invite", { body: { token, newPassword: "Invite#Pass1" } }), 400, "INVITE_LINK_INVALID");
+
+      const signIn = await call("POST", "/api/v1/auth/login", { body: { email: newEmail, password: "Invite#Pass1" } });
+      assert.equal(signIn.status, 200, JSON.stringify(signIn.body));
+      const me = (await call("GET", "/api/v1/auth/me", { token: signIn.body.data.accessToken })).body.data;
+      assert.equal(me.status, "active");
+      expectError(await call("POST", `/api/v1/users/${id}/invite`, { token: admin }), 400, "ACTION_NOT_ALLOWED");
+    } finally {
+      await sql("UPDATE users SET status = 'suspended' WHERE id = $1", [id]);
+    }
+  });
+
+  test("an admin can correct their own name, but not their own status", async () => {
+    const me = (await call("GET", "/api/v1/auth/me", { token: admin })).body.data;
+    const renamed = await call("PATCH", `/api/v1/users/${me.id}`, { token: admin, body: { name: `${me.name} ` } });
+    assert.equal(renamed.status, 200, JSON.stringify(renamed.body));
+    expectError(await call("PATCH", `/api/v1/users/${me.id}`, { token: admin, body: { status: "suspended" } }), 400, "ACTION_NOT_ALLOWED");
+  });
 
   test("forgot password, reset link, sign in, change password; old sessions end", async () => {
     const roles = (await call("GET", "/api/v1/roles", { token: admin })).body.data;
@@ -811,14 +1080,15 @@ describe("admin passwords", { skip: !process.env.TEST_DATABASE_URL && "set TEST_
     assert.equal(created.status, 201, JSON.stringify(created.body));
     const id = created.body.data.id;
     try {
-      // Invited admins (no password yet) get no link; the answer is the same either way
+      // Invited admins (no password yet) get a fresh invite instead of a reset link; same answer either way
       assert.deepEqual((await call("POST", "/api/v1/auth/forgot-password", { body: { email } })).body.data, { sent: true });
-      assert.equal((await sql("SELECT count(*)::int AS n FROM admin_password_resets WHERE user_id = $1", [id]))[0].n, 0);
+      const links = await sql("SELECT purpose, invalidated_at IS NULL AS open FROM admin_password_resets WHERE user_id = $1 ORDER BY created_at", [id]);
+      assert.deepEqual(links.map((l) => [l.purpose, l.open]), [["invite", false], ["invite", true]]);
       assert.deepEqual((await call("POST", "/api/v1/auth/forgot-password", { body: { email: `nobody.${Date.now()}@tamelite.com` } })).body.data, { sent: true });
 
       await sql("UPDATE users SET status = 'active' WHERE id = $1", [id]);
       assert.deepEqual((await call("POST", "/api/v1/auth/forgot-password", { body: { email: email.toUpperCase() } })).body.data, { sent: true });
-      const [first] = await sql("SELECT expires_at - created_at AS ttl, used_at, invalidated_at FROM admin_password_resets WHERE user_id = $1", [id]);
+      const [first] = await sql("SELECT expires_at - created_at AS ttl, used_at, invalidated_at FROM admin_password_resets WHERE user_id = $1 AND purpose = 'reset'", [id]);
       assert.equal(first.ttl.minutes, 30);
 
       // A link with a known token (the real one is only in the email); the first is replaced by it
@@ -858,7 +1128,6 @@ describe("admin passwords", { skip: !process.env.TEST_DATABASE_URL && "set TEST_
       assert.equal(row.used, true);
     } finally {
       await sql("UPDATE users SET status = 'suspended' WHERE id = $1", [id]); // never deleted
-      await pool?.end();
     }
   });
 });

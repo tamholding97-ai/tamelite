@@ -1,0 +1,100 @@
+import type { Locale } from "@/config/constants";
+import { queryRows } from "@/lib/db";
+import { localized } from "@/lib/locale";
+
+interface CardTypeRow {
+  key: string;
+  name_en: string;
+  name_ar: string;
+  tagline_en: string;
+  tagline_ar: string;
+  description_en: string;
+  description_ar: string;
+  is_free: boolean;
+  icon: string;
+  card_color: string;
+  is_popular: boolean;
+}
+
+interface PriceRow {
+  card_type_key: string;
+  period_key: string;
+  name_en: string;
+  name_ar: string;
+  months: number | null;
+  price: number;
+  discount_percent: number;
+}
+
+interface BenefitRow {
+  card_type_key: string;
+  icon: string;
+  title_en: string;
+  title_ar: string;
+  detail_en: string;
+  detail_ar: string;
+}
+
+/** Price after the discount, to the fils (2 decimals). */
+const discounted = (price: number, percent: number) => Math.round(price * (100 - percent)) / 100;
+
+/**
+ * The card types a member can choose when signing up, in the request's language, with what each
+ * plan includes. Free cards have no period (nothing to choose; they never expire); paid ones list
+ * the periods they're offered for, each with its actual price, discount and price to pay.
+ */
+export async function listCardTypes(locale: Locale) {
+  const rows = await queryRows<CardTypeRow>(
+    `SELECT key, name_en, name_ar, tagline_en, tagline_ar, description_en, description_ar, is_free,
+            icon, card_color, is_popular
+     FROM card_types WHERE is_active ORDER BY sort_order, name_en`,
+  );
+  const keys = rows.map((r) => r.key);
+  const prices = await queryRows<PriceRow>(
+    `SELECT cp.card_type_key, cp.period_key, p.name_en, p.name_ar, p.months,
+            cp.price::float AS price, cp.discount_percent::float AS discount_percent
+     FROM card_type_prices cp JOIN periods p ON p.key = cp.period_key
+     WHERE cp.card_type_key = ANY($1) AND cp.is_active AND p.is_active
+     ORDER BY p.sort_order, p.months NULLS LAST`,
+    [keys],
+  );
+  const benefits = await queryRows<BenefitRow>(
+    `SELECT card_type_key, icon, title_en, title_ar, detail_en, detail_ar FROM card_type_benefits
+     WHERE is_active AND card_type_key = ANY($1) ORDER BY sort_order, created_at`,
+    [keys],
+  );
+  return rows.map((row) => {
+    const r = row as unknown as Record<string, unknown>;
+    const periods = row.is_free
+      ? []
+      : prices
+          .filter((p) => p.card_type_key === row.key)
+          .map((p) => ({
+            key: p.period_key,
+            label: localized(p as unknown as Record<string, unknown>, "name", locale),
+            months: p.months,
+            price: p.price,
+            discountPercent: p.discount_percent,
+            finalPrice: discounted(p.price, p.discount_percent),
+          }));
+    return {
+      key: row.key,
+      name: localized(r, "name", locale),
+      tagline: localized(r, "tagline", locale),
+      description: localized(r, "description", locale),
+      icon: row.icon,
+      color: row.card_color,
+      isPopular: row.is_popular,
+      isFree: row.is_free,
+      /** The lowest price to pay across its periods ("from … QAR"); 0 when free */
+      fromPrice: periods.length ? Math.min(...periods.map((p) => p.finalPrice)) : 0,
+      periods,
+      benefits: benefits
+        .filter((b) => b.card_type_key === row.key)
+        .map((b) => {
+          const x = b as unknown as Record<string, unknown>;
+          return { icon: b.icon, title: localized(x, "title", locale), detail: localized(x, "detail", locale) };
+        }),
+    };
+  });
+}

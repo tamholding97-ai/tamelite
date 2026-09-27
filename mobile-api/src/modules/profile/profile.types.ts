@@ -12,6 +12,8 @@ export interface ProfileRow {
   card_type_name_en: string | null;
   card_type_name_ar: string | null;
   membership_period: string | null;
+  period_name_en: string | null;
+  period_name_ar: string | null;
   membership_start: string | null;
   membership_end: string | null;
   days_left: number | null;
@@ -34,7 +36,7 @@ export interface Profile {
   /** A code sent to it was entered (or Google confirmed the email) */
   emailVerified: boolean;
   phoneVerified: boolean;
-  /** waiting (no card yet) | active | suspended | expired | deactivated */
+  /** active (only active members can sign in) | suspended | expired | deactivated | deleted | waiting (older sign-ups) */
   status: MemberStatus;
   /** The status in the member's language, for display */
   statusLabel: string;
@@ -49,7 +51,7 @@ export interface Profile {
     /** "1 year" / "سنة واحدة" */
     periodLabel: string;
     startDate: string;
-    endDate: string | null; // null = lifetime
+    endDate: string | null; // null = lifetime, or a free card (period "none")
     daysLeft: number | null;
   } | null;
   mustChangePassword: boolean;

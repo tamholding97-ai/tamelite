@@ -6,8 +6,15 @@ import { deviceName, email, password, personName, phone } from "@/utils/validati
 const contact = { email: email.optional(), phone: phone.optional() };
 const otpCode = z.string().trim().regex(/^\d{6}$/, "The code has 6 digits");
 
+// The card type the member chooses when signing up (GET /card-types), and the period for paid
+// ones (free cards have no period)
+const cardChoice = {
+  cardType: z.string().trim().toLowerCase().min(1, "Choose a card type").max(40),
+  membershipPeriod: z.string().trim().min(1).max(40).optional(),
+};
+
 // Sign-up, step 1: sends a code to the email or number. The account exists after step 2.
-export const registerBody = z.object({ name: personName, ...contact, password });
+export const registerBody = z.object({ name: personName, ...contact, password, ...cardChoice });
 
 // Sign-up, step 2 / sign-in with a code
 export const verifyCodeBody = z.object({ ...contact, code: otpCode, deviceName });
@@ -25,6 +32,9 @@ export const googleBody = z.object({
   /** The ID token from Google Sign-In on the phone */
   idToken: z.string().min(20, "idToken is required").max(5000),
   deviceName,
+  // Needed the first time (a new member); ignored for existing ones
+  cardType: cardChoice.cardType.optional(),
+  membershipPeriod: cardChoice.membershipPeriod,
 });
 
 export const refreshBody = z.object({ refreshToken: z.string().min(20, "refreshToken is required").max(200) });

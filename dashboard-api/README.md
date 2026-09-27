@@ -38,11 +38,20 @@ Every protected endpoint needs `Authorization: Bearer <accessToken>` from login.
 | `GET /auth/me` | signed in | Admin, role and `permissions` keys |
 | `POST /auth/change-password` | signed in | `{ currentPassword, newPassword }` → `{ passwordChanged, accessToken, … }`. Other sessions end; the dashboard keeps going with the new token. `CURRENT_PASSWORD_INCORRECT`, `PASSWORD_UNCHANGED`, `WEAK_PASSWORD` |
 | `POST /auth/forgot-password` | public | `{ email }` → always `{ sent: true }`. Active admins get a link to `DASHBOARD_URL/<locale>/reset-password?token=…`, valid once for 30 minutes (needs SMTP) |
+| `POST /auth/accept-invite` | public | `{ token, newPassword }` → `{ accepted: true }`: the invited admin's password is set and they become active. `INVITE_LINK_INVALID`, `WEAK_PASSWORD`. ("Forgot password" for an invited admin sends a fresh invite.) |
 | `POST /auth/reset-password` | public | `{ token, newPassword }` → `{ passwordReset: true }`. Every session of that admin ends. `RESET_LINK_INVALID`, `WEAK_PASSWORD` |
 | `GET /dashboard/overview` | signed in | KPIs, 9-month growth, subscriptions, pending card requests |
 | `GET /users` | `users.view` | Admins. `page`, `pageSize` (≤100), `search`, `roleId`, `status` |
-| `POST /users` | `users.create` | `{ name, email, roleId }` → invited admin (201) |
-| `PATCH /users/:id` | `users.suspend` for `status`, `users.edit` for `roleId` | Can't change yourself or remove the last active super admin |
+| `POST /users` | `users.create` | `{ name, email, roleId }` → invited admin (201), emailed a link to set their password (valid 48 h, to `DASHBOARD_URL/<locale>/accept-invite?token=…`). `inviteDelivery: { sent, error }` says whether the email went out |
+| `POST /users/add` | `users.addDirect` (super admin) | `{ name, email, roleId, password }` → **active** admin (201) with that password; nothing is emailed. `EMAIL_ALREADY_EXISTS`, `WEAK_PASSWORD` |
+| `POST /users/:id/password` | `users.addDirect` (super admin) | `{ password }`: sets another admin's password; they're signed out everywhere, unused links stop working, an invited admin becomes active. Not for yourself (`ACTION_NOT_ALLOWED`: use change-password) |
+| `POST /users/:id/invite` | `users.create` | New invite link for an admin who hasn't accepted yet (the old link stops working). `ACTION_NOT_ALLOWED` once active |
+| `GET /periods` | signed in | Every period (active, inactive, and the system `none` for free cards): name, length in months (null = never ends), how many plans offer it and members have it |
+| `POST /periods` · `PATCH /periods/:key` · `DELETE /periods/:key` | `cardTypes.manage` | Add `{ nameEn, nameAr, months }`, edit, or deactivate (never removed). An inactive period isn't offered for new cards or renewals; members who have it keep it |
+| `GET /subscription-plans` | `members.view` | Active card types with tagline, icon, colour, Popular, prices per period (actual price, discount %, price to pay), live active / expired card counts, and benefits (inactive ones too for `cardTypes.manage`) |
+| `POST /card-types/:id/benefits` | `cardTypes.manage` | `{ icon?, titleEn, titleAr, detailEn?, detailAr? }` → a new benefit on that plan |
+| `PATCH /card-type-benefits/:id` | `cardTypes.manage` | Edit a benefit, or `isActive: false` to turn it off (benefits are never deleted) |
+| `PATCH /users/:id` | `users.suspend` for `status`, `users.edit` for `roleId`, `name`, `email` | `{ status?, roleId?, name?, email? }`. Can't change your own status or role (name and email are fine) or remove the last active super admin. A new email cancels unused links; an invited admin gets the invite at the new address. `EMAIL_ALREADY_EXISTS` |
 | `GET /roles` | `roles.view` | With `userCount` / `permissionCount` |
 | `GET /permissions` | `roles.view` | `{ permissions, roles, matrix }` |
 | `PUT /permissions` | `roles.manage` | `{ matrix: { [roleId]: keys[] } }`; super admin always keeps everything |

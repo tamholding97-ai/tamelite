@@ -2,6 +2,7 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import { cn } from "@/lib/cn";
+import { usePeriodName } from "@/features/periods/hooks/use-periods";
 
 // Start / end are calendar days (YYYY-MM-DD): format them in UTC so no time zone shifts the day
 const dayFormat = { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" };
@@ -11,12 +12,13 @@ const toDate = (iso) => new Date(`${iso}T00:00:00Z`);
 export function MembershipCell({ member }) {
   const t = useTranslations("membership");
   const format = useFormatter();
+  const periodName = usePeriodName();
   const { membershipPeriod: period, membershipStart: start } = member;
 
   if (!period) return <span className="whitespace-nowrap text-[13px] text-muted">{t("none")}</span>;
   return (
     <div className="text-[13px] leading-snug">
-      <p className="font-medium">{t(`periods.${period}`)}</p>
+      <p className="font-medium">{periodName(period)}</p>
       <p className="whitespace-nowrap text-muted">{t("since", { start: format.dateTime(toDate(start), dayFormat) })}</p>
     </div>
   );
@@ -32,7 +34,7 @@ export function EndDateCell({ member }) {
   const { membershipPeriod: period, membershipEnd: end, daysLeft, status } = member;
 
   if (!period) return <span className="text-[13px] text-muted">—</span>;
-  if (!end) return <span className="whitespace-nowrap text-[13px] text-muted">{t("noEnd")}</span>;
+  if (!end) return <span className="whitespace-nowrap text-[13px] text-muted">{t(period === "none" ? "noExpiry" : "noEnd")}</span>;
 
   const ended = status === "expired" || daysLeft < 0;
   const note = ended

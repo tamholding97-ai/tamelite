@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CARD_REQUEST_STATUSES, LIST_LIMIT_MAX, MEMBERSHIP_PERIODS } from "@/config/constants";
+import { CARD_REQUEST_STATUSES, LIST_LIMIT_MAX } from "@/config/constants";
 import { email, isoDate, optionalQuery, personName, phone, queryWithDefault } from "@/utils/validation";
 
 const cardTypeKey = z.string().trim().toLowerCase().min(1, "Card type is required").max(40);
@@ -31,8 +31,8 @@ export const createCardRequestBody = z.object({
   email,
   phone,
   cardType: cardTypeKey,
-  // Not needed for free card types (always lifetime); required for paid ones (checked in the service)
-  membershipPeriod: z.enum(MEMBERSHIP_PERIODS, { message: "Choose a membership period" }).optional(),
+  // Not needed for free card types (no period); required for paid ones (checked in the service)
+  membershipPeriod: z.string().trim().min(1, "Choose a membership period").max(40).optional(),
   memberId: z.string().uuid().optional(),
   note: z.string().trim().max(1000).optional(),
 });

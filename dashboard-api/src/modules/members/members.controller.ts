@@ -10,7 +10,7 @@ import { changeMemberStatusBody, listMembersQuery, renewMemberBody, updateMember
 export const list = route(
   async ({ req, user, locale }) => {
     const query = parseQuery(req, listMembersQuery);
-    if (query.status === "deactivated" && !hasPermission(user, "members.manage")) throw Errors.permissionDenied();
+    if ((query.status === "deactivated" || query.status === "deleted") && !hasPermission(user, "members.manage")) throw Errors.permissionDenied();
     return ok(await getMembers(query, locale));
   },
   { permission: "members.view" },

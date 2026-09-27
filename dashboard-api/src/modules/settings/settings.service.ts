@@ -4,8 +4,8 @@ import type { UpdateSettingsBody } from "./settings.validation";
 
 // Used until the settings row is seeded or saved for the first time
 const DEFAULTS: SettingsRow = {
-  organization_name: "Temelite",
-  support_email: "support@temelite.com",
+  organization_name: "TAM Elite",
+  support_email: "hello@tamelite.com",
   default_locale: "en",
   session_timeout_minutes: 480,
 };

@@ -4,12 +4,15 @@ import { env } from "@/config/env";
 import { withTransaction } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { signAccessToken } from "@/lib/jwt";
-import { sendMail } from "@/lib/mailer";
+import { sendMail, type MailResult } from "@/lib/mailer";
 import { hashPassword, verifyPassword } from "@/lib/password";
 import { hitRateLimit, resetRateLimit } from "@/lib/rate-limit";
+import { findUserById } from "@/modules/users/users.repository";
 import { presentUser } from "@/modules/users/users.service";
-import { resetLinkEmail } from "./auth.emails";
+import type { UserRow } from "@/modules/users/users.types";
+import { inviteEmail, resetLinkEmail } from "./auth.emails";
 import {
+  activateUser,
   findLoginCandidate,
   findPasswordHash,
   findUsableReset,
@@ -19,7 +22,7 @@ import {
   setPassword,
 } from "./auth.repository";
 import type { AuthUser, LoginResult } from "./auth.types";
-import type { ChangePasswordBody, ForgotPasswordBody, LoginBody, ResetPasswordBody } from "./auth.validation";
+import type { AcceptInviteBody, ChangePasswordBody, ForgotPasswordBody, LoginBody, ResetPasswordBody } from "./auth.validation";
 
 const MAX_ATTEMPTS = 10;
 const WINDOW_MS = 15 * 60 * 1000;
@@ -59,7 +62,35 @@ export function me(user: AuthUser, locale: Locale) {
 // ---------------------------------------------------------------- passwords
 
 const RESET_MINUTES = 30;
+const INVITE_HOURS = 48;
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
+const dashboardUrl = () => (env().DASHBOARD_URL ?? env().CORS_ORIGINS[0] ?? "").replace(/\/$/, "");
+
+/**
+ * Emails an invited admin a link to set their password (valid 48 hours), replacing earlier links.
+ * Returns whether the email went out; the admin who invited them sees that.
+ */
+export async function sendInviteLink(
+  user: { id: string; name: string; email: string; roleEn: string; roleAr: string },
+  invitedBy: { id: string; name: string } | null,
+  locale: Locale,
+): Promise<MailResult> {
+  const token = randomBytes(32).toString("base64url");
+  await insertPasswordReset({
+    userId: user.id,
+    tokenHash: sha256(token),
+    ip: null,
+    minutes: INVITE_HOURS * 60,
+    purpose: "invite",
+    sentBy: invitedBy?.id ?? null,
+  });
+  const link = `${dashboardUrl()}/${locale}/accept-invite?token=${encodeURIComponent(token)}`;
+  const result = await sendMail(
+    inviteEmail({ name: user.name, email: user.email, link, hours: INVITE_HOURS, invitedBy: invitedBy?.name ?? null, roleEn: user.roleEn, roleAr: user.roleAr }),
+  );
+  if (!result.sent) console.warn(`[auth] invite for ${user.email} not sent (${result.reason})`);
+  return result;
+}
 
 /** The signed-in admin changes their password. Other sessions end; this one gets a new token. */
 export async function changePassword(user: AuthUser, input: ChangePasswordBody) {
@@ -89,11 +120,16 @@ export async function forgotPassword(input: ForgotPasswordBody, clientIp: string
   if (limited.some(Boolean)) throw new AppError("TOO_MANY_ATTEMPTS", "Too many attempts. Try again later.");
 
   const user = await findLoginCandidate(input.email);
+  // An invited admin whose link expired gets a fresh invite instead
+  if (user && user.status === "invited") {
+    const full = await findUserById(user.id);
+    if (full) await sendInviteLink(inviteeOf(full), null, locale);
+    return { sent: true };
+  }
   if (user && user.status === "active") {
     const token = randomBytes(32).toString("base64url");
     await insertPasswordReset({ userId: user.id, tokenHash: sha256(token), ip: clientIp, minutes: RESET_MINUTES });
-    const base = (env().DASHBOARD_URL ?? env().CORS_ORIGINS[0] ?? "").replace(/\/$/, "");
-    const link = `${base}/${locale}/reset-password?token=${encodeURIComponent(token)}`;
+    const link = `${dashboardUrl()}/${locale}/reset-password?token=${encodeURIComponent(token)}`;
     const result = await sendMail(resetLinkEmail({ name: user.name, email: user.email, link, minutes: RESET_MINUTES }));
     if (!result.sent) console.warn(`[auth] reset link for ${user.email} not sent (${result.reason})`);
   }
@@ -106,11 +142,32 @@ export async function resetPassword(input: ResetPasswordBody, clientIp: string) 
   const newHash = await hashPassword(input.newPassword);
   await withTransaction(async (tx) => {
     const reset = await findUsableReset(sha256(input.token), tx);
-    if (!reset || reset.status !== "active") {
+    if (!reset || reset.purpose !== "reset" || reset.status !== "active") {
       throw new AppError("RESET_LINK_INVALID", "This link has expired or was already used. Ask for a new one.");
     }
     await markResetUsed(reset.id, tx);
     await setPassword(reset.user_id, newHash, tx);
   });
   return { passwordReset: true };
+}
+
+/** The invited admin sets their first password from the emailed link and becomes active. */
+export async function acceptInvite(input: AcceptInviteBody, clientIp: string) {
+  if (hitRateLimit(`accept-invite:${clientIp}`, 20, WINDOW_MS)) throw new AppError("TOO_MANY_ATTEMPTS", "Too many attempts. Try again later.");
+  const newHash = await hashPassword(input.newPassword);
+  await withTransaction(async (tx) => {
+    const invite = await findUsableReset(sha256(input.token), tx);
+    if (!invite || invite.purpose !== "invite" || invite.status !== "invited") {
+      throw new AppError("INVITE_LINK_INVALID", "This invitation has expired or was already used. Ask for a new one.");
+    }
+    await markResetUsed(invite.id, tx);
+    await setPassword(invite.user_id, newHash, tx);
+    await activateUser(invite.user_id, tx);
+  });
+  return { accepted: true };
+}
+
+/** What an invite email needs about the invited admin. */
+export function inviteeOf(row: UserRow) {
+  return { id: row.id, name: row.name, email: row.email, roleEn: row.role_name_en ?? "", roleAr: row.role_name_ar ?? row.role_name_en ?? "" };
 }

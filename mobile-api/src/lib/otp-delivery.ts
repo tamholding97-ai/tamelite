@@ -5,22 +5,30 @@ import { isMailConfigured, sendMail } from "./mailer";
 import { otpEmail } from "@/modules/auth/auth.emails";
 
 // Sends one-time codes by email (SMTP) or SMS. SMS goes through SMS_PROVIDER:
+//   twilio  : Twilio's Messages API (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and
+//             TWILIO_MESSAGING_SERVICE_SID or TWILIO_FROM)
 //   webhook : POST { to, message } as JSON to SMS_WEBHOOK_URL (Bearer SMS_WEBHOOK_TOKEN), so any
 //             SMS gateway can be plugged in behind a small adapter
-//   log     : development only; the code is written to the server log
-// In development, a channel that isn't set up also falls back to the log, so the app can be built
-// and tested without an SMS account. In production it answers OTP_DELIVERY_UNAVAILABLE instead.
+//   log     : the code is written to the server log (nothing is sent)
+// TEMPORARY (until the Twilio settings are added): while SMS isn't set up, codes to phone numbers
+// go to the server log in production too and the app gets a normal "code sent" answer, so sign-up
+// and sign-in by phone can be tried on live (read the code with `pm2 logs tamelite-mobile-api`).
+// Once SMS_PROVIDER=twilio and the TWILIO_* settings are there, real SMS are sent automatically.
+// Email that isn't set up still falls back to the log in development only.
 
 export type OtpChannel = "email" | "sms";
 export type OtpPurpose = "register" | "login" | "reset_password";
 
 const isProduction = () => process.env.NODE_ENV === "production";
 
-function smsProvider(): "webhook" | "log" | null {
-  const { SMS_PROVIDER, SMS_WEBHOOK_URL } = env();
-  if (SMS_PROVIDER === "webhook" && SMS_WEBHOOK_URL) return "webhook";
-  if (!isProduction()) return "log";
-  return null;
+function smsProvider(): "twilio" | "webhook" | "log" | null {
+  const e = env();
+  if (e.SMS_PROVIDER === "twilio" && e.TWILIO_ACCOUNT_SID && e.TWILIO_AUTH_TOKEN && (e.TWILIO_MESSAGING_SERVICE_SID || e.TWILIO_FROM)) {
+    return "twilio";
+  }
+  if (e.SMS_PROVIDER === "webhook" && e.SMS_WEBHOOK_URL) return "webhook";
+  // Temporary: no SMS provider yet -> log, in production too (see above)
+  return "log";
 }
 
 /** Whether codes can be sent on this channel right now (checked before anything is looked up). */
@@ -74,9 +82,10 @@ export async function deliverOtp(input: {
 
   const message = SMS_TEXT[purpose][locale](code, minutes);
   if (smsProvider() === "log") {
-    console.info(`[otp] (development, no SMS provider) SMS to ${to}: ${message}`);
+    console.info(`[otp] (no SMS provider yet, not sent) SMS to ${to}: ${message}`);
     return;
   }
+  if (smsProvider() === "twilio") return sendTwilio(toE164(to), message);
   const { SMS_WEBHOOK_URL, SMS_WEBHOOK_TOKEN } = env();
   try {
     const res = await fetch(SMS_WEBHOOK_URL!, {
@@ -92,6 +101,49 @@ export async function deliverOtp(input: {
   } catch (error) {
     if (error instanceof AppError) throw error;
     console.error(`[otp] SMS webhook failed for ${to}:`, (error as Error).message);
+    throw failed();
+  }
+}
+
+/**
+ * The number in international form for SMS: "+97455123344" stays, "0097455123344" -> "+974…", and a
+ * number saved without a country code ("55123344") gets SMS_DEFAULT_COUNTRY_CODE (+974).
+ */
+export function toE164(phone: string) {
+  const digits = phone.replace(/[^\d+]/g, "");
+  if (digits.startsWith("+")) return digits;
+  if (digits.startsWith("00")) return `+${digits.slice(2)}`;
+  return `${env().SMS_DEFAULT_COUNTRY_CODE}${digits.replace(/^0+/, "")}`;
+}
+
+// Twilio errors that mean the number itself can't get the SMS (logged; the member is told to try
+// again or use their email): invalid number, not a mobile, blocked region, unsubscribed (STOP)
+const TWILIO_NUMBER_ERRORS = new Set([21211, 21214, 21408, 21610, 21612, 21614]);
+
+async function sendTwilio(to: string, message: string) {
+  const { TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_MESSAGING_SERVICE_SID, TWILIO_FROM, TWILIO_API_URL } = env();
+  const form = new URLSearchParams({ To: to, Body: message });
+  if (TWILIO_MESSAGING_SERVICE_SID) form.set("MessagingServiceSid", TWILIO_MESSAGING_SERVICE_SID);
+  else form.set("From", TWILIO_FROM!);
+  try {
+    const res = await fetch(`${TWILIO_API_URL.replace(/\/$/, "")}/2010-04-01/Accounts/${TWILIO_ACCOUNT_SID}/Messages.json`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Authorization: `Basic ${Buffer.from(`${TWILIO_ACCOUNT_SID}:${TWILIO_AUTH_TOKEN}`).toString("base64")}`,
+      },
+      body: form,
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) {
+      const detail = (await res.json().catch(() => ({}))) as { code?: number; message?: string };
+      const kind = detail.code && TWILIO_NUMBER_ERRORS.has(detail.code) ? "number can't receive SMS" : "request failed";
+      console.error(`[otp] Twilio ${kind} (${res.status}, code ${detail.code ?? "?"}) for ${to}: ${detail.message ?? ""}`);
+      throw failed();
+    }
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    console.error(`[otp] Twilio unreachable for ${to}:`, (error as Error).message);
     throw failed();
   }
 }
