@@ -17,7 +17,8 @@ export function Dialog({ open, onClose, title, description, children, closeLabel
   // Once per opening: Escape closes, focus goes to the first field, the page behind stops scrolling
   useEffect(() => {
     if (!open) return;
-    const onKey = (e) => e.key === "Escape" && onCloseRef.current?.();
+    // An Escape already used inside (e.g. to close a dropdown list) doesn't close the dialog
+    const onKey = (e) => e.key === "Escape" && !e.defaultPrevented && onCloseRef.current?.();
     document.addEventListener("keydown", onKey);
     const previous = document.activeElement;
     panelRef.current?.querySelector("input, select, textarea, button")?.focus();

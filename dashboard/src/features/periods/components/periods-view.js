@@ -11,6 +11,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Panel } from "@/components/ui/panel";
 import { Spinner } from "@/components/ui/spinner";
 import { StateMessage } from "@/components/ui/state-message";
+import { StatusTabs } from "@/components/ui/status-tabs";
 import { Table, Td, Th } from "@/components/ui/table";
 import { useErrorMessage } from "@/hooks/use-error-message";
 import { useDeactivatePeriod, usePeriods, useUpdatePeriod } from "../hooks/use-periods";
@@ -26,7 +27,10 @@ export function PeriodsView() {
   const format = useFormatter();
   const errorMessage = useErrorMessage();
   const { data, isPending, isError, error, refetch } = usePeriods();
-  const periods = (data ?? []).filter((p) => !p.isSystem);
+  const all = (data ?? []).filter((p) => !p.isSystem);
+  const [tab, setTab] = useState("active"); // active | inactive
+  const counts = { active: all.filter((p) => p.isActive).length, inactive: all.filter((p) => !p.isActive).length };
+  const periods = all.filter((p) => (tab === "active" ? p.isActive : !p.isActive));
   const deactivate = useDeactivatePeriod();
   const update = useUpdatePeriod();
 
@@ -68,6 +72,17 @@ export function PeriodsView() {
       />
 
       <Panel>
+        <div className="border-line border-b px-5 py-3">
+          <StatusTabs
+            label={t("periods.columns.status")}
+            value={tab}
+            onChange={setTab}
+            options={["active", "inactive"].map((value) => ({
+              value,
+              label: data ? `${t(`periods.${value}`)} (${format.number(counts[value])})` : t(`periods.${value}`),
+            }))}
+          />
+        </div>
         {isPending ? (
           <div className="grid h-48 place-items-center">
             <Spinner label={t("common.loading")} />
@@ -84,12 +99,16 @@ export function PeriodsView() {
             }
           />
         ) : periods.length === 0 ? (
-          <StateMessage
-            icon={CalendarClock}
-            title={t("periods.empty")}
-            description={t("periods.emptyHint")}
-            action={<Button onClick={() => setEditing(null)}>{t("periods.addButton")}</Button>}
-          />
+          tab === "active" ? (
+            <StateMessage
+              icon={CalendarClock}
+              title={t("periods.empty")}
+              description={t("periods.emptyHint")}
+              action={<Button onClick={() => setEditing(null)}>{t("periods.addButton")}</Button>}
+            />
+          ) : (
+            <StateMessage icon={CalendarClock} title={t("periods.emptyInactive")} description={t("periods.emptyInactiveHint")} />
+          )
         ) : (
           <Table className="min-w-[640px]">
             <thead>

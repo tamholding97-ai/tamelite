@@ -22,6 +22,7 @@ const ERRORS: Record<string, Text> = {
   ACCOUNT_EXPIRED: { en: "Your membership has ended. Please contact us to renew it.", ar: "انتهت عضويتك. يرجى التواصل معنا لتجديدها." },
   ACCOUNT_DELETED: { en: "This account was deleted.", ar: "تم حذف هذا الحساب." },
   ACCOUNT_NOT_ACTIVE: { en: "This account isn't active yet. Please contact us.", ar: "هذا الحساب غير نشط بعد. يرجى التواصل معنا." },
+  CATEGORY_NOT_FOUND: { en: "This category isn't available.", ar: "هذه الفئة غير متاحة." },
   CARD_TYPE_REQUIRED: { en: "Choose a card type to finish signing up.", ar: "اختر نوع البطاقة لإكمال التسجيل." },
   MEMBERSHIP_ALREADY_CHOSEN: {
     en: "You already have a membership. To change it, please contact us.",
@@ -92,6 +93,7 @@ const FIELDS: Record<string, Text> = {
   refreshToken: { en: "Refresh token", ar: "رمز التحديث" },
   fcmToken: { en: "FCM token", ar: "رمز FCM" },
   deviceName: { en: "Device name", ar: "اسم الجهاز" },
+  appSignature: { en: "App signature", ar: "توقيع التطبيق" },
   cardType: { en: "Card type", ar: "نوع البطاقة" },
   membershipPeriod: { en: "Membership period", ar: "مدة العضوية" },
   page: { en: "Page", ar: "الصفحة" },

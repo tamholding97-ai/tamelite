@@ -5,8 +5,8 @@ import { hitRateLimit } from "@/lib/rate-limit";
 import { created, ok } from "@/lib/response";
 import { authenticate } from "@/middleware/auth.middleware";
 import { parseBody, publicRoute, route } from "@/middleware/route";
-import { reportUsage } from "./app.service";
-import { reportErrorBody, reportUsageBody } from "./app.validation";
+import { reportActivity, reportUsage } from "./app.service";
+import { reportActivityBody, reportErrorBody, reportUsageBody } from "./app.validation";
 
 // GET /api/v1/app/version  (public) - call at app start with X-Platform + X-App-Version:
 // { updateRequired, updateAvailable, minVersion, latestVersion, storeUrl, apiVersion }
@@ -47,3 +47,7 @@ export const usage = route(
   async ({ req, member, client }) => ok(await reportUsage(member, await parseBody(req, reportUsageBody), client)),
   { skipVersionCheck: true },
 );
+
+// POST /api/v1/app/activity  (signed in)  { type: "category", categoryId } | { type: "screen", screen }
+// -> { recorded }. Call when the member opens a category or a screen.
+export const activity = route(async ({ req, member, client }) => ok(await reportActivity(member, await parseBody(req, reportActivityBody), client)));

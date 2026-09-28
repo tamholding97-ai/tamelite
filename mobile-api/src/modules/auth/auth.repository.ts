@@ -33,8 +33,9 @@ export function findMemberById(id: string, q: Queryable = db) {
   return queryOne<MemberCredentials>(`${CREDENTIALS} WHERE id = $1`, [id], q);
 }
 
+/** The current member linked to this Google account (a deleted account no longer holds it). */
 export function findMemberByGoogleSub(sub: string, q: Queryable = db) {
-  return queryOne<MemberCredentials>(`${CREDENTIALS} WHERE google_sub = $1`, [sub], q);
+  return queryOne<MemberCredentials>(`${CREDENTIALS} WHERE google_sub = $1 AND status <> 'deleted'`, [sub], q);
 }
 
 export function lockMemberCredentials(id: string, q: Queryable) {

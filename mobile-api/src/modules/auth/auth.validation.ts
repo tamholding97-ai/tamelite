@@ -6,6 +6,15 @@ import { deviceName, email, password, personName, phone } from "@/utils/validati
 const contact = { email: email.optional(), phone: phone.optional() };
 const otpCode = z.string().trim().regex(/^\d{6}$/, "The code has 6 digits");
 
+// Optional: the Android app's SMS Retriever hash (11 characters). When sent, it's added at the end of
+// the SMS so Android passes the code straight to the app (no typing, no SMS permission). Ignored
+// for codes sent by email.
+const appSignature = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9+/]{11}$/, "The app signature is 11 letters, numbers, + or /")
+  .optional();
+
 // A card type (GET /card-types) and the period for paid ones (free cards have no period). Optional at
 // sign-up: without it the member starts on the Free card and can choose a membership afterwards
 // (POST /profile/membership).
@@ -15,7 +24,14 @@ export const cardChoice = {
 };
 
 // Sign-up, step 1: sends a code to the email or number. The account exists after step 2.
-export const registerBody = z.object({ name: personName, ...contact, password, ...cardChoice, cardType: cardChoice.cardType.optional() });
+export const registerBody = z.object({
+  name: personName,
+  ...contact,
+  password,
+  ...cardChoice,
+  cardType: cardChoice.cardType.optional(),
+  appSignature,
+});
 
 // Sign-up, step 2 / sign-in with a code
 export const verifyCodeBody = z.object({ ...contact, code: otpCode, deviceName });
@@ -27,7 +43,7 @@ export const loginBody = z.object({
 });
 
 // Sign-in with a code, step 1 (also: forgot password)
-export const contactBody = z.object(contact);
+export const contactBody = z.object({ ...contact, appSignature });
 
 export const googleBody = z.object({
   /** The ID token from Google Sign-In on the phone */

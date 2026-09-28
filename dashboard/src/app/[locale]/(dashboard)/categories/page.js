@@ -1,5 +1,6 @@
 import { getTranslations, setRequestLocale } from "next-intl/server";
-import { ComingSoon } from "@/components/layout/coming-soon";
+import { RequirePermission } from "@/features/auth/components/require-permission";
+import { CategoriesView } from "@/features/categories/components/categories-view";
 
 export async function generateMetadata({ params }) {
   const { locale } = await params;
@@ -10,5 +11,9 @@ export async function generateMetadata({ params }) {
 export default async function Page({ params }) {
   const { locale } = await params;
   setRequestLocale(locale);
-  return <ComingSoon navKey="categories" />;
+  return (
+    <RequirePermission permission="members.view">
+      <CategoriesView />
+    </RequirePermission>
+  );
 }

@@ -18,6 +18,13 @@ const localizeRole = (role, locale) => ({
   key: role.key,
   name: pick(role, "name", locale),
   description: pick(role, "description", locale),
+  nameEn: role.name_en,
+  nameAr: role.name_ar,
+  descriptionEn: role.description_en ?? "",
+  descriptionAr: role.description_ar ?? "",
+  status: role.status ?? "active",
+  isActive: (role.status ?? "active") === "active",
+  isSystem: role.key === "super_admin",
 });
 
 function presentUser(user, locale) {
@@ -779,6 +786,34 @@ const routes = [
       Object.assign(ct, { isActive: false, isPopular: false });
       return ok(presentCardType(ct, locale));
     },
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/v1\/categories$/,
+    permission: "members.view",
+    handler: ({ locale }) =>
+      ok({
+        plans: db.cardTypes.filter((c) => c.isActive).map((c) => ({ key: c.key, name: pick(c, "name", locale) })),
+        items: [],
+      }),
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/v1\/categories\/screens$/,
+    permission: "members.view",
+    handler: () => ok([]),
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/v1\/error-logs\/summary$/,
+    permission: "errorLogs.view",
+    handler: () => ok({ last24Hours: { total: 0, critical: 0, errors: 0, codeBugs: 0, appCrashes: 0, serverErrors: 0 }, topCodes: [] }),
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/v1\/error-logs$/,
+    permission: "errorLogs.view",
+    handler: ({ query }) => ok({ items: [], total: 0, page: Number(query.get("page")) || 1, pageSize: Number(query.get("pageSize")) || 20 }),
   },
   {
     method: "GET",

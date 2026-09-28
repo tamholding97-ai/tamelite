@@ -11,6 +11,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Panel } from "@/components/ui/panel";
 import { Spinner } from "@/components/ui/spinner";
 import { StateMessage } from "@/components/ui/state-message";
+import { StatusTabs } from "@/components/ui/status-tabs";
 import { Table, Td, Th } from "@/components/ui/table";
 import { useErrorMessage } from "@/hooks/use-error-message";
 import { CardTypeBadge } from "@/features/card-requests/components/card-badges";
@@ -26,6 +27,7 @@ export function CardTypesView() {
   const deactivate = useDeactivateCardType();
   const update = useUpdateCardType();
 
+  const [tab, setTab] = useState("active"); // active | inactive
   const [editing, setEditing] = useState(undefined); // undefined = closed, null = new, object = edit
   const [deactivating, setDeactivating] = useState(null);
 
@@ -49,6 +51,12 @@ export function CardTypesView() {
         onError: (err) => toast.error(errorMessage(err)),
       },
     );
+
+  const counts = {
+    active: (cardTypes ?? []).filter((c) => c.isActive).length,
+    inactive: (cardTypes ?? []).filter((c) => !c.isActive).length,
+  };
+  const shown = (cardTypes ?? []).filter((c) => (tab === "active" ? c.isActive : !c.isActive));
 
   const priceText = (type) => {
     if (type.isFree) return t("cardTypes.free");
@@ -90,6 +98,17 @@ export function CardTypesView() {
       />
 
       <Panel>
+        <div className="border-line border-b px-5 py-3">
+          <StatusTabs
+            label={t("cardTypes.columns.status")}
+            value={tab}
+            onChange={setTab}
+            options={["active", "inactive"].map((value) => ({
+              value,
+              label: cardTypes ? `${t(`cardTypes.${value}`)} (${format.number(counts[value])})` : t(`cardTypes.${value}`),
+            }))}
+          />
+        </div>
         {isPending ? (
           <div className="grid h-48 place-items-center">
             <Spinner label={t("common.loading")} />
@@ -101,13 +120,17 @@ export function CardTypesView() {
             description={errorMessage(error)}
             action={<Button variant="secondary" onClick={() => refetch()}>{t("common.retry")}</Button>}
           />
-        ) : cardTypes.length === 0 ? (
-          <StateMessage
-            icon={Layers}
-            title={t("cardTypes.empty")}
-            description={t("cardTypes.emptyHint")}
-            action={<Button onClick={() => setEditing(null)}>{t("cardTypes.addButton")}</Button>}
-          />
+        ) : shown.length === 0 ? (
+          tab === "active" ? (
+            <StateMessage
+              icon={Layers}
+              title={t("cardTypes.empty")}
+              description={t("cardTypes.emptyHint")}
+              action={<Button onClick={() => setEditing(null)}>{t("cardTypes.addButton")}</Button>}
+            />
+          ) : (
+            <StateMessage icon={Layers} title={t("cardTypes.emptyInactive")} description={t("cardTypes.emptyInactiveHint")} />
+          )
         ) : (
           <Table className="min-w-[720px]">
             <thead>
@@ -122,7 +145,7 @@ export function CardTypesView() {
               </tr>
             </thead>
             <tbody>
-              {cardTypes.map((type) => (
+              {shown.map((type) => (
                 <tr key={type.id} className="hover:bg-paper/50">
                   <Td>
                     <div className="flex items-start gap-2.5">

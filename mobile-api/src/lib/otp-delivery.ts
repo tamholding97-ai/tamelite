@@ -67,6 +67,8 @@ export async function deliverOtp(input: {
   minutes: number;
   purpose: OtpPurpose;
   locale: Locale;
+  /** Android SMS Retriever hash (11 characters): its own last line, so the app reads the code by itself */
+  appSignature?: string;
 }) {
   const { channel, to, code, minutes, purpose, locale } = input;
 
@@ -80,7 +82,8 @@ export async function deliverOtp(input: {
     return;
   }
 
-  const message = SMS_TEXT[purpose][locale](code, minutes);
+  const text = SMS_TEXT[purpose][locale](code, minutes);
+  const message = input.appSignature ? `${text}\n\n${input.appSignature}` : text;
   if (smsProvider() === "log") {
     console.info(`[otp] (no SMS provider yet, not sent) SMS to ${to}: ${message}`);
     return;

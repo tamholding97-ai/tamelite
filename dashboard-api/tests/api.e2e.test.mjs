@@ -192,6 +192,54 @@ describe("roles and permissions", () => {
     assert.ok(superAdmin.permissionCount > 0);
   });
 
+  test("super admin adds, edits, deactivates and deletes roles (kept in the database); admin can't", async () => {
+    const stamp = Date.now();
+    const body = { nameEn: `Store Manager ${stamp}`, nameAr: "مدير المتجر", descriptionEn: "Runs a store" };
+    expectError(await call("POST", "/api/v1/roles", { token: limited, body }), 400, "PERMISSION_DENIED");
+    const roles = (await call("GET", "/api/v1/roles", { token: admin })).body.data;
+    const adminRole = roles.find((r) => r.key === "admin");
+    const created = await call("POST", "/api/v1/roles", { token: admin, body: { ...body, copyPermissionsFrom: adminRole.id } });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const role = created.body.data;
+    assert.match(role.key, /^store_manager_\d+/);
+    assert.deepEqual([role.isActive, role.isSystem, role.userCount, role.permissionCount], [true, false, 0, adminRole.permissionCount]);
+
+    const edited = await call("PATCH", `/api/v1/roles/${role.id}`, { token: admin, body: { nameEn: `Branch Manager ${stamp}` } });
+    assert.equal(edited.body.data.nameEn, `Branch Manager ${stamp}`);
+    assert.equal(edited.body.data.key, role.key, "the key never changes");
+
+    // With an admin on it, it can't be made inactive or deleted
+    const email = `rolecheck.${stamp}@example.com`;
+    const invited = await call("POST", "/api/v1/users", { token: admin, body: { name: "Role Check", email, roleId: role.id } });
+    assert.equal(invited.status, 201, JSON.stringify(invited.body));
+    expectError(await call("PATCH", `/api/v1/roles/${role.id}`, { token: admin, body: { isActive: false } }), 400, "ROLE_IN_USE");
+    expectError(await call("DELETE", `/api/v1/roles/${role.id}`, { token: admin }), 400, "ROLE_IN_USE");
+    // Move the admin, then it can
+    await call("PATCH", `/api/v1/users/${invited.body.data.id}`, { token: admin, body: { roleId: adminRole.id } });
+    const off = await call("PATCH", `/api/v1/roles/${role.id}`, { token: admin, body: { isActive: false } });
+    assert.equal(off.body.data.isActive, false);
+    const inactive = (await call("GET", "/api/v1/roles?status=inactive", { token: admin })).body.data;
+    assert.ok(inactive.some((r) => r.id === role.id));
+    assert.ok(!(await call("GET", "/api/v1/roles?status=active", { token: admin })).body.data.some((r) => r.id === role.id));
+    // An inactive role can't be given to admins
+    expectError(await call("POST", "/api/v1/users", { token: admin, body: { name: "No", email: `no.${email}`, roleId: role.id } }), 400, "ROLE_NOT_FOUND");
+
+    // Delete: gone from the lists (still in the database)
+    assert.deepEqual((await call("DELETE", `/api/v1/roles/${role.id}`, { token: admin })).body.data, { deleted: true });
+    assert.ok(!(await call("GET", "/api/v1/roles", { token: admin })).body.data.some((r) => r.id === role.id));
+    expectError(await call("PATCH", `/api/v1/roles/${role.id}`, { token: admin, body: { isActive: true } }), 400, "ROLE_NOT_FOUND");
+    // A new role with the same name gets its own key
+    const again = await call("POST", "/api/v1/roles", { token: admin, body: { ...body, nameEn: `Branch Manager ${stamp}` } });
+    assert.notEqual(again.body.data.key, role.key);
+    await call("DELETE", `/api/v1/roles/${again.body.data.id}`, { token: admin });
+
+    // The Super Admin role can't be changed
+    const superAdmin = roles.find((r) => r.key === "super_admin");
+    assert.equal(superAdmin.isSystem, true);
+    expectError(await call("PATCH", `/api/v1/roles/${superAdmin.id}`, { token: admin, body: { nameEn: "Boss" } }), 400, "ROLE_PROTECTED");
+    expectError(await call("DELETE", `/api/v1/roles/${superAdmin.id}`, { token: admin }), 400, "ROLE_PROTECTED");
+  });
+
   test("matrix round-trips and super admin can't lose permissions", async () => {
     const { data } = (await call("GET", "/api/v1/permissions", { token: admin })).body;
     const roles = data.roles;
@@ -648,6 +696,91 @@ describe("members", () => {
     const codes = (await pool.query(`SELECT count(*)::int AS live FROM member_two_factor_backup_codes WHERE member_id = $1 AND revoked_at IS NULL`, [m.id])).rows[0];
     await pool.end();
     assert.deepEqual([row.two_factor_secret, row.by_admin, codes.live], [null, true, 0]);
+  });
+
+  test("categories: a tree of any depth, plans inherited or narrowed (never wider), move, reorder, deactivate", async () => {
+    const stamp = Date.now();
+    const make = async (body) => {
+      const res = await call("POST", "/api/v1/categories", { token: admin, body: { nameAr: "فئة", ...body } });
+      assert.equal(res.status, 201, JSON.stringify(res.body));
+      return res.body.data;
+    };
+    expectError(await call("POST", "/api/v1/categories", { token: limited, body: { nameEn: "X", nameAr: "س" } }), 400, "PERMISSION_DENIED");
+
+    const root = await make({ nameEn: `Dining ${stamp}`, icon: "🍽️" });
+    const plans = (await call("GET", "/api/v1/categories", { token: limited })).body.data.plans.map((p) => p.key);
+    assert.deepEqual(root.plans.map((p) => p.key), plans, "top level: every plan");
+    assert.equal(root.allowsChildren, true, "main categories always take sub-categories");
+    // A sub-category takes sub-sub-categories only with "has its own sub-categories" on
+    const leaf = await make({ nameEn: `Bakeries ${stamp}`, parentId: root.id });
+    assert.equal(leaf.allowsChildren, false);
+    expectError(await call("POST", "/api/v1/categories", { token: admin, body: { nameEn: "Under leaf", nameAr: "س", parentId: leaf.id } }), 400, "CATEGORY_NO_SUBCATEGORIES");
+    await call("DELETE", `/api/v1/categories/${leaf.id}`, { token: admin });
+    const child = await make({ nameEn: `Restaurants ${stamp}`, parentId: root.id, allowsChildren: true });
+    assert.deepEqual([child.depth, child.path.length, child.restricted, child.allowsChildren], [1, 2, false, true]);
+    const vipOnly = await make({ nameEn: `Fine dining ${stamp}`, parentId: child.id, restricted: true, cardTypes: ["vip"], allowsChildren: true });
+    assert.deepEqual(vipOnly.plans.map((p) => p.key), ["vip"]);
+    // A grandchild can't be open to a plan its parent isn't
+    expectError(
+      await call("POST", "/api/v1/categories", { token: admin, body: { nameEn: "Too wide", nameAr: "س", parentId: vipOnly.id, restricted: true, cardTypes: ["premium"] } }),
+      400,
+      "CATEGORY_PLANS_OUTSIDE_PARENT",
+    );
+    const deep = await make({ nameEn: `Tasting menus ${stamp}`, parentId: vipOnly.id });
+    assert.deepEqual([deep.depth, deep.plans.map((p) => p.key)], [3, ["vip"]], "inherits the narrowed plans");
+    // Can't turn "has sub-categories" off while active ones are under it
+    expectError(await call("PATCH", `/api/v1/categories/${vipOnly.id}`, { token: admin, body: { allowsChildren: false } }), 400, "CATEGORY_HAS_CHILDREN");
+    expectError(await call("POST", "/api/v1/categories", { token: admin, body: { nameEn: "R", nameAr: "س", restricted: true, cardTypes: [] } }), 400, "CATEGORY_PLANS_REQUIRED");
+
+    // Can't move under itself or its own children
+    expectError(await call("PATCH", `/api/v1/categories/${root.id}`, { token: admin, body: { parentId: deep.id } }), 400, "CATEGORY_MOVE_INVALID");
+    expectError(await call("PATCH", `/api/v1/categories/${root.id}`, { token: admin, body: { parentId: root.id } }), 400, "CATEGORY_MOVE_INVALID");
+    // Moving the VIP-only branch to the top keeps its own list
+    const moved = await call("PATCH", `/api/v1/categories/${vipOnly.id}`, { token: admin, body: { parentId: null } });
+    assert.deepEqual([moved.body.data.depth, moved.body.data.plans.map((p) => p.key)], [0, ["vip"]]);
+    await call("PATCH", `/api/v1/categories/${vipOnly.id}`, { token: admin, body: { parentId: child.id } });
+
+    // Reorder the children of `root`
+    const second = await make({ nameEn: `Cafes ${stamp}`, parentId: root.id });
+    expectError(await call("POST", "/api/v1/categories/reorder", { token: admin, body: { parentId: root.id, ids: [second.id] } }), 400, "CATEGORY_REORDER_INVALID");
+    // Every child is listed, the inactive "Bakeries" included
+    const reordered = await call("POST", "/api/v1/categories/reorder", { token: admin, body: { parentId: root.id, ids: [second.id, child.id, leaf.id] } });
+    const kids = reordered.body.data.items.filter((c) => c.parentId === root.id).map((c) => c.id);
+    assert.deepEqual(kids, [second.id, child.id, leaf.id]);
+
+    // "Delete" = inactive; the children are hidden with it (not deleted)
+    const off = await call("DELETE", `/api/v1/categories/${child.id}`, { token: admin });
+    assert.equal(off.body.data.isActive, false);
+    const items = (await call("GET", "/api/v1/categories", { token: admin })).body.data.items;
+    const find = (id) => items.find((c) => c.id === id);
+    assert.deepEqual([find(child.id).isShown, find(vipOnly.id).isActive, find(vipOnly.id).isShown, find(deep.id).isShown], [false, true, false, false]);
+    expectError(await call("PATCH", "/api/v1/categories/00000000-0000-0000-0000-000000000000", { token: admin, body: { nameEn: "X" } }), 400, "CATEGORY_NOT_FOUND");
+    // Tidy up: the whole test branch inactive
+    await call("DELETE", `/api/v1/categories/${root.id}`, { token: admin });
+    assert.equal((await call("GET", "/api/v1/categories/screens", { token: limited })).status, 200);
+  });
+
+  test("error logs: super admin reads them (list, filters, summary, detail); admin can't", async () => {
+    // Make one: a wrong password is logged (category auth)
+    await call("POST", "/api/v1/auth/login", { body: { email: `nobody.${Date.now()}@example.com`, password: "wrong-password" } });
+    expectError(await call("GET", "/api/v1/error-logs", { token: limited }), 400, "PERMISSION_DENIED");
+    const list = await call("GET", "/api/v1/error-logs?source=dashboard_api&code=INVALID_CREDENTIALS&pageSize=5", { token: admin });
+    assert.equal(list.status, 200, JSON.stringify(list.body));
+    assert.ok(list.body.data.total >= 1);
+    const item = list.body.data.items[0];
+    assert.deepEqual([item.source, item.code, item.category], ["dashboard_api", "INVALID_CREDENTIALS", "auth"]);
+    assert.equal(item.request.path, "/api/v1/auth/login");
+    assert.equal(item.stack, undefined, "the list leaves the long fields out");
+    const one = await call("GET", `/api/v1/error-logs/${item.id}`, { token: admin });
+    assert.equal(one.body.data.id, item.id);
+    assert.ok("stack" in one.body.data && "context" in one.body.data);
+    expectError(await call("GET", "/api/v1/error-logs/00000000-0000-0000-0000-000000000000", { token: admin }), 400, "ERROR_LOG_NOT_FOUND");
+    const summary = await call("GET", "/api/v1/error-logs/summary", { token: admin });
+    assert.ok(summary.body.data.last24Hours.total >= 1);
+    assert.ok(Array.isArray(summary.body.data.topCodes));
+    const sorted = await call("GET", "/api/v1/error-logs?sortBy=severity&sortDir=desc&pageSize=3", { token: admin });
+    assert.equal(sorted.status, 200);
+    expectError(await call("GET", "/api/v1/error-logs?severity=boom", { token: admin }), 400, "VALIDATION_ERROR");
   });
 
   test("last active and time on app: in the list, sortable", async () => {

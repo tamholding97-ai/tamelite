@@ -17,6 +17,7 @@ export interface UserRow {
   role_name_ar: string | null;
   role_description_en: string | null;
   role_description_ar: string | null;
+  role_status: "active" | "inactive" | "deleted" | null;
 }
 
 /** What the API returns for an admin. Never includes the password hash. */

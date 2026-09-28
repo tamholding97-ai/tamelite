@@ -6,7 +6,7 @@ import type { UserRow, UserStatus } from "./users.types";
 export const USER_SELECT = `
   SELECT u.id, u.name, u.email, u.status, u.role_id, u.created_at, u.last_login_at,
          r.key AS role_key, r.name_en AS role_name_en, r.name_ar AS role_name_ar,
-         r.description_en AS role_description_en, r.description_ar AS role_description_ar
+         r.description_en AS role_description_en, r.description_ar AS role_description_ar, r.status AS role_status
   FROM users u
   LEFT JOIN roles r ON r.id = u.role_id`;
 

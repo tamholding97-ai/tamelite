@@ -65,7 +65,7 @@ export function InviteUserDialog({ open, onClose }) {
         <Field label={t("users.fields.role")} htmlFor="invite-role" error={errors.roleId?.message}>
           <Select id="invite-role" aria-invalid={!!errors.roleId} {...register("roleId")}>
             <option value="">{t("users.invite.chooseRole")}</option>
-            {roles.map((role) => (
+            {roles.filter((role) => role.isActive).map((role) => (
               <option key={role.id} value={role.id}>
                 {role.name}
               </option>

@@ -70,7 +70,7 @@ export function AddUserDialog({ open, onClose }) {
         <Field label={t("users.fields.role")} htmlFor="add-user-role" error={errors.roleId?.message}>
           <Select id="add-user-role" aria-invalid={!!errors.roleId} {...register("roleId")}>
             <option value="">{t("users.invite.chooseRole")}</option>
-            {roles.map((role) => (
+            {roles.filter((role) => role.isActive).map((role) => (
               <option key={role.id} value={role.id}>
                 {role.name}
               </option>

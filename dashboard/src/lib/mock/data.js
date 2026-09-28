@@ -64,6 +64,8 @@ export const permissions = [
   { key: "notifications.send", group: "notifications", name_en: "Send notifications", name_ar: "إرسال الإشعارات" },
   { key: "settings.view", group: "settings", name_en: "View settings", name_ar: "عرض الإعدادات" },
   { key: "settings.manage", group: "settings", name_en: "Change settings", name_ar: "تغيير الإعدادات" },
+  { key: "errorLogs.view", group: "errorLogs", name_en: "View error logs", name_ar: "عرض سجل الأخطاء" },
+  { key: "categories.manage", group: "categories", name_en: "Add, edit and deactivate categories", name_ar: "إضافة الفئات وتعديلها وإلغاء تفعيلها" },
 ];
 
 export const rolePermissions = {

@@ -23,6 +23,7 @@
       "support": "Support",
       "notifications": "Notifications",
       "categories": "Categories",
+      "subCategories": "Sub-categories",
       "partners": "Partners",
       "offers": "Offers & Discounts",
       "certificates": "Certificates",
@@ -32,6 +33,7 @@
       "payments": "Payments",
       "users": "Users",
       "settings": "General Settings",
+      "errorLogs": "Error Logs",
       "integrations": "Connections & Integrations",
       "employees": "Employees",
       "userTracking": "User Tracking",
@@ -204,7 +206,19 @@
     "PERIOD_IS_SYSTEM": "This period is used by free cards and can't be changed.",
     "PRICE_REQUIRED": "Offer the card for at least one period, or make it free.",
     "MEMBERSHIP_PERIOD_NOT_OFFERED": "This card type isn't offered for that period.",
-    "TWO_FACTOR_NOT_ENABLED": "Two-factor authentication is already off for this member."
+    "TWO_FACTOR_NOT_ENABLED": "Two-factor authentication is already off for this member.",
+    "ERROR_LOG_NOT_FOUND": "This error log wasn't found.",
+    "ROLE_IN_USE": "Admins have this role. Give them another role first.",
+    "ROLE_PROTECTED": "The Super Admin role can't be changed.",
+    "CATEGORY_NOT_FOUND": "This category wasn't found.",
+    "CATEGORY_PARENT_NOT_FOUND": "The parent category wasn't found.",
+    "CATEGORY_MOVE_INVALID": "A category can't go under itself or one of its sub-categories.",
+    "CATEGORY_TOO_DEEP": "Categories can be at most 10 levels deep.",
+    "CATEGORY_PLANS_REQUIRED": "Choose at least one plan, or use the parent's plans.",
+    "CATEGORY_PLANS_OUTSIDE_PARENT": "A category can only be open to plans its parent is open to.",
+    "CATEGORY_REORDER_INVALID": "The order couldn't be saved. Refresh and try again.",
+    "CATEGORY_NO_SUBCATEGORIES": "This sub-category doesn't have sub-categories. Turn on \"Has its own sub-categories\" first.",
+    "CATEGORY_HAS_CHILDREN": "It still has active sub-categories. Move or deactivate them first."
   },
   "overview": {
     "loadFailed": "Overview didn't load",
@@ -262,7 +276,7 @@
     "inviteButton": "Invite admin",
     "searchPlaceholder": "Search by name or email",
     "allRoles": "All roles",
-    "allStatuses": "All statuses",
+    "allStatuses": "All",
     "loadFailed": "Admins didn't load",
     "empty": "No admins yet",
     "emptyHint": "Invite the first admin to get started.",
@@ -321,6 +335,12 @@
       "submit": "Set password",
       "done": "{name}'s password was changed. They've been signed out everywhere.",
       "doneActivated": "{name} can now sign in with this password (their invitation is no longer needed)."
+    },
+    "statusTooltips": {
+      "all": "Every admin",
+      "active": "Can sign in to the dashboard",
+      "invited": "Invited, but hasn't set a password yet",
+      "suspended": "Can't sign in until reactivated"
     }
   },
   "roles": {
@@ -332,7 +352,57 @@
     "columns": {
       "role": "Role",
       "users": "Admins",
-      "permissions": "Permissions"
+      "permissions": "Permissions",
+      "status": "Status"
+    },
+    "active": "Active",
+    "inactive": "Inactive",
+    "empty": "No active roles",
+    "emptyHint": "Add a role, then choose its permissions on the Permissions page.",
+    "emptyInactive": "No inactive roles",
+    "emptyInactiveHint": "Roles you deactivate appear here, and can be activated again.",
+    "system": "Built-in role",
+    "systemLocked": "Built-in, can't be changed",
+    "allPermissions": "All",
+    "activated": "{name} is active again",
+    "editLabel": "Edit {name}",
+    "deactivateLabel": "Deactivate {name}",
+    "activateLabel": "Activate {name}",
+    "deleteLabel": "Delete {name}",
+    "inUse": "{count, plural, one {# admin has} other {# admins have}} this role. Give them another role on the Admins page first.",
+    "fields": {
+      "nameEn": "Name (English)",
+      "nameAr": "Name (Arabic)",
+      "descriptionEn": "Description (English)",
+      "descriptionAr": "Description (Arabic)",
+      "copyFrom": "Start with the permissions of",
+      "copyFromHint": "Optional. You can change the permissions later on the Permissions page.",
+      "copyNone": "No permissions (choose them later)",
+      "isActive": "Active: can be given to admins"
+    },
+    "add": {
+      "button": "Add role",
+      "title": "Add role",
+      "description": "A role groups permissions; each admin has one.",
+      "submit": "Add role",
+      "saved": "{name} added"
+    },
+    "editDialog": {
+      "title": "Edit {name}",
+      "submit": "Save changes",
+      "saved": "{name} saved"
+    },
+    "deactivateDialog": {
+      "title": "Deactivate {name}?",
+      "body": "It can't be given to admins while it's inactive. Its permissions are kept, and you can activate it again at any time.",
+      "submit": "Deactivate",
+      "done": "{name} deactivated"
+    },
+    "deleteDialog": {
+      "title": "Delete {name}?",
+      "body": "It disappears from the dashboard and can't be given to admins. It's kept in the database for the record.",
+      "submit": "Delete",
+      "done": "{name} deleted"
     }
   },
   "permissions": {
@@ -352,7 +422,9 @@
       "notifications": "Notifications",
       "settings": "Settings",
       "members": "Members",
-      "cardTypes": "Card types"
+      "cardTypes": "Card types",
+      "errorLogs": "Error logs",
+      "categories": "Categories"
     }
   },
   "settings": {
@@ -722,7 +794,9 @@
       "priceInvalid": "Enter a price",
       "discountInvalid": "0 to 100%",
       "finalTooHigh": "Can't be more than the actual price"
-    }
+    },
+    "emptyInactive": "No inactive card types",
+    "emptyInactiveHint": "Card types you deactivate appear here, and can be activated again."
   },
   "membership": {
     "periods": {
@@ -824,7 +898,9 @@
     }
   },
   "phoneInput": {
-    "countryCode": "Country code"
+    "countryCode": "Country code",
+    "search": "Search country or code",
+    "noMatch": "No country found"
   },
   "plans": {
     "title": "Subscription Plans",
@@ -926,6 +1002,209 @@
       "body": "It won't be offered for new cards, renewals or in the app ({plans, plural, =0 {no card type offers it} one {# card type offers it now} other {# card types offer it now}}). {members, plural, =0 {No member is on it.} one {The # member on it keeps it until it ends.} other {The # members on it keep it until it ends.}} Nothing is deleted, and you can activate it again at any time.",
       "submit": "Deactivate",
       "done": "{name} deactivated"
+    },
+    "emptyInactive": "No inactive periods",
+    "emptyInactiveHint": "Periods you deactivate appear here, and can be activated again."
+  },
+  "errorLogs": {
+    "title": "Error Logs",
+    "description": "Every error the Mobile API and Dashboard API returned, and every error or crash the app reported — newest first. Click one for the full details.",
+    "all": "All",
+    "anonymous": "Not signed in",
+    "loadFailed": "Error logs didn't load",
+    "empty": "No errors logged",
+    "emptyHint": "Errors from the APIs and the app appear here as they happen.",
+    "emptyFiltered": "No errors match these filters",
+    "clearFilters": "Clear filters",
+    "openLabel": "Open error {code}",
+    "summary": {
+      "total": "Errors, last 24 h",
+      "critical": "Critical",
+      "errors": "Errors",
+      "serverErrors": "Server errors (5xx)",
+      "codeBugs": "Code bugs",
+      "appCrashes": "App crashes",
+      "topCodes": "Most frequent (24 h):"
+    },
+    "fields": {
+      "occurredAt": "When",
+      "severity": "Severity",
+      "category": "Category",
+      "code": "Code",
+      "error": "Error",
+      "source": "Source",
+      "endpoint": "Endpoint",
+      "query": "Query",
+      "statusCode": "HTTP status",
+      "apiVersion": "API version",
+      "who": "Who",
+      "member": "Member",
+      "admin": "Admin",
+      "ip": "IP address",
+      "locale": "Language",
+      "device": "Device",
+      "platform": "Platform",
+      "appVersion": "App version",
+      "osVersion": "OS version",
+      "deviceModel": "Device model",
+      "deviceId": "Device ID",
+      "userAgent": "User agent",
+      "detail": "Internal detail",
+      "stack": "Stack trace",
+      "context": "Context",
+      "id": "Log ID"
+    },
+    "filters": {
+      "any": "Any",
+      "search": "Search (message, code, endpoint, detail)",
+      "who": "Member or admin (name, email, phone)",
+      "dateFrom": "From",
+      "dateTo": "To"
+    },
+    "sources": {
+      "mobile_api": "Mobile API",
+      "dashboard_api": "Dashboard API",
+      "mobile_app": "Mobile app"
+    },
+    "severities": {
+      "info": "Info",
+      "warning": "Warning",
+      "error": "Error",
+      "critical": "Critical"
+    },
+    "categories": {
+      "validation": "Invalid input",
+      "business": "Rule",
+      "not_found": "Not found",
+      "auth": "Sign-in / token",
+      "rate_limit": "Too many attempts",
+      "outdated_app": "Outdated app",
+      "database": "Database",
+      "external_service": "External service",
+      "code_bug": "Code bug",
+      "client_crash": "App crash",
+      "client_error": "App error"
+    },
+    "platforms": {
+      "android": "Android",
+      "ios": "iOS",
+      "web": "Web"
+    },
+    "detail": {
+      "title": "Error details",
+      "request": "Request",
+      "who": "Who",
+      "device": "Device and app",
+      "anonymous": "Not signed in.",
+      "copy": "Copy all",
+      "copied": "Copied",
+      "copyFailed": "Couldn't copy"
+    }
+  },
+  "categories": {
+    "title": "Categories",
+    "description": "The main categories. Each one is open to every plan or fewer; in the app, members see the ones they use most first. Add sub-categories in the Sub-categories menu.",
+    "active": "Active",
+    "inactive": "Inactive",
+    "topLevel": "Top level (no parent)",
+    "allPlans": "All plans",
+    "inherited": "same as parent",
+    "noPlans": "No plan can open it",
+    "members": "{count, plural, one {# member} other {# members}}",
+    "topScreens": "Most opened in the app (30 days):",
+    "loadFailed": "Categories didn't load",
+    "empty": "No categories yet",
+    "emptyHint": "Add a top-level category, then sub-categories under it.",
+    "emptyInactive": "No inactive categories",
+    "emptyInactiveHint": "Categories you deactivate appear here, and can be activated again.",
+    "addChild": "Add sub-category",
+    "addChildLabel": "Add a sub-category to {name}",
+    "editLabel": "Edit {name}",
+    "deactivateLabel": "Deactivate {name}",
+    "activateLabel": "Activate {name}",
+    "moveUp": "Move {name} up",
+    "moveDown": "Move {name} down",
+    "expand": "Show what's in {name}",
+    "collapse": "Hide what's in {name}",
+    "activated": "{name} is active again",
+    "columns": {
+      "category": "Category",
+      "plans": "Open to",
+      "opens": "Opens (30 days)",
+      "status": "Status",
+      "inside": "Sub-categories",
+      "subCategories": "Sub-categories"
+    },
+    "fields": {
+      "parent": "Parent category",
+      "parentHint": "Leave on Top level for a main category.",
+      "nameEn": "Name (English)",
+      "nameAr": "Name (Arabic)",
+      "descriptionEn": "Description (English)",
+      "descriptionAr": "Description (Arabic)",
+      "icon": "Icon",
+      "access": "Which plans can open it",
+      "sameAsParent": "Same plans as the parent",
+      "allPlans": "All plans",
+      "onlySome": "Only some plans",
+      "plansRequired": "Choose at least one plan",
+      "accessHint": "A sub-category can never be open to a plan its parent isn't. Members without the plan still see it with a lock and an upgrade prompt.",
+      "isActive": "Active: shown in the app",
+      "parentSubHint": "A main category, or a sub-category that has its own sub-categories.",
+      "chooseParent": "Choose where it goes",
+      "directlyUnder": "Directly under {name}",
+      "parentRequired": "Choose where it goes",
+      "allowsChildren": "Has its own sub-categories",
+      "allowsChildrenHint": "Turn on to add sub-sub-categories under it. Leave off if members use it directly."
+    },
+    "add": {
+      "button": "Add category",
+      "title": "Add category",
+      "submit": "Add category",
+      "saved": "{name} added"
+    },
+    "editDialog": {
+      "title": "Edit {name}",
+      "submit": "Save changes",
+      "saved": "{name} saved"
+    },
+    "deactivateDialog": {
+      "title": "Deactivate {name}?",
+      "body": "It's hidden in the app{count, plural, =0 {} one {, with the sub-category under it} other {, with the # sub-categories under it}}. Nothing is deleted, and you can activate it again at any time.",
+      "submit": "Deactivate",
+      "done": "{name} deactivated"
+    },
+    "goToSub": "Sub-categories",
+    "addSubSub": "Add a sub-sub-category",
+    "levels": {
+      "sub": "Sub-category",
+      "subSub": "Sub-sub-category",
+      "deeper": "Level {level}"
+    },
+    "addSub": {
+      "button": "Add sub-category",
+      "title": "Add sub-category",
+      "submit": "Add sub-category",
+      "inMain": "Add to {name}"
+    },
+    "sub": {
+      "title": "Sub-categories",
+      "description": "Sub-categories of each main category, and their sub-sub-categories. Turn on \"Has its own sub-categories\" on a sub-category to add sub-sub-categories under it.",
+      "goToMain": "Main categories",
+      "filterMain": "Main category",
+      "allMain": "All main categories",
+      "count": "{count, plural, =0 {no sub-categories} one {# sub-category} other {# sub-categories}}",
+      "emptyGroup": "No sub-categories yet.",
+      "emptyInactive": "No inactive sub-categories",
+      "noMain": "Add a main category first",
+      "noMainHint": "Sub-categories go under a main category.",
+      "yesChildren": "Yes ({count})",
+      "noChildren": "No",
+      "columns": {
+        "name": "Sub-category",
+        "level": "Level",
+        "hasChildren": "Has sub-categories"
+      }
     }
   }
 }

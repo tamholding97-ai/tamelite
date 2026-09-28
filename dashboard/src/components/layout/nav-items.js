@@ -1,5 +1,5 @@
 import {
-  Award, Bell, Briefcase, Building2, CalendarClock, CreditCard, Crown, DollarSign, IdCard, KeyRound, Layers, LayoutGrid, Link2,
+  Award, Bell, Briefcase, Bug, FolderTree, Building2, CalendarClock, CreditCard, Crown, DollarSign, IdCard, KeyRound, Layers, LayoutGrid, Link2,
   LockKeyhole, MapPin, Megaphone, MessageSquare, Percent, Settings, ShieldCheck, Tag, UserCog, Users,
 } from "lucide-react";
 
@@ -24,7 +24,8 @@ export const NAV_GROUPS = [
       { key: "cardTypes", href: "/card-types", icon: Layers, permission: "cardTypes.manage" },
       { key: "subscriptionPlans", href: "/subscription-plans", icon: Crown, permission: "members.view" },
       { key: "periods", href: "/periods", icon: CalendarClock, permission: "cardTypes.manage" },
-      { key: "categories", href: "/categories", icon: Tag },
+      { key: "categories", href: "/categories", icon: Tag, permission: "members.view" },
+      { key: "subCategories", href: "/sub-categories", icon: FolderTree, permission: "members.view" },
       { key: "partners", href: "/partners", icon: Building2 },
       { key: "offers", href: "/offers", icon: Percent },
       { key: "certificates", href: "/certificates", icon: Award },
@@ -53,6 +54,7 @@ export const NAV_GROUPS = [
     items: [
       { key: "users", href: "/users", icon: Users },
       { key: "settings", href: "/settings", icon: Settings, permission: "settings.view" },
+      { key: "errorLogs", href: "/error-logs", icon: Bug, permission: "errorLogs.view" },
       { key: "integrations", href: "/integrations", icon: Link2 },
       { key: "employees", href: "/employees", icon: Briefcase },
       { key: "userTracking", href: "/user-tracking", icon: MapPin },

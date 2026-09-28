@@ -22,6 +22,8 @@ npm run dev:mobile                # from the repo root, or `npm run dev` here �
 | --- | --- | --- | --- | --- |
 | POST | `/api/v1/auth/2fa/setup` · `/enable` · `/disable` | Bearer | Two-factor authentication (authenticator app): new secret + QR URI, turn on with the first code (10 backup codes), turn off with a code or backup code | `src/modules/two-factor/` |
 | POST | `/api/v1/auth/2fa/verify` | – | Sign-in step 2 when 2FA is on: `challengeToken` (from a `TWO_FACTOR_REQUIRED` sign-in answer) + `code` or `backupCode` → tokens | `src/modules/two-factor/` |
+| GET | `/api/v1/categories` | Bearer | The category tree: locked ones (not in the member's plan) with `availableOn`; the member's most-used first, plus `forYou` | `src/modules/categories/` |
+| POST | `/api/v1/app/activity` | Bearer | The member opened a category or a screen (server time; repeats within 10 s dropped) | `src/modules/app/` |
 | GET | `/api/v1/subscription-plans` | – | The memberships to buy (paid card types, localized) with prices per period and benefits | `src/app/api/v1/subscription-plans/route.ts` |
 | ~~GET~~ | ~~`/api/v1/card-types`~~ | – | Switched off for now (answers `ROUTE_NOT_FOUND`); code kept, see the route file | `src/app/api/v1/card-types/route.ts` |
 | POST | `/api/v1/auth/register` | – | Sign up, step 1: name, **email or phone**, password, **cardType** (+ `membershipPeriod` for paid cards) → sends a 6-digit code. No account yet. | `src/app/api/v1/auth/register/route.ts` |

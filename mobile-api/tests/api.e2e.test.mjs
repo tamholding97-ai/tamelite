@@ -312,6 +312,28 @@ describe("register", () => {
 });
 
 describe("mobile number and sign-in codes", { skip: !SMS_PORT && "set TEST_SMS_PORT (and SMS_PROVIDER=webhook on the API)" }, () => {
+  test("optional app signature: added as the SMS's last line (register, sign-in code, forgot password)", async () => {
+    const hash = "FA+9qCX9VSu";
+    const phone = uniquePhone();
+    expectError(await call("POST", "/api/v1/auth/register", { body: { name: "Hash Check", phone, password: PASSWORD, appSignature: "short" } }), 400, "VALIDATION_ERROR");
+    const lastLine = (p) => smsInbox.filter((m) => m.to === p).at(-1).message.split("\n").at(-1);
+    assert.equal((await call("POST", "/api/v1/auth/register", { body: { name: "Hash Check", phone, password: PASSWORD, appSignature: hash } })).status, 200);
+    const code = await smsCode(phone);
+    assert.equal(lastLine(phone), hash);
+    assert.ok(smsInbox.filter((m) => m.to === phone).at(-1).message.startsWith(code), "the code stays at the start");
+    const res = await call("POST", "/api/v1/auth/register/verify", { body: { phone, code } });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+
+    let before = smsInbox.filter((m) => m.to === phone).length;
+    await call("POST", "/api/v1/auth/otp/send", { body: { phone, appSignature: hash } });
+    await smsCode(phone, before);
+    assert.equal(lastLine(phone), hash);
+    before = smsInbox.filter((m) => m.to === phone).length;
+    await call("POST", "/api/v1/auth/forgot-password", { body: { phone, appSignature: hash } });
+    await smsCode(phone, before);
+    assert.equal(lastLine(phone), hash);
+  });
+
   test("sign up with a mobile number: code by SMS, then password or code sign-in", async () => {
     const phone = uniquePhone();
     const spaced = `${phone.slice(0, 4)} ${phone.slice(4, 8)}-${phone.slice(8)}`;
@@ -321,6 +343,7 @@ describe("mobile number and sign-in codes", { skip: !SMS_PORT && "set TEST_SMS_P
     assert.match(sent.body.data.destination, /^\+974\*+\d{3}$/);
     const code = await smsCode(phone);
     assert.match(smsInbox.at(-1).message, /رمز التحقق/, "SMS in the app's language");
+    assert.ok(!/\n\n/.test(smsInbox.at(-1).message), "no app signature line unless the app sends one");
 
     const res = await call("POST", "/api/v1/auth/register/verify", { body: { phone: spaced, code } });
     assert.equal(res.status, 201, JSON.stringify(res.body));
@@ -918,22 +941,31 @@ describe("activity", () => {
     assert.equal((await report(a, 300)).body.data.totalSeconds, 300, "same report again");
     assert.equal((await report(a, 100)).body.data.totalSeconds, 300, "an older, lower report");
     assert.equal((await report(b, 60)).body.data.totalSeconds, 360);
-    // Can't be longer than the time since it started (plus 5 minutes of clock slack)
-    const capped = await report(`session-c-${unique()}`, 86_000, new Date(Date.now() - 60_000).toISOString());
-    assert.ok(capped.body.data.durationSeconds <= 60 + 300 + 1, JSON.stringify(capped.body));
+    // A later report can't claim more than the time that really passed on the server since the
+    // session started (plus 5 minutes of slack), whatever the phone's clock says
+    const c = `session-c-${unique()}`;
+    assert.equal((await report(c, 60)).body.data.durationSeconds, 60);
+    const capped = await report(c, 86_000, new Date(Date.now() - 10 * 86_400_000).toISOString());
+    assert.ok(capped.body.data.durationSeconds <= 60 + 300 + 5, JSON.stringify(capped.body));
 
-    expectError(await report(`session-d-${unique()}`, 10, new Date(Date.now() - 8 * 86_400_000).toISOString()), 400, "VALIDATION_ERROR");
+    // The phone's date is ignored: a clock set days back or ahead doesn't matter
+    const d = `session-d-${unique()}`;
+    assert.equal((await report(d, 10, new Date(Date.now() - 8 * 86_400_000).toISOString())).status, 200);
+    assert.equal((await report(`session-f-${unique()}`, 10, new Date(Date.now() + 30 * 86_400_000).toISOString())).status, 200);
     expectError(await report("short", 10), 400, "VALIDATION_ERROR");
     expectError(await report(`session-e-${unique()}`, -5), 400, "VALIDATION_ERROR");
     expectError(await call("POST", "/api/v1/app/usage", { body: { sessionId: a, startedAt: new Date().toISOString(), durationSeconds: 1 } }), 401, "AUTH_REQUIRED");
 
     if (!DATABASE_URL) return;
     const [member] = await sql("SELECT app_time_seconds::int AS total, last_active_at FROM members WHERE id = $1", [m.auth.member.id]);
-    assert.equal(member.total, 360 + capped.body.data.durationSeconds);
+    assert.equal(member.total, 360 + capped.body.data.durationSeconds + 10 + 10);
+    // Started "now minus the reported seconds" on the server's clock, not the phone's
+    const [session] = await sql("SELECT EXTRACT(EPOCH FROM now() - started_at)::int AS age FROM member_app_sessions WHERE client_session_id = $1", [d]);
+    assert.ok(session.age >= 10 && session.age < 120, String(session.age));
     assert.ok(Date.now() - member.last_active_at.getTime() < 60_000);
     const sessions = await sql("SELECT platform, app_version, duration_seconds FROM member_app_sessions WHERE member_id = $1 ORDER BY duration_seconds DESC", [m.auth.member.id]);
-    assert.equal(sessions.length, 3);
-    assert.deepEqual(sessions.map((x) => x.duration_seconds).sort((x, y) => x - y), [60, 300, capped.body.data.durationSeconds].sort((x, y) => x - y));
+    assert.equal(sessions.length, 5);
+    assert.deepEqual(sessions.map((x) => x.duration_seconds).sort((x, y) => x - y), [10, 10, 60, 300, capped.body.data.durationSeconds].sort((x, y) => x - y));
     assert.ok(sessions.every((x) => x.platform === "android" && x.app_version === "2.4.1"));
   });
 
@@ -1042,6 +1074,69 @@ describe("two-factor authentication", () => {
     const normal = await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: PASSWORD } });
     assert.ok(normal.body.data.accessToken, JSON.stringify(normal.body));
     assert.equal(normal.body.data.member.twoFactorEnabled, false);
+  });
+});
+
+describe("categories and what members open", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, () => {
+  test("tree with locks by plan; most-opened first; 'for you'; activity recorded once per 10 s", async () => {
+    const m = await registerMember({ phone: null }); // Free card
+    const token = m.auth.accessToken;
+    const stamp = unique();
+    const insert = async (values) =>
+      (await sql(
+        `INSERT INTO categories (parent_id, name_en, name_ar, icon, sort_order, restricted) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        values,
+      ))[0].id;
+    const a = await insert([null, `A ${stamp}`, `أ ${stamp}`, "🍽️", 100000, false]);
+    const b = await insert([null, `B ${stamp}`, `ب ${stamp}`, "💆", 100010, false]);
+    const vip = await insert([a, `VIP ${stamp}`, `ف ${stamp}`, "👑", 10, true]);
+    await sql(`INSERT INTO category_card_types (category_id, card_type_key) VALUES ($1, 'vip')`, [vip]);
+
+    const tree = async () => (await call("GET", "/api/v1/categories", { token })).body.data;
+    const walk = (list, out = []) => {
+      for (const c of list) {
+        out.push(c);
+        walk(c.children, out);
+      }
+      return out;
+    };
+    let data = await tree();
+    let flat = walk(data.categories);
+    const locked = flat.find((c) => c.id === vip);
+    assert.equal(locked.isLocked, true, "Free member: VIP-only is locked but shown");
+    assert.deepEqual(locked.availableOn.map((p) => p.key), ["vip"]);
+    assert.equal(flat.find((c) => c.id === a).isLocked, false);
+    const order = () => data.categories.map((c) => c.id).filter((id) => id === a || id === b);
+    assert.deepEqual(order(), [a, b], "dashboard order before any use");
+
+    // Opening B (API) makes it come first; the same again within 10 s isn't counted twice
+    assert.equal((await call("POST", "/api/v1/app/activity", { token, body: { type: "category", categoryId: b } })).body.data.recorded, true);
+    assert.equal((await call("POST", "/api/v1/app/activity", { token, body: { type: "category", categoryId: b } })).body.data.recorded, false);
+    data = await tree();
+    assert.deepEqual(order(), [b, a], "most opened first");
+    assert.equal(data.forYou[0].id, b);
+    assert.deepEqual(data.forYou[0].path, [`B ${stamp}`]);
+    // Locked categories never appear in "for you"
+    await sql(`INSERT INTO member_usage_events (member_id, kind, category_id) SELECT $1, 'category', $2 FROM generate_series(1, 5)`, [m.auth.member.id, vip]);
+    data = await tree();
+    assert.ok(!data.forYou.some((c) => c.id === vip));
+    assert.deepEqual(order(), [a, b], "a parent counts what's opened under it (5 in VIP > 1 in B)");
+    // Arabic names
+    const ar = (await call("GET", "/api/v1/categories", { token, lang: "ar" })).body.data;
+    assert.ok(walk(ar.categories).some((c) => c.name === `ب ${stamp}`));
+
+    // Screens and bad input
+    assert.equal((await call("POST", "/api/v1/app/activity", { token, body: { type: "screen", screen: "Offers" } })).body.data.recorded, true);
+    expectError(await call("POST", "/api/v1/app/activity", { token, body: { type: "screen", screen: "bad screen!" } }), 400, "VALIDATION_ERROR");
+    expectError(await call("POST", "/api/v1/app/activity", { token, body: { type: "category", categoryId: "00000000-0000-0000-0000-000000000000" } }), 400, "CATEGORY_NOT_FOUND");
+    expectError(await call("POST", "/api/v1/app/activity", { body: { type: "screen", screen: "home" } }), 401, "AUTH_REQUIRED");
+    const [screen] = await sql(`SELECT screen FROM member_usage_events WHERE member_id = $1 AND kind = 'screen'`, [m.auth.member.id]);
+    assert.equal(screen.screen, "offers");
+
+    // Inactive: gone from the app (with its children)
+    await sql(`UPDATE categories SET is_active = false WHERE id IN ($1, $2)`, [a, b]);
+    flat = walk((await tree()).categories);
+    assert.ok(!flat.some((c) => [a, b, vip].includes(c.id)));
   });
 });
 
@@ -1192,6 +1287,12 @@ describe("delete account", () => {
     assert.equal(signIn.body.data.member.hasPassword, false);
     const done = await call("DELETE", "/api/v1/profile", { token: signIn.body.data.accessToken, body: { confirm: true } });
     assert.deepEqual(done.body.data, { deleted: true });
+    // The same Google account can sign up again: a new member (the deleted one is kept)
+    const again = await call("POST", "/api/v1/auth/google", { body: { idToken: await googleIdToken({ sub, email: `gdel.${unique()}@gmail.com` }) } });
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.equal(again.body.data.isNewMember, true);
+    assert.notEqual(again.body.data.member.id, signIn.body.data.member.id);
+    assert.equal(again.body.data.member.status, "active");
   });
 });
 

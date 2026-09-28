@@ -2,7 +2,7 @@ import { SUPER_ADMIN_ROLE, type Locale } from "@/config/constants";
 import { isUniqueViolation, withTransaction } from "@/lib/db";
 import { AppError, Errors } from "@/lib/errors";
 import { presentRole } from "@/modules/roles/roles.service";
-import { findRoleById } from "@/modules/roles/roles.repository";
+import { findAssignableRole } from "@/modules/roles/roles.repository";
 import { isUuid, toIso } from "@/utils/validation";
 import { invalidatePasswordLinks } from "@/modules/auth/auth.repository";
 import { inviteeOf, sendInviteLink } from "@/modules/auth/auth.service";
@@ -42,6 +42,7 @@ export function presentUser(row: UserRow, locale: Locale): User {
               name_ar: row.role_name_ar ?? "",
               description_en: row.role_description_en ?? "",
               description_ar: row.role_description_ar ?? "",
+              status: row.role_status ?? "active",
             },
             locale,
           )
@@ -63,7 +64,7 @@ const deliveryOf = (result: MailResult) => (result.sent ? { sent: true, error: n
 
 /** Adds an invited admin and emails them a link to set their password. */
 export async function inviteUser(input: CreateUserBody, invitedBy: { id: string; name: string }, locale: Locale) {
-  if (!isUuid(input.roleId) || !(await findRoleById(input.roleId))) throw roleNotFound();
+  if (!isUuid(input.roleId) || !(await findAssignableRole(input.roleId))) throw roleNotFound();
   let id: string;
   try {
     id = await insertInvitedUser(input);
@@ -78,7 +79,7 @@ export async function inviteUser(input: CreateUserBody, invitedBy: { id: string;
 
 /** "Add admin": an active admin with the password the super admin chose; nothing is emailed. */
 export async function addUser(input: AddUserBody, locale: Locale) {
-  if (!isUuid(input.roleId) || !(await findRoleById(input.roleId))) throw roleNotFound();
+  if (!isUuid(input.roleId) || !(await findAssignableRole(input.roleId))) throw roleNotFound();
   const passwordHash = await hashPassword(input.password);
   try {
     const id = await insertActiveUser({ name: input.name, email: input.email, roleId: input.roleId, passwordHash });
@@ -132,7 +133,7 @@ export async function changeUser(actor: { id: string; name: string }, id: string
 
     let newRoleKey = user.role_key;
     if (changes.roleId) {
-      const role = await findRoleById(changes.roleId, tx);
+      const role = await findAssignableRole(changes.roleId, tx);
       if (!role) throw roleNotFound();
       newRoleKey = role.key;
     }

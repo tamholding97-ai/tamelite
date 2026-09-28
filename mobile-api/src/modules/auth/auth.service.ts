@@ -79,6 +79,9 @@ function conflictError(error: unknown) {
   const index = isUniqueViolation(error) ? (error as { constraint?: string }).constraint : undefined;
   if (index === "members_email_unique") return emailTaken();
   if (index === "members_phone_unique") return phoneTaken();
+  if (index === "members_google_sub_unique") {
+    return new AppError("GOOGLE_ACCOUNT_MISMATCH", "This Google account is already linked to another member");
+  }
   return error;
 }
 
@@ -127,6 +130,8 @@ async function sendCode(input: {
   payload?: Record<string, unknown>;
   ip: string;
   locale: Locale;
+  /** Android SMS Retriever hash, added at the end of the SMS */
+  appSignature?: string;
 }) {
   const { purpose, contact } = input;
   const code = newResetCode();
@@ -152,7 +157,16 @@ async function sendCode(input: {
     return 0;
   });
   if (waitSeconds > 0) return sentAnswer(contact, waitSeconds);
-  await deliverOtp({ channel: contact.channel, to: contact.destination, name: input.name, code, minutes: OTP_MINUTES, purpose, locale: input.locale });
+  await deliverOtp({
+    channel: contact.channel,
+    to: contact.destination,
+    name: input.name,
+    code,
+    minutes: OTP_MINUTES,
+    purpose,
+    locale: input.locale,
+    appSignature: input.appSignature,
+  });
   return sentAnswer(contact);
 }
 
@@ -348,6 +362,7 @@ export async function register(input: RegisterBody, ip: string, locale: Locale) 
     payload: { name: input.name, passwordHash, cardType: card.cardType, period: card.period },
     ip,
     locale,
+    appSignature: input.appSignature,
   });
 }
 
@@ -429,7 +444,7 @@ export async function sendLoginCode(input: ContactInput, ip: string, locale: Loc
   if (!member) throw invalidCredentials();
   const blocked = inactiveError(member.status);
   if (blocked) throw blocked;
-  return sendCode({ purpose: "login", contact, memberId: member.id, name: member.name, ip, locale });
+  return sendCode({ purpose: "login", contact, memberId: member.id, name: member.name, ip, locale, appSignature: input.appSignature });
 }
 
 /** Sign-in with a code, step 2. */
@@ -589,7 +604,15 @@ export async function forgotPassword(input: ContactInput, ip: string, locale: Lo
   const contact = contactOf(input);
   assertChannelAvailable(contact.channel);
   const member = await resetTarget(contact);
-  const answer = await sendCode({ purpose: "reset_password", contact, memberId: member.id, name: member.name, ip, locale });
+  const answer = await sendCode({
+    purpose: "reset_password",
+    contact,
+    memberId: member.id,
+    name: member.name,
+    ip,
+    locale,
+    appSignature: input.appSignature,
+  });
   return { sent: true, ...answer };
 }
 

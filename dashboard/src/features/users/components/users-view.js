@@ -12,6 +12,7 @@ import { Pagination, usePagination } from "@/components/ui/pagination";
 import { Panel } from "@/components/ui/panel";
 import { Spinner } from "@/components/ui/spinner";
 import { StateMessage } from "@/components/ui/state-message";
+import { StatusTabs } from "@/components/ui/status-tabs";
 import { Table, Td, Th } from "@/components/ui/table";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useErrorMessage } from "@/hooks/use-error-message";
@@ -107,6 +108,21 @@ export function UsersView() {
       />
 
       <Panel>
+        <div className="border-b border-line px-5 pt-3">
+          <StatusTabs
+            label={t("users.fields.status")}
+            value={status}
+            onChange={(value) => {
+              setStatus(value);
+              setPage(1);
+            }}
+            options={["", "active", "invited", "suspended"].map((value) => ({
+              value,
+              label: value ? t(`users.status.${value}`) : t("users.allStatuses"),
+              tooltip: t(`users.statusTooltips.${value || "all"}`),
+            }))}
+          />
+        </div>
         <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-4">
           <div className="relative min-w-56 flex-1">
             <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
@@ -129,14 +145,6 @@ export function UsersView() {
               ))}
             </Select>
           )}
-          <Select value={status} onChange={resetPage(setStatus)} aria-label={t("users.fields.status")} className="w-auto min-w-36">
-            <option value="">{t("users.allStatuses")}</option>
-            {["active", "invited", "suspended"].map((s) => (
-              <option key={s} value={s}>
-                {t(`users.status.${s}`)}
-              </option>
-            ))}
-          </Select>
           {isFetching && !isPending && <Spinner />}
         </div>
 
@@ -229,7 +237,7 @@ export function UsersView() {
                           <Pencil className="size-4" aria-hidden />
                         </Button>
                       )}
-                      {canSuspend && user.status !== "invited" && (
+                      {canSuspend && user.status !== "invited" && user.id !== me?.id && (
                         <Button
                           variant="ghost"
                           size="sm"

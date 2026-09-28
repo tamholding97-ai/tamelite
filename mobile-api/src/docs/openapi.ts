@@ -69,6 +69,17 @@ const SIGN_IN_DEVICE = {
 };
 
 // Members are identified by an email OR a mobile number: exactly one of the two
+// Optional on the endpoints that send a code: the Android SMS Retriever hash
+const APP_SIGNATURE = {
+  appSignature: {
+    type: "string",
+    pattern: "^[A-Za-z0-9+/]{11}$",
+    example: "FA+9qCX9VSu",
+    description:
+      "Optional. The Android app's SMS Retriever hash (11 characters). When sent and the code goes by SMS, it's added as the last " +
+      "line of the message, so Android hands the code to the app automatically. Ignored for email.",
+  },
+};
 const CONTACT = {
   email: { type: "string", format: "email", description: "Either this…" },
   phone: { type: "string", description: "…or this: 7–15 digits; spaces, dashes, brackets and a leading + are fine" },
@@ -221,6 +232,7 @@ export const openApiSpec = {
     { name: "Devices", description: "Push notification (FCM) registration" },
     { name: "Notifications", description: "The member's in-app inbox (every push is also saved here)" },
     { name: "App", description: "Version check and error reports from the app" },
+    { name: "Categories", description: "The category tree, locks by plan, and each member's most-used categories first" },
   ],
   components: {
     securitySchemes: {
@@ -383,6 +395,7 @@ export const openApiSpec = {
               ...CONTACT,
               password: { type: "string", minLength: 8, maxLength: 72, format: "password", description: "Upper + lower case letter, number and symbol" },
               ...CARD_CHOICE,
+              ...APP_SIGNATURE,
             },
           },
           { name: "Mona Saeed", phone: "+974 5512 3344", password: "Secret123!", cardType: "premium", membershipPeriod: "1_year" },
@@ -468,7 +481,7 @@ export const openApiSpec = {
         description:
           "Sends a 6-digit code to the member's email or mobile number. An unknown or badly written email / number answers " +
           "`INVALID_CREDENTIALS`; a member who isn't active gets the sign-in status error. Next: `/auth/otp/verify`.",
-        requestBody: jsonBody({ type: "object", properties: CONTACT }, { phone: "+974 5512 3344" }),
+        requestBody: jsonBody({ type: "object", properties: { ...CONTACT, ...APP_SIGNATURE } }, { phone: "+974 5512 3344", appSignature: "FA+9qCX9VSu" }),
         responses: {
           200: ok("Code sent", CODE_SENT, codeSentExample),
           400: errors(400, [...NOT_REGISTERED.slice(1), ...CONTACT_ERRORS, ...CODE_SENT_ERRORS, VALIDATION, TOO_MANY]),
@@ -685,7 +698,7 @@ export const openApiSpec = {
           "Sends a 6-digit code to the email or mobile number; asking again (after `resendAfterSeconds`) replaces it. The email / number " +
           "must belong to a member (otherwise `INVALID_CREDENTIALS`, without the reason), and the account must be active (the sign-in " +
           "status errors otherwise). Next: `/auth/forgot-password/verify`.",
-        requestBody: jsonBody({ type: "object", properties: CONTACT }, { email: "mona@example.com" }),
+        requestBody: jsonBody({ type: "object", properties: { ...CONTACT, ...APP_SIGNATURE } }, { email: "mona@example.com" }),
         responses: {
           200: ok(
             "Code sent",
@@ -878,6 +891,90 @@ export const openApiSpec = {
         },
       },
     },
+    "/api/v1/categories": {
+      get: {
+        tags: ["Categories"],
+        summary: "Categories for the signed-in member",
+        description:
+          "The active category tree (any depth) in the member's language. Every category is included; the ones the member's plan " +
+          "doesn't cover have `isLocked: true` and `availableOn` (the plans that include them) — show a lock and an upgrade prompt. " +
+          "**Order:** at every level, the member's most-opened categories (last 90 days; a parent counts what's opened under it) come first, then the order set in the " +
+          "dashboard. `forYou` lists the member's most-used unlocked categories (any level, up to 6) with their `path` — show it at " +
+          "the top. Report opens with `POST /app/activity` so the order follows what each member uses.",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: ok(
+            "The tree",
+            {
+              type: "object",
+              properties: {
+                forYou: { type: "array", items: { type: "object" } },
+                categories: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      id: { type: "string", format: "uuid" },
+                      name: { type: "string", example: "Restaurants" },
+                      description: { type: "string" },
+                      icon: { type: "string", example: "🍽️" },
+                      isLocked: { type: "boolean" },
+                      availableOn: { type: "array", items: { type: "object", properties: { key: { type: "string" }, name: { type: "string" } } } },
+                      opens: { type: "integer", description: "Times this member opened it in the last 90 days" },
+                      children: { type: "array", items: { type: "object", description: "Same shape, any depth" } },
+                    },
+                  },
+                },
+              },
+            },
+            {
+              forYou: [{ id: "…", name: "Fine dining", icon: "🍷", isLocked: false, availableOn: [{ key: "premium", name: "Premium" }], opens: 12, children: [], path: ["Dining", "Restaurants", "Fine dining"] }],
+              categories: [
+                {
+                  id: "…",
+                  name: "Dining",
+                  description: "",
+                  icon: "🍽️",
+                  isLocked: false,
+                  availableOn: [{ key: "free", name: "Free" }, { key: "premium", name: "Premium" }, { key: "vip", name: "VIP" }],
+                  opens: 20,
+                  children: [{ id: "…", name: "Fine dining", description: "", icon: "🍷", isLocked: true, availableOn: [{ key: "vip", name: "VIP" }], opens: 0, children: [] }],
+                },
+              ],
+            },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/app/activity": {
+      post: {
+        tags: ["Categories"],
+        summary: "Report what the member opened",
+        description:
+          "Call when the member opens a category (`{ type: \"category\", categoryId }`) or a screen of the app " +
+          "(`{ type: \"screen\", screen: \"offers\" }` — short names: letters, numbers, `_ . -`). Server time is used. The same one " +
+          "again within 10 seconds isn't counted twice (`recorded: false`). Up to 120 reports a minute per member.",
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody(
+          {
+            type: "object",
+            required: ["type"],
+            properties: {
+              type: { type: "string", enum: ["category", "screen"] },
+              categoryId: { type: "string", format: "uuid", description: "When type is category" },
+              screen: { type: "string", example: "offers", description: "When type is screen" },
+            },
+          },
+          { type: "category", categoryId: "3f2c1a9e-7b1d-4c2e-9a4b-1c2d3e4f5a6b" },
+        ),
+        responses: {
+          200: ok("Saved", { type: "object", properties: { recorded: { type: "boolean" } } }, { recorded: true }),
+          400: errors(400, [["CATEGORY_NOT_FOUND", "No active category with this id"], VALIDATION, TOO_MANY]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
     "/api/v1/app/usage": {
       post: {
         tags: ["App"],
@@ -891,10 +988,10 @@ export const openApiSpec = {
         requestBody: jsonBody(
           {
             type: "object",
-            required: ["sessionId", "startedAt", "durationSeconds"],
+            required: ["sessionId", "durationSeconds"],
             properties: {
               sessionId: { type: "string", minLength: 8, maxLength: 100 },
-              startedAt: { type: "string", format: "date-time", description: "When the app came to the foreground (within the last 7 days)" },
+              startedAt: { type: "string", format: "date-time", description: "Optional and ignored: the server records when the session started (the phone's clock is never used)" },
               durationSeconds: { type: "integer", minimum: 0, maximum: 86400 },
             },
           },

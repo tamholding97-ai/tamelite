@@ -27,13 +27,14 @@ export function Sidebar({ open, collapsed, onToggleCollapse, onNavigate }) {
         compact && "lg:w-20",
       )}
     >
-      <div className={cn("flex flex-col px-4 pt-4", compact && "lg:items-center lg:px-2")}>
-        <BrandMark inverted compact={compact} />
+      {/* Brand with the collapse arrow beside it; collapsed, the arrow sits under the badge */}
+      <div className={cn("flex items-center justify-between gap-2 px-4 pt-4", compact && "lg:flex-col lg:gap-3 lg:px-2")}>
+        <BrandMark inverted compact={compact} className="min-w-0" />
         <button
           type="button"
           onClick={onToggleCollapse}
           aria-label={collapsed ? t("expand") : t("collapse")}
-          className="mx-auto mt-3 hidden size-7 place-items-center rounded-full border border-white/15 bg-white/10 text-white/80 transition-colors hover:bg-white/20 lg:grid"
+          className="hidden size-7 shrink-0 place-items-center rounded-full border border-white/15 bg-white/10 text-white/80 transition-colors hover:bg-white/20 lg:grid"
         >
           <ChevronLeft className={cn("size-4 transition-transform rtl:rotate-180", collapsed && "rotate-180 rtl:rotate-0")} />
         </button>
