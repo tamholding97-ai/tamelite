@@ -12,7 +12,11 @@ export interface CategoryRow {
   is_active: boolean;
   restricted: boolean;
   allows_children: boolean;
+  icon_key: string | null;
+  icon_auto: boolean;
+  icon_svg: string | null;
   card_types: string[];
+  offer_count: number;
   opens_30d: number;
   members_30d: number;
 }
@@ -21,7 +25,8 @@ export interface CategoryRow {
 export function listCategoryRows(q: Queryable = db) {
   return queryRows<CategoryRow>(
     `SELECT c.id, c.parent_id, c.name_en, c.name_ar, c.description_en, c.description_ar, c.icon, c.sort_order,
-            c.is_active, c.restricted, c.allows_children,
+            c.is_active, c.restricted, c.allows_children, c.icon_key, c.icon_auto, c.icon_svg,
+            (SELECT count(*)::int FROM offers o WHERE o.category_id = c.id AND o.status = 'active') AS offer_count,
             COALESCE(ARRAY(SELECT cct.card_type_key FROM category_card_types cct WHERE cct.category_id = c.id ORDER BY 1), '{}') AS card_types,
             COALESCE(u.opens, 0)::int AS opens_30d, COALESCE(u.members, 0)::int AS members_30d
      FROM categories c
@@ -62,17 +67,34 @@ export async function insertCategory(
     isActive: boolean;
     restricted: boolean;
     allowsChildren: boolean;
+    iconKey: string | null;
+    iconAuto: boolean;
+    iconSvg: string | null;
   },
   userId: string,
   q: Queryable,
 ) {
   const row = await queryOne<{ id: string }>(
     `INSERT INTO categories (parent_id, name_en, name_ar, description_en, description_ar, icon, is_active, restricted, allows_children,
-                             created_by, updated_by, sort_order)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $9, $9,
+                             icon_key, icon_auto, icon_svg, created_by, updated_by, sort_order)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $11, $12, $13, $9, $9,
              (SELECT COALESCE(max(sort_order), 0) + 10 FROM categories WHERE parent_id IS NOT DISTINCT FROM $1))
      RETURNING id`,
-    [values.parentId, values.nameEn, values.nameAr, values.descriptionEn, values.descriptionAr, values.icon, values.isActive, values.restricted, userId, values.allowsChildren],
+    [
+      values.parentId,
+      values.nameEn,
+      values.nameAr,
+      values.descriptionEn,
+      values.descriptionAr,
+      values.icon,
+      values.isActive,
+      values.restricted,
+      userId,
+      values.allowsChildren,
+      values.iconKey,
+      values.iconAuto,
+      values.iconSvg,
+    ],
     q,
   );
   return row!.id;
@@ -88,6 +110,9 @@ const COLUMNS: Record<string, string> = {
   isActive: "is_active",
   restricted: "restricted",
   allowsChildren: "allows_children",
+  iconKey: "icon_key",
+  iconAuto: "icon_auto",
+  iconSvg: "icon_svg",
 };
 
 export async function updateCategory(id: string, changes: Record<string, unknown>, userId: string, q: Queryable) {
@@ -133,5 +158,14 @@ export function topScreens(days: number, limit: number) {
      WHERE kind = 'screen' AND occurred_at > now() - make_interval(days => $1)
      GROUP BY screen ORDER BY count(*) DESC, screen LIMIT $2`,
     [days, limit],
+  );
+}
+
+export async function updateIcons(items: { id: string; iconKey: string | null; iconAuto: boolean; iconSvg: string | null }[], q: Queryable = db) {
+  await q.query(
+    `UPDATE categories c SET icon_key = i.icon_key, icon_auto = i.icon_auto, icon_svg = i.icon_svg
+     FROM jsonb_to_recordset($1::jsonb) AS i(id uuid, icon_key text, icon_auto boolean, icon_svg text)
+     WHERE c.id = i.id`,
+    [JSON.stringify(items.map((i) => ({ id: i.id, icon_key: i.iconKey, icon_auto: i.iconAuto, icon_svg: i.iconSvg })))],
   );
 }

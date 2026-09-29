@@ -65,6 +65,9 @@ export const permissions = [
   { key: "settings.view", group: "settings", name_en: "View settings", name_ar: "عرض الإعدادات" },
   { key: "settings.manage", group: "settings", name_en: "Change settings", name_ar: "تغيير الإعدادات" },
   { key: "errorLogs.view", group: "errorLogs", name_en: "View error logs", name_ar: "عرض سجل الأخطاء" },
+  { key: "reports.view", group: "reports", name_en: "View reports", name_ar: "عرض التقارير" },
+  { key: "partners.manage", group: "partners", name_en: "Add, edit and deactivate partners", name_ar: "إضافة الشركاء وتعديلهم وإلغاء تفعيلهم" },
+  { key: "offers.manage", group: "offers", name_en: "Add, edit and deactivate offers", name_ar: "إضافة العروض وتعديلها وإلغاء تفعيلها" },
   { key: "categories.manage", group: "categories", name_en: "Add, edit and deactivate categories", name_ar: "إضافة الفئات وتعديلها وإلغاء تفعيلها" },
 ];
 

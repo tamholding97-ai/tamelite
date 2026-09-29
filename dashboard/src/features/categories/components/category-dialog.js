@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Wand2 } from "lucide-react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -8,12 +10,15 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { SvgIcon } from "@/components/ui/category-icon";
 import { Field } from "@/components/ui/field";
+import { ImagePicker } from "@/components/ui/image-picker";
 import { controlClass, Input, Select } from "@/components/ui/input";
 import { useErrorMessage } from "@/hooks/use-error-message";
 import { cn } from "@/lib/cn";
 import { EmojiPicker } from "@/features/card-types/components/emoji-picker";
-import { useCreateCategory, useUpdateCategory } from "../hooks/use-categories";
+import { savePicture } from "@/services/attachments.service";
+import { useCategoryIcons, useCreateCategory, useUpdateCategory } from "../hooks/use-categories";
 
 const CATEGORY_ICONS = ["🍽️", "☕", "🛍️", "💆", "🏋️", "🎬", "🏨", "✈️", "🚗", "💄", "🎁", "🏥", "🎓", "⚽", "🐾", "💎"];
 const EMPTY = {
@@ -27,7 +32,49 @@ const EMPTY = {
   restricted: false,
   cardTypes: [],
   allowsChildren: false,
+  iconKey: "auto",
 };
+
+/**
+ * A main category's icon: "Automatic" (chosen from the name when saved, and again when the name
+ * changes) or one picked from the set.
+ */
+function IconChoice({ value, onChange, category, icons, label }) {
+  const t = useTranslations("categories.fields");
+  const options = [{ key: "auto", label: t("iconAuto") }, ...(icons ?? [])];
+  return (
+    <div role="radiogroup" aria-label={label} className="grid grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-2">
+      {options.map((icon) => {
+        const on = value === icon.key;
+        return (
+          <button
+            key={icon.key}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            title={icon.label}
+            onClick={() => onChange(icon.key)}
+            className={cn(
+              "flex cursor-pointer flex-col items-center gap-1 rounded-lg border px-1 py-2 text-center text-[11px] leading-tight",
+              on ? "border-brand bg-brand-soft/50 text-ink" : "border-line text-muted hover:bg-paper",
+            )}
+          >
+            {icon.key === "auto" ? (
+              category?.iconAuto && category.iconSvg ? (
+                <SvgIcon svg={category.iconSvg} className="text-brand size-6" />
+              ) : (
+                <Wand2 className="text-brand size-6" aria-hidden />
+              )
+            ) : (
+              <SvgIcon svg={icon.svg} className="text-brand size-6" />
+            )}
+            <span className="line-clamp-2">{icon.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 /** Whether `item` sits somewhere under the category `rootId`. */
 function isUnder(item, rootId, items) {
@@ -62,6 +109,10 @@ function descendantsOf(id, items) {
 export function CategoryDialog({ open, mode = "sub", category, parentId, data, onClose }) {
   const t = useTranslations();
   const errorMessage = useErrorMessage();
+  const queryClient = useQueryClient();
+  const { data: iconSet } = useCategoryIcons();
+  const [cover, setCover] = useState({});
+  const [savingPicture, setSavingPicture] = useState(false);
   const create = useCreateCategory();
   const update = useUpdateCategory();
   const mutation = category ? update : create;
@@ -80,6 +131,7 @@ export function CategoryDialog({ open, mode = "sub", category, parentId, data, o
       restricted: z.boolean(),
       cardTypes: z.array(z.string()),
       allowsChildren: z.boolean(),
+      iconKey: z.string(),
     })
     .superRefine((v, ctx) => {
       if (mode === "sub" && !v.parentId) ctx.addIssue({ code: "custom", path: ["parentId"], message: t("categories.fields.parentRequired") });
@@ -112,9 +164,11 @@ export function CategoryDialog({ open, mode = "sub", category, parentId, data, o
             restricted: category.restricted,
             cardTypes: category.cardTypes,
             allowsChildren: category.allowsChildren,
+            iconKey: category.iconAuto || !category.iconKey ? "auto" : category.iconKey,
           }
         : { ...EMPTY, parentId: parentId ?? "" },
     );
+    setCover({});
   }, [open, category, parentId, reset]);
 
   const chosenParent = watch("parentId");
@@ -136,17 +190,30 @@ export function CategoryDialog({ open, mode = "sub", category, parentId, data, o
     mutation.reset();
     onClose();
   };
-  const onSubmit = ({ parentId: pid, ...values }) => {
+  const onSubmit = ({ parentId: pid, iconKey, ...values }) => {
     const payload = {
       ...values,
       parentId: mode === "main" ? null : pid || null,
       cardTypes: values.restricted ? values.cardTypes : [],
       allowsChildren: mode === "main" ? true : values.allowsChildren,
+      // Main categories: the picked icon, or null = automatic from the name
+      ...(mode === "main" ? { iconKey: iconKey === "auto" ? null : iconKey } : {}),
     };
     mutation.mutate(category ? { id: category.id, ...payload } : payload, {
-      onSuccess: (saved) => {
-        toast.success(t(category ? "categories.editDialog.saved" : "categories.add.saved", { name: saved.name }));
-        close();
+      onSuccess: async (saved) => {
+        // Then the picture: saved separately, so the category is kept even if the upload fails
+        setSavingPicture(true);
+        try {
+          await savePicture({ ownerType: "category", ownerId: saved.id, purpose: "cover", current: category?.cover, choice: cover });
+          toast.success(t(category ? "categories.editDialog.saved" : "categories.add.saved", { name: saved.name }));
+          close();
+        } catch (error) {
+          setCover({});
+          setError("root", { message: t("pictures.saveFailed", { reason: errorMessage(error) }) });
+        } finally {
+          setSavingPicture(false);
+          queryClient.invalidateQueries({ queryKey: ["categories"] });
+        }
       },
       onError: (error) => setError("root", { message: errorMessage(error) }),
     });
@@ -204,15 +271,30 @@ export function CategoryDialog({ open, mode = "sub", category, parentId, data, o
             <textarea id="cat-desc-ar" dir="rtl" lang="ar" rows={2} className={textarea} {...register("descriptionAr")} />
           </Field>
         </div>
-        <Field label={t("categories.fields.icon")} htmlFor="cat-icon">
-          <Controller
-            name="icon"
-            control={control}
-            render={({ field }) => (
-              <EmojiPicker id="cat-icon" value={field.value} onChange={field.onChange} options={CATEGORY_ICONS} label={t("categories.fields.icon")} />
-            )}
-          />
-        </Field>
+        {mode === "main" ? (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-ink text-sm font-medium">{t("categories.fields.appIcon")}</span>
+            <Controller
+              name="iconKey"
+              control={control}
+              render={({ field }) => (
+                <IconChoice value={field.value} onChange={field.onChange} category={category} icons={iconSet?.icons} label={t("categories.fields.appIcon")} />
+              )}
+            />
+            <p className="text-muted text-[13px]">{t("categories.fields.appIconHint")}</p>
+          </div>
+        ) : (
+          <Field label={t("categories.fields.icon")} htmlFor="cat-icon">
+            <Controller
+              name="icon"
+              control={control}
+              render={({ field }) => (
+                <EmojiPicker id="cat-icon" value={field.value} onChange={field.onChange} options={CATEGORY_ICONS} label={t("categories.fields.icon")} />
+              )}
+            />
+          </Field>
+        )}
+        <ImagePicker label={t("categories.fields.picture")} hint={t("categories.fields.pictureHint")} current={category?.cover} value={cover} onChange={setCover} />
 
         <fieldset className="flex flex-col gap-2">
           <legend className="text-ink mb-1 text-sm font-medium">{t("categories.fields.access")}</legend>
@@ -278,7 +360,7 @@ export function CategoryDialog({ open, mode = "sub", category, parentId, data, o
           <Button variant="secondary" onClick={close}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" loading={mutation.isPending}>
+          <Button type="submit" loading={mutation.isPending || savingPicture}>
             {category ? t("categories.editDialog.submit") : t(mode === "main" ? "categories.add.submit" : "categories.addSub.submit")}
           </Button>
         </div>

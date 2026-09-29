@@ -1078,7 +1078,7 @@ describe("two-factor authentication", () => {
 });
 
 describe("categories and what members open", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, () => {
-  test("tree with locks by plan; most-opened first; 'for you'; activity recorded once per 10 s", async () => {
+  test("main list, sub-categories one level at a time, locks by plan; most-opened first; 'for you'; activity once per 10 s", async () => {
     const m = await registerMember({ phone: null }); // Free card
     const token = m.auth.accessToken;
     const stamp = unique();
@@ -1090,53 +1090,276 @@ describe("categories and what members open", { skip: !DATABASE_URL && "set TEST_
     const a = await insert([null, `A ${stamp}`, `أ ${stamp}`, "🍽️", 100000, false]);
     const b = await insert([null, `B ${stamp}`, `ب ${stamp}`, "💆", 100010, false]);
     const vip = await insert([a, `VIP ${stamp}`, `ف ${stamp}`, "👑", 10, true]);
+    const deep = await insert([vip, `Deep ${stamp}`, `ع ${stamp}`, "🍷", 10, false]);
     await sql(`INSERT INTO category_card_types (category_id, card_type_key) VALUES ($1, 'vip')`, [vip]);
 
-    const tree = async () => (await call("GET", "/api/v1/categories", { token })).body.data;
-    const walk = (list, out = []) => {
-      for (const c of list) {
-        out.push(c);
-        walk(c.children, out);
+    const get = async (path, lang) => (await call("GET", `/api/v1/categories${path}`, { token, lang })).body;
+    // Every main category, page by page
+    const mains = async (lang) => {
+      const all = [];
+      for (let page = 1; ; page++) {
+        const data = (await get(`?page=${page}&pageSize=50`, lang)).data;
+        all.push(...data.items);
+        if (!data.hasMore) return all;
       }
-      return out;
     };
-    let data = await tree();
-    let flat = walk(data.categories);
-    const locked = flat.find((c) => c.id === vip);
+
+    // Main categories only: no children in the list, but they say whether there are sub-categories
+    let list = await mains();
+    assert.ok(list.every((c) => c.parentId === null && !("children" in c)), "only main categories");
+    assert.ok(!list.some((c) => c.id === vip || c.id === deep));
+    const mainA = list.find((c) => c.id === a);
+    assert.equal(mainA.hasSubCategories, true);
+    assert.equal(mainA.subCategoryCount, 1);
+    assert.equal(list.find((c) => c.id === b).hasSubCategories, false);
+    const order = () => list.map((c) => c.id).filter((id) => id === a || id === b);
+    assert.deepEqual(order(), [a, b], "dashboard order before any use");
+
+    // Opening A: its sub-categories, one level (VIP, not Deep under it); locked for a Free member
+    let sub = (await get(`/${a}`)).data;
+    assert.equal(sub.category.id, a);
+    assert.deepEqual(sub.category.path, [`A ${stamp}`]);
+    assert.deepEqual(sub.subCategories.map((c) => c.id), [vip]);
+    const locked = sub.subCategories[0];
     assert.equal(locked.isLocked, true, "Free member: VIP-only is locked but shown");
     assert.deepEqual(locked.availableOn.map((p) => p.key), ["vip"]);
-    assert.equal(flat.find((c) => c.id === a).isLocked, false);
-    const order = () => data.categories.map((c) => c.id).filter((id) => id === a || id === b);
-    assert.deepEqual(order(), [a, b], "dashboard order before any use");
+    assert.equal(locked.hasSubCategories, true);
+    assert.equal(locked.parentId, a);
+    // ...and a level deeper, the same way
+    sub = (await get(`/${vip}`)).data;
+    assert.deepEqual(sub.category.path, [`A ${stamp}`, `VIP ${stamp}`]);
+    assert.deepEqual(sub.subCategories.map((c) => c.id), [deep]);
+    assert.equal(sub.subCategories[0].isLocked, true, "under a VIP-only category it stays VIP-only");
+    assert.equal(sub.subCategories[0].hasSubCategories, false);
+    // A category with nothing under it: an empty list
+    assert.deepEqual((await get(`/${b}`)).data.subCategories, []);
 
     // Opening B (API) makes it come first; the same again within 10 s isn't counted twice
     assert.equal((await call("POST", "/api/v1/app/activity", { token, body: { type: "category", categoryId: b } })).body.data.recorded, true);
     assert.equal((await call("POST", "/api/v1/app/activity", { token, body: { type: "category", categoryId: b } })).body.data.recorded, false);
-    data = await tree();
+    list = await mains();
     assert.deepEqual(order(), [b, a], "most opened first");
-    assert.equal(data.forYou[0].id, b);
-    assert.deepEqual(data.forYou[0].path, [`B ${stamp}`]);
+    let forYou = (await get("/for-you")).data.forYou;
+    assert.equal(forYou[0].id, b);
+    assert.deepEqual(forYou[0].path, [`B ${stamp}`]);
     // Locked categories never appear in "for you"
-    await sql(`INSERT INTO member_usage_events (member_id, kind, category_id) SELECT $1, 'category', $2 FROM generate_series(1, 5)`, [m.auth.member.id, vip]);
-    data = await tree();
-    assert.ok(!data.forYou.some((c) => c.id === vip));
-    assert.deepEqual(order(), [a, b], "a parent counts what's opened under it (5 in VIP > 1 in B)");
+    await sql(`INSERT INTO member_usage_events (member_id, kind, category_id) SELECT $1, 'category', $2 FROM generate_series(1, 5)`, [m.auth.member.id, deep]);
+    forYou = (await get("/for-you")).data.forYou;
+    assert.ok(!forYou.some((c) => c.id === deep));
+    list = await mains();
+    assert.deepEqual(order(), [a, b], "a parent counts what's opened under it, at any depth (5 in Deep > 1 in B)");
     // Arabic names
-    const ar = (await call("GET", "/api/v1/categories", { token, lang: "ar" })).body.data;
-    assert.ok(walk(ar.categories).some((c) => c.name === `ب ${stamp}`));
+    const ar = await mains("ar");
+    assert.ok(ar.some((c) => c.name === `ب ${stamp}`));
+    assert.deepEqual((await get(`/${vip}`, "ar")).data.category.path, [`أ ${stamp}`, `ف ${stamp}`]);
 
     // Screens and bad input
     assert.equal((await call("POST", "/api/v1/app/activity", { token, body: { type: "screen", screen: "Offers" } })).body.data.recorded, true);
     expectError(await call("POST", "/api/v1/app/activity", { token, body: { type: "screen", screen: "bad screen!" } }), 400, "VALIDATION_ERROR");
     expectError(await call("POST", "/api/v1/app/activity", { token, body: { type: "category", categoryId: "00000000-0000-0000-0000-000000000000" } }), 400, "CATEGORY_NOT_FOUND");
     expectError(await call("POST", "/api/v1/app/activity", { body: { type: "screen", screen: "home" } }), 401, "AUTH_REQUIRED");
+    expectError(await call("GET", `/api/v1/categories/${a}`), 401, "AUTH_REQUIRED");
     const [screen] = await sql(`SELECT screen FROM member_usage_events WHERE member_id = $1 AND kind = 'screen'`, [m.auth.member.id]);
     assert.equal(screen.screen, "offers");
 
-    // Inactive: gone from the app (with its children)
+    // Unknown id: success false with CATEGORY_NOT_FOUND (a GET never breaks the screen)
+    const missing = await get("/00000000-0000-0000-0000-000000000000");
+    assert.equal(missing.success, false);
+    assert.equal(missing.code, "CATEGORY_NOT_FOUND");
+    assert.deepEqual(missing.data, { category: null, subCategories: [] });
+
+    // Inactive: gone from the app (with everything under it)
     await sql(`UPDATE categories SET is_active = false WHERE id IN ($1, $2)`, [a, b]);
-    flat = walk((await tree()).categories);
-    assert.ok(!flat.some((c) => [a, b, vip].includes(c.id)));
+    list = await mains();
+    assert.ok(!list.some((c) => [a, b].includes(c.id)));
+    assert.equal((await get(`/${vip}`)).code, "CATEGORY_NOT_FOUND", "its parent is off, so it's off too");
+    assert.ok(!(await get("/for-you")).data.forYou.some((c) => [a, b, vip, deep].includes(c.id)));
+  });
+});
+
+describe("category pages, offers and My List", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, () => {
+  test("pages of main categories with icon, picture and offer count; a category's offers; offer details; like and remove", async () => {
+    const m = await registerMember({ phone: null }); // Free card
+    const token = m.auth.accessToken;
+    const stamp = unique();
+    const one = async (text, values) => (await sql(text, values))[0].id;
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><path d="M1 1"/></svg>';
+    const main = await one(
+      `INSERT INTO categories (name_en, name_ar, sort_order, icon_key, icon_auto, icon_svg) VALUES ($1, $2, 1, 'dining', true, $3) RETURNING id`,
+      [`Food ${stamp}`, `طعام ${stamp}`, svg],
+    );
+    const sub = await one(`INSERT INTO categories (parent_id, name_en, name_ar) VALUES ($1, $2, $3) RETURNING id`, [main, `Sushi ${stamp}`, `سوشي ${stamp}`]);
+    const vipSub = await one(`INSERT INTO categories (parent_id, name_en, name_ar, restricted) VALUES ($1, $2, $3, true) RETURNING id`, [main, `VIP ${stamp}`, `ف ${stamp}`]);
+    await sql(`INSERT INTO category_card_types (category_id, card_type_key) VALUES ($1, 'vip')`, [vipSub]);
+    const partner = await one(`INSERT INTO partners (name_en, name_ar, phone) VALUES ($1, $2, '+974 4444 0000') RETURNING id`, [
+      `Sushiminto ${stamp}`,
+      `سوشيمينتو ${stamp}`,
+    ]);
+    const branch = (name, lat, lng, order) =>
+      one(`INSERT INTO partner_branches (partner_id, name_en, name_ar, latitude, longitude, sort_order) VALUES ($1, $2, $2, $3, $4, $5) RETURNING id`, [
+        partner,
+        name,
+        lat,
+        lng,
+        order,
+      ]);
+    const pearl = await branch("Porto Arabia", 25.3705, 51.5512, 10);
+    const souq = await branch("Souq Waqif", 25.2867, 51.5333, 20);
+    const offer = async (categoryId, title, extra = "") =>
+      one(
+        `INSERT INTO offers (partner_id, category_id, title_en, title_ar, description_en, original_price, offer_price ${extra ? ", valid_to" : ""})
+         VALUES ($1, $2, $3, $3, 'All you can eat', 199, 60 ${extra ? `, ${extra}` : ""}) RETURNING id`,
+        [partner, categoryId, title],
+      );
+    const live = await offer(sub, `Buy 1 get 1 ${stamp}`);
+    const ended = await offer(main, `Ended ${stamp}`, "CURRENT_DATE - 1");
+    const locked = await offer(vipSub, `VIP only ${stamp}`);
+    const key = `offers/2026/09/${live}`;
+    await sql(
+      `INSERT INTO attachments (owner_type, owner_id, purpose, mime_type, size_bytes, width, height, storage_key, variants)
+       VALUES ('offer', $1, 'cover', 'image/webp', 1000, 1200, 800, $2, $3)`,
+      [live, key, JSON.stringify({ small: { key: `${key}-small.webp` }, medium: { key: `${key}-medium.webp` }, large: { key: `${key}-large.webp` } })],
+    );
+
+    // Pages of main categories (home: the first few; "View all": 10 a page)
+    const first = (await call("GET", "/api/v1/categories?pageSize=1", { token })).body.data;
+    assert.equal(first.items.length, 1);
+    assert.equal(first.pageSize, 1);
+    assert.ok(first.total >= 1);
+    assert.equal(first.hasMore, first.total > 1);
+    assert.equal((await call("GET", "/api/v1/categories", { token })).body.data.pageSize, 10, "10 a page by default");
+    let found;
+    for (let page = 1; !found; page++) {
+      const data = (await call("GET", `/api/v1/categories?page=${page}&pageSize=100`, { token })).body.data;
+      found = data.items.find((c) => c.id === main);
+      if (!data.hasMore) break;
+    }
+    assert.ok(found, "the new main category is listed");
+    assert.equal(found.iconKey, "dining");
+    assert.equal(found.iconSvg, svg);
+    assert.equal(found.offerCount, 2, "live offers in it and under it (not the ended one)");
+    assert.equal(found.image, null);
+    const tooMany = (await call("GET", "/api/v1/categories?pageSize=500", { token })).body;
+    assert.equal(tooMany.success, false);
+    assert.equal(tooMany.code, "VALIDATION_ERROR");
+
+    // A category's offers: it and everything under it; a VIP-only one is locked for a Free member
+    const offers = (await call("GET", `/api/v1/categories/${main}/offers`, { token })).body.data;
+    assert.equal(offers.total, 2);
+    assert.deepEqual(offers.items.map((o) => o.id).sort(), [live, locked].sort());
+    const card = offers.items.find((o) => o.id === live);
+    assert.equal(card.savings, 139);
+    assert.equal(card.originalPrice, 199);
+    assert.equal(card.offerPrice, 60);
+    assert.equal(card.currency, "QAR");
+    assert.equal(card.partner.location, "Porto Arabia", "the first branch without the member's location");
+    assert.deepEqual([card.branch.id, card.branch.latitude, card.branch.longitude, card.branch.distanceKm, card.branchCount], [pearl, 25.3705, 51.5512, null, 2]);
+    assert.equal(card.branch.phone, "+974 4444 0000", "the partner's phone when the branch has none");
+    // Near Souq Waqif: that branch comes first, with the distance
+    const near = (await call("GET", `/api/v1/categories/${main}/offers?lat=25.2870&lng=51.5330`, { token })).body.data.items.find((o) => o.id === live);
+    assert.deepEqual([near.branch.id, near.partner.location], [souq, "Souq Waqif"]);
+    assert.ok(near.branch.distanceKm < 0.1, String(near.branch.distanceKm));
+    const half = (await call("GET", `/api/v1/categories/${main}/offers?lat=25.28`, { token })).body;
+    assert.deepEqual([half.success, half.code], [false, "VALIDATION_ERROR"]);
+    assert.equal(card.isLiked, false);
+    assert.equal(card.isLocked, false);
+    assert.ok(card.image.small.endsWith(`/${key}-small.webp`), card.image.small);
+    assert.equal(offers.items.find((o) => o.id === locked).isLocked, true);
+    assert.equal((await call("GET", `/api/v1/categories/${sub}/offers`, { token })).body.data.total, 1);
+
+    // Details; an ended offer isn't available
+    const detail = (await call("GET", `/api/v1/offers/${live}`, { token, lang: "en" })).body.data;
+    assert.equal(detail.description, "All you can eat");
+    assert.deepEqual(detail.categoryPath, [`Food ${stamp}`, `Sushi ${stamp}`]);
+    assert.deepEqual(detail.gallery, []);
+    assert.deepEqual(detail.branches.map((b) => b.name), ["Porto Arabia", "Souq Waqif"]);
+    const nearDetail = (await call("GET", `/api/v1/offers/${live}?lat=25.2870&lng=51.5330`, { token })).body.data;
+    assert.deepEqual(nearDetail.branches.map((b) => b.name), ["Souq Waqif", "Porto Arabia"], "nearest first");
+    assert.ok(nearDetail.branches[1].distanceKm > 9 && nearDetail.branches[1].distanceKm < 11, String(nearDetail.branches[1].distanceKm));
+
+    // Only at some branches: the others aren't listed; a closed branch disappears, and an offer
+    // left with no open branch isn't shown at all
+    const onlySouq = await offer(sub, `Souq only ${stamp}`);
+    await sql(`UPDATE offers SET all_branches = false WHERE id = $1`, [onlySouq]);
+    await sql(`INSERT INTO offer_branches (offer_id, branch_id) VALUES ($1, $2)`, [onlySouq, souq]);
+    let limited = (await call("GET", `/api/v1/offers/${onlySouq}`, { token })).body.data;
+    assert.deepEqual([limited.branches.map((b) => b.id), limited.branchCount], [[souq], 1]);
+    await sql(`UPDATE partner_branches SET status = 'inactive' WHERE id = $1`, [souq]);
+    assert.equal((await call("GET", `/api/v1/offers/${live}`, { token })).body.data.branchCount, 1, "a closed branch isn't sent");
+    limited = (await call("GET", `/api/v1/offers/${onlySouq}`, { token })).body;
+    assert.deepEqual([limited.success, limited.code], [false, "OFFER_NOT_FOUND"]);
+    assert.equal((await call("GET", `/api/v1/categories/${sub}/offers`, { token })).body.data.total, 1);
+    await sql(`UPDATE partner_branches SET status = 'active' WHERE id = $1`, [souq]);
+    await sql(`UPDATE offers SET status = 'inactive' WHERE id = $1`, [onlySouq]);
+
+    // The offer page: "Call" (branch phone / email, else the partner's), "Info" (pin + directions),
+    // the chosen branch first (branchId), and "Menu" (this offer first, then the place's others)
+    await sql(`UPDATE partners SET email = 'hello@sushiminto.qa' WHERE id = $1`, [partner]);
+    await sql(`UPDATE partner_branches SET email = 'souq@sushiminto.qa', phone = '+974 5555 0000' WHERE id = $1`, [souq]);
+    let page = (await call("GET", `/api/v1/offers/${live}?branchId=${souq}`, { token })).body.data;
+    assert.equal("branch" in page, false, "details: the shown branch is branches[0]");
+    assert.deepEqual([page.branches[0].id, page.branches[0].phone, page.branches[0].email], [souq, "+974 5555 0000", "souq@sushiminto.qa"]);
+    assert.equal(page.branches[0].directionsUrl, "https://www.google.com/maps/search/?api=1&query=25.2867,51.5333");
+    assert.deepEqual(page.branches.map((b) => b.id), [souq, pearl], "the chosen branch first");
+    assert.deepEqual([page.branches[1].email, page.partner.email], ["hello@sushiminto.qa", "hello@sushiminto.qa"], "the partner's email when the branch has none");
+    const pearlOnly = await offer(sub, `Pearl only ${stamp}`);
+    await sql(`UPDATE offers SET all_branches = false WHERE id = $1`, [pearlOnly]);
+    await sql(`INSERT INTO offer_branches (offer_id, branch_id) VALUES ($1, $2)`, [pearlOnly, pearl]);
+    let menu = (await call("GET", `/api/v1/offers/${live}/menu?branchId=${souq}`, { token })).body.data;
+    assert.equal(menu.branch.id, souq);
+    assert.deepEqual(menu.items.map((o) => [o.id, o.isOpened]), [[live, true], [locked, false]], "at Souq Waqif: not the Pearl-only offer");
+    menu = (await call("GET", `/api/v1/offers/${live}/menu?branchId=${pearl}`, { token })).body.data;
+    assert.equal(menu.items[0].id, live);
+    assert.deepEqual(menu.items.slice(1).map((o) => o.id).sort(), [locked, pearlOnly].sort());
+    assert.equal(menu.total, 3);
+    // Pages: the opened offer counts as the first item
+    const menu1 = (await call("GET", `/api/v1/offers/${live}/menu?branchId=${pearl}&pageSize=2`, { token })).body.data;
+    const menu2 = (await call("GET", `/api/v1/offers/${live}/menu?branchId=${pearl}&pageSize=2&page=2`, { token })).body.data;
+    assert.deepEqual([menu1.items.length, menu1.hasMore, menu2.items.length, menu2.hasMore], [2, true, 1, false]);
+    assert.equal(new Set([...menu1.items, ...menu2.items].map((o) => o.id)).size, 3);
+    const endedMenu = (await call("GET", `/api/v1/offers/${ended}/menu`, { token })).body;
+    assert.deepEqual([endedMenu.success, endedMenu.code], [false, "OFFER_NOT_FOUND"]);
+    await sql(`UPDATE offers SET status = 'inactive' WHERE id = $1`, [pearlOnly]);
+    const gone = (await call("GET", `/api/v1/offers/${ended}`, { token })).body;
+    assert.equal(gone.success, false);
+    assert.equal(gone.code, "OFFER_NOT_FOUND");
+
+    // My List: like (twice is fine), shown with the heart, listed last-liked first
+    const like = (id) => call("POST", "/api/v1/my-list", { token, body: { offerId: id } });
+    assert.deepEqual((await like(live)).body.data, { offerId: live, isLiked: true });
+    assert.equal((await like(live)).status, 200);
+    await like(locked);
+    expectError(await like(ended), 400, "OFFER_NOT_FOUND");
+    assert.equal((await call("GET", `/api/v1/offers/${live}`, { token })).body.data.isLiked, true);
+    let list = (await call("GET", "/api/v1/my-list", { token })).body.data;
+    assert.deepEqual(list.items.map((o) => o.id), [locked, live]);
+    assert.equal(list.total, 2);
+
+    // Only active offers reach the app: a deactivated one leaves My List (the like is kept) and comes back with it
+    await sql(`UPDATE offers SET status = 'inactive' WHERE id = $1`, [live]);
+    list = (await call("GET", "/api/v1/my-list", { token })).body.data;
+    assert.deepEqual([list.items.map((o) => o.id), list.total], [[locked], 1]);
+    assert.equal((await call("GET", `/api/v1/categories/${main}/offers`, { token })).body.data.total, 1);
+    await sql(`UPDATE offers SET status = 'active' WHERE id = $1`, [live]);
+    assert.equal((await call("GET", "/api/v1/my-list", { token })).body.data.total, 2);
+    // An inactive partner or category hides its offers too
+    await sql(`UPDATE partners SET status = 'inactive' WHERE id = $1`, [partner]);
+    assert.equal((await call("GET", "/api/v1/my-list", { token })).body.data.total, 0);
+    await sql(`UPDATE partners SET status = 'active' WHERE id = $1`, [partner]);
+    await sql(`UPDATE categories SET is_active = false WHERE id = $1`, [sub]);
+    assert.deepEqual((await call("GET", "/api/v1/my-list", { token })).body.data.items.map((o) => o.id), [locked]);
+    await sql(`UPDATE categories SET is_active = true WHERE id = $1`, [sub]);
+    // Removing works on any offer
+    await sql(`UPDATE offers SET status = 'inactive' WHERE id = $1`, [live]);
+    assert.deepEqual((await call("DELETE", `/api/v1/my-list/${live}`, { token })).body.data, { offerId: live, isLiked: false });
+    list = (await call("GET", "/api/v1/my-list", { token })).body.data;
+    assert.deepEqual(list.items.map((o) => o.id), [locked]);
+    const [kept] = await sql(`SELECT removed_at FROM member_favorite_offers WHERE member_id = $1 AND offer_id = $2`, [m.auth.member.id, live]);
+    assert.ok(kept.removed_at, "removed from the list, never deleted");
+    expectError(await call("DELETE", "/api/v1/my-list/00000000-0000-0000-0000-000000000000", { token }), 400, "OFFER_NOT_FOUND");
+    expectError(await call("GET", "/api/v1/my-list"), 401, "AUTH_REQUIRED");
+
+    await sql(`UPDATE categories SET is_active = false WHERE id = $1`, [main]);
   });
 });
 

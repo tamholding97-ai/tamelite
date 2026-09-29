@@ -2,6 +2,8 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
+import { CategoryIcon } from "@/components/ui/category-icon";
+import { cn } from "@/lib/cn";
 
 /** Who can open a category: "All plans", or the plans (brand colour when narrowed here). */
 export function PlansCell({ category, planCount }) {
@@ -43,4 +45,20 @@ export function descendants(id, items) {
   };
   walk(id);
   return out;
+}
+
+/** The category's picture (if any) with its icon on top, like the cards in the app. */
+export function CategoryTile({ category, className }) {
+  const picture = category.cover?.urls?.small;
+  return (
+    <span className={cn("bg-brand-soft/60 relative grid size-10 shrink-0 place-items-center overflow-hidden rounded-lg", className)}>
+      {picture && (
+        // eslint-disable-next-line @next/next/no-img-element -- uploaded pictures come from the API's media address
+        <img src={picture} alt="" className="absolute inset-0 size-full object-cover" />
+      )}
+      <span className={cn("relative grid place-items-center", picture && "size-6 rounded-md bg-white/90")}>
+        <CategoryIcon category={category} className={picture ? "size-4 text-sm" : ""} />
+      </span>
+    </span>
+  );
 }

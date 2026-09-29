@@ -789,6 +789,18 @@ const routes = [
   },
   {
     method: "GET",
+    pattern: /^\/api\/v1\/reports\/category-usage\/members$/,
+    permission: "reports.view",
+    handler: () => ok({ period: {}, total: 0, page: 1, pageSize: 20, items: [] }),
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/v1\/reports\/category-usage\/categories$/,
+    permission: "reports.view",
+    handler: () => ok({ period: {}, totals: { opens: 0, members: 0 }, items: [] }),
+  },
+  {
+    method: "GET",
     pattern: /^\/api\/v1\/categories$/,
     permission: "members.view",
     handler: ({ locale }) =>
@@ -796,6 +808,38 @@ const routes = [
         plans: db.cardTypes.filter((c) => c.isActive).map((c) => ({ key: c.key, name: pick(c, "name", locale) })),
         items: [],
       }),
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/v1\/categories\/icons$/,
+    permission: "members.view",
+    handler: () => ok({ defaultKey: "offers", icons: [] }),
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/v1\/partners$/,
+    permission: "partners.manage",
+    handler: ({ query }) =>
+      ok({ items: [], total: 0, page: Number(query.get("page")) || 1, pageSize: Number(query.get("pageSize")) || 20, counts: { active: 0, inactive: 0 } }),
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/v1\/partners\/[^/]+\/branches$/,
+    permission: "partners.manage",
+    handler: () => ok([]),
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/v1\/partners\/options$/,
+    permission: "offers.manage",
+    handler: () => ok([]),
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/v1\/offers$/,
+    permission: "offers.manage",
+    handler: ({ query }) =>
+      ok({ items: [], total: 0, page: Number(query.get("page")) || 1, pageSize: Number(query.get("pageSize")) || 20, counts: { active: 0, inactive: 0 } }),
   },
   {
     method: "GET",

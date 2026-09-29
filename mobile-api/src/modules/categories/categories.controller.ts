@@ -1,10 +1,29 @@
 import { ok } from "@/lib/response";
-import { route } from "@/middleware/route";
-import { getMemberCategories } from "./categories.service";
+import { parseQuery, route } from "@/middleware/route";
+import { pageQuery } from "@/modules/offers/offers.validation";
+import { getForYou, getMainCategories, getSubCategories } from "./categories.service";
 
-// GET /api/v1/categories  (signed in) -> { forYou, categories }
-// The active category tree in the member's language: locked ones (not in their plan) are included
-// with `isLocked` and `availableOn`; the member's most-used categories come first at every level.
-export const list = route(async ({ member, locale }) => ok(await getMemberCategories(member.id, locale)), {
-  empty: { forYou: [], categories: [] },
+// GET /api/v1/categories?page=&pageSize=  (signed in) -> { items, total, page, pageSize, hasMore }
+// The main categories only, in the member's language, most used first, 10 a page unless asked (the
+// home screen asks for a few, "View all" pages through them). Locked ones (not in their plan) are
+// included with `isLocked` and `availableOn`. `hasSubCategories`: open it with the next one.
+export const list = route(
+  async ({ req, member, locale }) => {
+    const { page, pageSize } = parseQuery(req, pageQuery);
+    return ok(await getMainCategories(member.id, locale, page, pageSize));
+  },
+  { empty: { items: [], total: 0, page: 1, pageSize: 10, hasMore: false } },
+);
+
+// GET /api/v1/categories/{id}  (signed in) -> { category, subCategories }
+// The sub-categories directly under one category (one level; open those the same way).
+export const subCategories = route<{ id: string }>(
+  async ({ member, params, locale }) => ok(await getSubCategories(member.id, params.id, locale)),
+  { empty: { category: null, subCategories: [] } },
+);
+
+// GET /api/v1/categories/for-you  (signed in) -> { forYou }
+// The member's most-used unlocked categories at any level (up to 6), each with its path.
+export const forYou = route(async ({ member, locale }) => ok(await getForYou(member.id, locale)), {
+  empty: { forYou: [] },
 });

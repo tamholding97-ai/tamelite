@@ -75,6 +75,8 @@ const schema = z.object({
   LATEST_APP_VERSION_IOS: z.preprocess(blankToUndefined, z.string().regex(/^\d+(\.\d+)*$/).optional()),
   STORE_URL_ANDROID: z.preprocess(blankToUndefined, z.string().url().optional()),
   STORE_URL_IOS: z.preprocess(blankToUndefined, z.string().url().optional()),
+  // Public address of the uploaded pictures (the same value as the Dashboard API's MEDIA_BASE_URL)
+  MEDIA_BASE_URL: z.preprocess(blankToUndefined, z.string().trim().url().default("http://localhost:4000/media")),
   // Swagger UI / OpenAPI spec
   API_DOCS: onOff(process.env.NODE_ENV === "production" ? "off" : "on"),
 });

@@ -23,6 +23,7 @@ const ERRORS: Record<string, Text> = {
   ACCOUNT_DELETED: { en: "This account was deleted.", ar: "تم حذف هذا الحساب." },
   ACCOUNT_NOT_ACTIVE: { en: "This account isn't active yet. Please contact us.", ar: "هذا الحساب غير نشط بعد. يرجى التواصل معنا." },
   CATEGORY_NOT_FOUND: { en: "This category isn't available.", ar: "هذه الفئة غير متاحة." },
+  OFFER_NOT_FOUND: { en: "This offer isn't available anymore.", ar: "هذا العرض لم يعد متاحًا." },
   CARD_TYPE_REQUIRED: { en: "Choose a card type to finish signing up.", ar: "اختر نوع البطاقة لإكمال التسجيل." },
   MEMBERSHIP_ALREADY_CHOSEN: {
     en: "You already have a membership. To change it, please contact us.",

@@ -1,0 +1,169 @@
+import { queryOne, queryRows } from "@/lib/db";
+
+// An offer is live (shown in the app) while it's active, its partner is active, today (server
+// date) is inside its dates, and - when it's limited to some branches - one of them is open. Its
+// category must also be shown: that's checked in the service.
+const LIVE = `o.status = 'active' AND p.status = 'active'
+              AND (o.valid_from IS NULL OR o.valid_from <= CURRENT_DATE) AND (o.valid_to IS NULL OR o.valid_to >= CURRENT_DATE)
+              AND (o.all_branches OR EXISTS (SELECT 1 FROM offer_branches ob JOIN partner_branches b ON b.id = ob.branch_id
+                                             WHERE ob.offer_id = o.id AND b.status = 'active'))`;
+
+export interface OfferRow {
+  id: string;
+  category_id: string;
+  partner_id: string;
+  partner_name_en: string;
+  partner_name_ar: string;
+  partner_phone: string | null;
+  partner_email: string | null;
+  title_en: string;
+  title_ar: string;
+  description_en: string;
+  description_ar: string;
+  terms_en: string;
+  terms_ar: string;
+  original_price: string | null;
+  offer_price: string | null;
+  currency: string;
+  valid_from: string | null;
+  valid_to: string | null;
+  is_live: boolean;
+  is_liked: boolean;
+  liked_at: Date | null;
+}
+
+const SELECT = (memberParam: string) => `
+  SELECT o.id, o.category_id, o.partner_id, p.name_en AS partner_name_en, p.name_ar AS partner_name_ar,
+         p.phone AS partner_phone, p.email AS partner_email,
+         o.title_en, o.title_ar, o.description_en, o.description_ar, o.terms_en, o.terms_ar,
+         o.original_price::text, o.offer_price::text, o.currency, o.valid_from::text, o.valid_to::text,
+         (${LIVE}) AS is_live, f.member_id IS NOT NULL AS is_liked, f.liked_at
+  FROM offers o
+  JOIN partners p ON p.id = o.partner_id
+  LEFT JOIN member_favorite_offers f ON f.offer_id = o.id AND f.member_id = ${memberParam} AND f.removed_at IS NULL`;
+
+/** Live offers per category (each category's own, not counting those under it). */
+export function liveOfferCounts() {
+  return queryRows<{ category_id: string; n: number }>(
+    `SELECT o.category_id, count(*)::int AS n FROM offers o JOIN partners p ON p.id = o.partner_id WHERE ${LIVE} GROUP BY o.category_id`,
+  );
+}
+
+/** Live offers in these categories, in the dashboard's order then newest first. */
+export async function listLiveOffers(memberId: string, categoryIds: string[], page: number, pageSize: number) {
+  const total = await queryOne<{ n: number }>(
+    `SELECT count(*)::int AS n FROM offers o JOIN partners p ON p.id = o.partner_id WHERE ${LIVE} AND o.category_id = ANY($1::uuid[])`,
+    [categoryIds],
+  );
+  const rows = await queryRows<OfferRow>(
+    `${SELECT("$1")} WHERE ${LIVE} AND o.category_id = ANY($2::uuid[])
+     ORDER BY o.sort_order, o.created_at DESC, o.id LIMIT $3 OFFSET $4`,
+    [memberId, categoryIds, pageSize, (page - 1) * pageSize],
+  );
+  return { rows, total: total?.n ?? 0 };
+}
+
+export function findOffer(memberId: string, offerId: string) {
+  return queryOne<OfferRow>(`${SELECT("$1")} WHERE o.id = $2`, [memberId, offerId]);
+}
+
+/**
+ * My List: the member's liked offers that are live now (in these shown categories), the last liked
+ * first. A like on an offer that's turned off stays in the database and shows again if the offer does.
+ */
+export async function listFavorites(memberId: string, categoryIds: string[], page: number, pageSize: number) {
+  const total = await queryOne<{ n: number }>(
+    `SELECT count(*)::int AS n FROM member_favorite_offers f
+     JOIN offers o ON o.id = f.offer_id JOIN partners p ON p.id = o.partner_id
+     WHERE f.member_id = $1 AND f.removed_at IS NULL AND ${LIVE} AND o.category_id = ANY($2::uuid[])`,
+    [memberId, categoryIds],
+  );
+  const rows = await queryRows<OfferRow>(
+    `${SELECT("$1")} WHERE f.member_id IS NOT NULL AND ${LIVE} AND o.category_id = ANY($2::uuid[])
+     ORDER BY f.liked_at DESC, o.id LIMIT $3 OFFSET $4`,
+    [memberId, categoryIds, pageSize, (page - 1) * pageSize],
+  );
+  return { rows, total: total?.n ?? 0 };
+}
+
+/** Liked (again): a removed like comes back with a new date. Returns whether it changed anything. */
+export async function likeOffer(memberId: string, offerId: string) {
+  const rows = await queryRows<{ offer_id: string }>(
+    `INSERT INTO member_favorite_offers (member_id, offer_id) VALUES ($1, $2)
+     ON CONFLICT (member_id, offer_id) DO UPDATE SET liked_at = now(), removed_at = NULL
+       WHERE member_favorite_offers.removed_at IS NOT NULL
+     RETURNING offer_id`,
+    [memberId, offerId],
+  );
+  return rows.length > 0;
+}
+
+/** Removed from My List (the row is kept with removed_at). */
+export async function unlikeOffer(memberId: string, offerId: string) {
+  const rows = await queryRows<{ offer_id: string }>(
+    `UPDATE member_favorite_offers SET removed_at = now() WHERE member_id = $1 AND offer_id = $2 AND removed_at IS NULL RETURNING offer_id`,
+    [memberId, offerId],
+  );
+  return rows.length > 0;
+}
+
+export async function offerExists(offerId: string) {
+  const row = await queryOne<{ found: boolean }>(`SELECT EXISTS (SELECT 1 FROM offers WHERE id = $1) AS found`, [offerId]);
+  return Boolean(row?.found);
+}
+
+export interface BranchRow {
+  offer_id: string;
+  id: string;
+  name_en: string;
+  name_ar: string;
+  address_en: string;
+  address_ar: string;
+  latitude: string | null;
+  longitude: string | null;
+  phone: string | null;
+  email: string | null;
+}
+
+/** The open branches where each offer can be used: all the partner's, or only the chosen ones. */
+export function offerBranches(offerIds: string[]) {
+  if (offerIds.length === 0) return Promise.resolve([] as BranchRow[]);
+  return queryRows<BranchRow>(
+    `SELECT o.id AS offer_id, b.id, b.name_en, b.name_ar, b.address_en, b.address_ar, b.latitude::text, b.longitude::text, b.phone, b.email
+     FROM offers o
+     JOIN partner_branches b ON b.partner_id = o.partner_id AND b.status = 'active'
+     WHERE o.id = ANY($1::uuid[])
+       AND (o.all_branches OR EXISTS (SELECT 1 FROM offer_branches ob WHERE ob.offer_id = o.id AND ob.branch_id = b.id))
+     ORDER BY b.sort_order, b.created_at`,
+    [offerIds],
+  );
+}
+
+/**
+ * The other live offers of the same partner (the "Menu" of a place), in these shown categories.
+ * With `branchId`, only those that can be used at that branch. Dashboard order, then newest.
+ */
+export async function listPartnerOffers(
+  memberId: string,
+  partnerId: string,
+  excludeId: string,
+  branchId: string | null,
+  categoryIds: string[],
+  offset: number,
+  limit: number,
+) {
+  const atBranch = `($4::uuid IS NULL OR o.all_branches OR EXISTS (SELECT 1 FROM offer_branches ob WHERE ob.offer_id = o.id AND ob.branch_id = $4::uuid))`;
+  const where = `o.partner_id = $2 AND o.id <> $3 AND ${LIVE} AND ${atBranch} AND o.category_id = ANY($5::uuid[])`;
+  const total = await queryOne<{ n: number }>(
+    `SELECT count(*)::int AS n FROM offers o JOIN partners p ON p.id = o.partner_id WHERE $1::uuid IS NOT NULL AND ${where}`,
+    [memberId, partnerId, excludeId, branchId, categoryIds],
+  );
+  const rows =
+    limit > 0
+      ? await queryRows<OfferRow>(
+          `${SELECT("$1")} WHERE ${where} ORDER BY o.sort_order, o.created_at DESC, o.id LIMIT $6 OFFSET $7`,
+          [memberId, partnerId, excludeId, branchId, categoryIds, limit, offset],
+        )
+      : [];
+  return { rows, total: total?.n ?? 0 };
+}

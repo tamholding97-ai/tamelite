@@ -9,6 +9,10 @@ export function useCategories() {
   return useQuery({ queryKey: ["categories", locale], queryFn: categoriesService.list });
 }
 
+export function useCategoryIcons() {
+  return useQuery({ queryKey: ["categories", "icons"], queryFn: categoriesService.icons, staleTime: Infinity });
+}
+
 export function useTopScreens() {
   return useQuery({ queryKey: ["categories", "screens"], queryFn: categoriesService.screens });
 }

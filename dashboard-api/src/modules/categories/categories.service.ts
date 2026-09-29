@@ -1,6 +1,8 @@
 import type { Locale } from "@/config/constants";
 import { withTransaction } from "@/lib/db";
+import { DEFAULT_ICON, iconSvg, isIconKey, listIcons, pickIcon } from "@/lib/category-icons";
 import { AppError } from "@/lib/errors";
+import { picturesFor } from "@/modules/attachments/attachments.service";
 import { isUuid } from "@/utils/validation";
 import {
   insertCategory,
@@ -12,6 +14,7 @@ import {
   setSortOrders,
   topScreens,
   updateCategory,
+  updateIcons,
   type CategoryRow,
 } from "./categories.repository";
 import type { CreateCategoryBody, UpdateCategoryBody } from "./categories.validation";
@@ -65,8 +68,37 @@ function depthFirst(rows: CategoryRow[]) {
 
 const pickName = (row: { name_en: string; name_ar: string }, locale: Locale) => (locale === "ar" ? row.name_ar : row.name_en) || row.name_en;
 
+/**
+ * A main category's icon: the one picked in the dashboard, or (automatic) the best match for its
+ * name. Sub-categories have none (they use their emoji).
+ */
+function iconFor(parentId: string | null, nameEn: string, nameAr: string, picked: string | null) {
+  if (parentId !== null) return { iconKey: null, iconAuto: true, iconSvg: null };
+  if (picked !== null && !isIconKey(picked)) throw new AppError("CATEGORY_ICON_INVALID", "Choose one of the icons");
+  const key = picked ?? pickIcon(nameEn, nameAr);
+  return { iconKey: key, iconAuto: picked === null, iconSvg: iconSvg(key) };
+}
+
+/** Main categories made before icons existed (or whose icon drawing changed) get theirs now. */
+async function refreshIcons(rows: CategoryRow[]) {
+  const stale = rows
+    .filter((r) => r.parent_id === null)
+    .map((r) => ({ row: r, icon: iconFor(null, r.name_en, r.name_ar, r.icon_auto ? null : r.icon_key) }))
+    .filter(({ row, icon }) => row.icon_key !== icon.iconKey || row.icon_svg !== icon.iconSvg);
+  if (stale.length === 0) return;
+  await updateIcons(stale.map(({ row, icon }) => ({ id: row.id, ...icon })));
+  for (const { row, icon } of stale) Object.assign(row, { icon_key: icon.iconKey, icon_auto: icon.iconAuto, icon_svg: icon.iconSvg });
+}
+
+/** Every icon a main category can have (GET /categories/icons). */
+export function getCategoryIcons() {
+  return { defaultKey: DEFAULT_ICON, icons: listIcons() };
+}
+
 export async function getCategories(locale: Locale) {
   const [rows, plans] = await Promise.all([listCategoryRows(), listActiveCardTypes()]);
+  await refreshIcons(rows);
+  const pictures = await picturesFor("category", rows.map((r) => r.id));
   const { byId, effective, shown, depth } = resolveTree(rows, plans);
   const { ordered, children } = depthFirst(rows);
   const planName = new Map(plans.map((p) => [p.key, pickName(p, locale)]));
@@ -86,6 +118,13 @@ export async function getCategories(locale: Locale) {
       descriptionEn: row.description_en,
       descriptionAr: row.description_ar,
       icon: row.icon,
+      /** Main categories: the SVG icon (automatic from the name unless picked) */
+      iconKey: row.icon_key,
+      iconAuto: row.icon_auto,
+      iconSvg: row.icon_svg,
+      cover: pictures.get(row.id)?.cover ?? null,
+      /** Active offers directly in this category */
+      offerCount: row.offer_count,
       sortOrder: row.sort_order,
       depth: depth.get(row.id)!,
       path: pathOf(row),
@@ -142,8 +181,16 @@ export async function addCategory(input: CreateCategoryBody, userId: string, loc
   const id = await withTransaction(async (tx) => {
     await lockCategories(tx);
     await checkPlacement({ parentId: input.parentId, restricted: input.restricted, cardTypes: input.cardTypes });
-    // Main categories can always have sub-categories
-    const newId = await insertCategory({ ...input, allowsChildren: input.parentId === null || input.allowsChildren }, userId, tx);
+    // Main categories can always have sub-categories, and get an icon
+    const newId = await insertCategory(
+      {
+        ...input,
+        allowsChildren: input.parentId === null || input.allowsChildren,
+        ...iconFor(input.parentId, input.nameEn, input.nameAr, input.iconKey),
+      },
+      userId,
+      tx,
+    );
     await setCategoryCardTypes(newId, input.restricted ? input.cardTypes : [], tx);
     return newId;
   });
@@ -171,9 +218,12 @@ export async function editCategory(id: string, changes: UpdateCategoryBody, user
     if (changes.allowsChildren === false && rows.some((r) => r.parent_id === id && r.is_active)) {
       throw new AppError("CATEGORY_HAS_CHILDREN", "It still has active sub-categories. Move or deactivate them first.");
     }
-    const { cardTypes: _cardTypes, ...fields } = changes;
+    const { cardTypes: _cardTypes, iconKey: pickedIcon, ...fields } = changes;
     if (parentId === null) fields.allowsChildren = true;
-    await updateCategory(id, fields, userId, tx);
+    // The icon follows the name while it's automatic; a picked one stays until changed
+    const picked = pickedIcon !== undefined ? pickedIcon : current.icon_auto ? null : current.icon_key;
+    const icon = iconFor(parentId, changes.nameEn ?? current.name_en, changes.nameAr ?? current.name_ar, picked);
+    await updateCategory(id, { ...fields, ...icon }, userId, tx);
     if (changes.parentId !== undefined && changes.parentId !== current.parent_id) await moveToEnd(id, parentId, tx);
     if (changes.restricted !== undefined || changes.cardTypes !== undefined) {
       await setCategoryCardTypes(id, restricted ? cardTypes : [], tx);

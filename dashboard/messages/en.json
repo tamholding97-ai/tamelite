@@ -11,6 +11,7 @@
     "groups": {
       "platform": "Platform",
       "administration": "Administration",
+      "reports": "Reports",
       "marketing": "Marketing",
       "finance": "Finance",
       "admin": "Admin",
@@ -41,7 +42,8 @@
       "roles": "Roles",
       "permissions": "Permissions",
       "members": "Members",
-      "cardTypes": "Card Types"
+      "cardTypes": "Card Types",
+      "categoryUsage": "Category Usage"
     },
     "titles": {
       "overview": "Platform Overview"
@@ -218,7 +220,28 @@
     "CATEGORY_PLANS_OUTSIDE_PARENT": "A category can only be open to plans its parent is open to.",
     "CATEGORY_REORDER_INVALID": "The order couldn't be saved. Refresh and try again.",
     "CATEGORY_NO_SUBCATEGORIES": "This sub-category doesn't have sub-categories. Turn on \"Has its own sub-categories\" first.",
-    "CATEGORY_HAS_CHILDREN": "It still has active sub-categories. Move or deactivate them first."
+    "CATEGORY_HAS_CHILDREN": "It still has active sub-categories. Move or deactivate them first.",
+    "OFFER_NOT_FOUND": "This offer doesn't exist anymore.",
+    "OFFER_PRICES_BOTH": "Give both prices, or neither.",
+    "OFFER_PRICE_INVALID": "The original price must be more than 0.",
+    "OFFER_PRICE_ABOVE_ORIGINAL": "The offer price can't be more than the original price.",
+    "OFFER_DATES_INVALID": "The end date can't be before the start date.",
+    "PARTNER_NOT_FOUND": "This partner doesn't exist anymore.",
+    "PARTNER_INACTIVE": "This partner is inactive. Activate it first.",
+    "CATEGORY_INACTIVE": "This category (or one above it) is inactive.",
+    "CATEGORY_ICON_INVALID": "Choose one of the icons.",
+    "FILE_NOT_IMAGE": "This file isn't a picture we can use. Upload a JPG, PNG or WebP.",
+    "IMAGE_TOO_SMALL": "The picture is too small. Use one at least 200 × 200 pixels.",
+    "FILE_TOO_LARGE": "The picture is too big. The limit is 10 MB.",
+    "FILE_REQUIRED": "Choose a picture.",
+    "GALLERY_FULL": "Up to 10 pictures. Remove one first.",
+    "ATTACHMENT_NOT_FOUND": "This picture was already removed.",
+    "ATTACHMENT_OWNER_NOT_FOUND": "What this picture is for doesn't exist anymore.",
+    "OFFER_ENDED": "This offer's end date has passed. Change the end date to make it active.",
+    "BRANCH_NOT_FOUND": "This branch doesn't exist, or isn't this partner's.",
+    "BRANCH_INACTIVE": "A chosen branch is closed.",
+    "OFFER_BRANCHES_REQUIRED": "Choose at least one branch, or all branches.",
+    "MAP_LINK_NO_PIN": "No location found in this link. Open the place in Google Maps and copy its link, or paste the coordinates."
   },
   "overview": {
     "loadFailed": "Overview didn't load",
@@ -424,7 +447,10 @@
       "members": "Members",
       "cardTypes": "Card types",
       "errorLogs": "Error logs",
-      "categories": "Categories"
+      "categories": "Categories",
+      "reports": "Reports",
+      "partners": "Partners",
+      "offers": "Offers"
     }
   },
   "settings": {
@@ -1155,7 +1181,12 @@
       "directlyUnder": "Directly under {name}",
       "parentRequired": "Choose where it goes",
       "allowsChildren": "Has its own sub-categories",
-      "allowsChildrenHint": "Turn on to add sub-sub-categories under it. Leave off if members use it directly."
+      "allowsChildrenHint": "Turn on to add sub-sub-categories under it. Leave off if members use it directly.",
+      "iconAuto": "Automatic",
+      "appIcon": "Icon in the app",
+      "appIconHint": "Automatic picks the icon that fits the name (English or Arabic) and follows it when the name changes. Or pick one.",
+      "picture": "Picture",
+      "pictureHint": "Shown behind the category in the app. Landscape works best (e.g. 1600 × 900). JPG, PNG or WebP, up to 10 MB."
     },
     "add": {
       "button": "Add category",
@@ -1206,5 +1237,268 @@
         "hasChildren": "Has sub-categories"
       }
     }
+  },
+  "reports": {
+    "usage": {
+      "title": "Category Usage",
+      "description": "How members use the categories in the app: who uses what, and which categories and sub-categories are used most.",
+      "period": "Period",
+      "from": "From",
+      "to": "To",
+      "presets": {
+        "days": "Last {count} days",
+        "custom": "Custom dates"
+      },
+      "tabs": {
+        "members": "By member",
+        "membersTip": "Each member and the categories they use",
+        "categories": "By category",
+        "categoriesTip": "Each category and sub-category and how many members use it"
+      },
+      "searchMembers": "Search by name, email or mobile number",
+      "loadFailed": "The report didn't load",
+      "noMembers": "No category use in this period",
+      "noMembersHint": "Opens appear here once members use categories in the app.",
+      "noMatch": "No members match your search",
+      "noUse": "No category use in this period.",
+      "noUseCategory": "Nobody used this category in this period.",
+      "noCategories": "No categories to show",
+      "noCategoriesHint": "Add categories, or untick \"Hide unused\".",
+      "inactive": "Inactive",
+      "totalOpens": "Opens:",
+      "totalMembers": "Members:",
+      "hideUnused": "Hide unused",
+      "showBreakdown": "Show {name}'s categories",
+      "hideBreakdown": "Hide {name}'s categories",
+      "expand": "Show what's in {name}",
+      "collapse": "Hide what's in {name}",
+      "membersOf": "Members using {name}",
+      "footnote": "Counts come from the app each time a member opens a category (server time). \"With sub-categories\" includes everything under a category; a member is counted once.",
+      "columns": {
+        "member": "Member",
+        "opens": "Opens",
+        "categoriesUsed": "Categories used",
+        "topCategories": "Most used",
+        "lastOpened": "Last opened",
+        "category": "Category",
+        "withSub": "With sub-categories",
+        "members": "Members",
+        "share": "Share of opens"
+      }
+    }
+  },
+  "pictures": {
+    "choose": "Choose picture",
+    "change": "Change",
+    "remove": "Remove",
+    "undo": "Undo",
+    "add": "Add pictures",
+    "hint": "JPG, PNG or WebP, up to 10 MB. It's resized for the app automatically.",
+    "notImage": "Choose a picture (JPG, PNG or WebP).",
+    "tooLarge": "The picture is too big. The limit is 10 MB.",
+    "galleryFull": "Up to {max} pictures.",
+    "saveFailed": "Saved, but the picture didn't upload: {reason}"
+  },
+  "partners": {
+    "title": "Partners",
+    "description": "The restaurants, shops and venues that give offers to TAM Elite members.",
+    "active": "Active",
+    "inactive": "Inactive",
+    "search": "Search by name, branch or address",
+    "loadFailed": "Partners didn't load",
+    "empty": "No partners yet",
+    "emptyHint": "Add the first partner, then add their offers.",
+    "emptyInactive": "No inactive partners",
+    "emptyInactiveHint": "Partners you deactivate appear here.",
+    "noMatch": "No partners match your search",
+    "editLabel": "Edit {name}",
+    "deactivateLabel": "Deactivate {name}",
+    "activateLabel": "Activate {name}",
+    "activated": "{name} is active again",
+    "columns": {
+      "partner": "Partner",
+      "phone": "Phone",
+      "offers": "Active offers",
+      "status": "Status",
+      "branches": "Branches"
+    },
+    "add": {
+      "button": "Add partner",
+      "title": "Add partner",
+      "description": "A restaurant, shop or venue. Add its offers on the Offers & Discounts page.",
+      "submit": "Add partner",
+      "saved": "{name} added",
+      "branchesNext": "After saving, add its branches with their exact location on the map."
+    },
+    "editDialog": {
+      "title": "Edit {name}",
+      "submit": "Save changes",
+      "saved": "{name} saved"
+    },
+    "deactivateDialog": {
+      "title": "Deactivate {name}?",
+      "body": "{count, plural, =0 {It has no active offers.} one {Its # active offer is hidden from the app} other {Its # active offers are hidden from the app}} until you activate it again. Nothing is deleted.",
+      "confirm": "Deactivate",
+      "done": "{name} deactivated"
+    },
+    "fields": {
+      "nameEn": "Name (English)",
+      "nameAr": "Name (Arabic)",
+      "phone": "Phone",
+      "phoneHint": "Optional. Shown in the app's Call section when a branch has none.",
+      "logo": "Logo",
+      "logoHint": "Square works best. JPG, PNG or WebP, up to 10 MB.",
+      "cover": "Cover picture",
+      "coverHint": "Used for offers that have no picture of their own.",
+      "isActive": "Active",
+      "email": "Email",
+      "emailHint": "Optional. Shown in the app's Call section."
+    },
+    "branches": {
+      "title": "Branches of {name}",
+      "description": "Each place of this partner, with its exact pin on the map. Members see them on the offer and can get directions.",
+      "empty": "No branches yet. Add the first one with its pin on the map.",
+      "add": "Add branch",
+      "addFirst": "Add a branch",
+      "addTitle": "Add a branch of {partner}",
+      "editTitle": "Edit {name}",
+      "added": "{name} added",
+      "saved": "{name} saved",
+      "activated": "{name} is open again",
+      "deactivated": "{name} closed (kept)",
+      "editLabel": "Edit {name}",
+      "deactivateLabel": "Close {name}",
+      "activateLabel": "Open {name} again",
+      "manageLabel": "Branches of {name}",
+      "noPin": "No pin yet: edit to set it",
+      "more": " +{count} more",
+      "withoutPin": "{count, plural, one {# without a pin} other {# without a pin}}",
+      "nameEn": "Branch name (English)",
+      "nameAr": "Branch name (Arabic)",
+      "addressEn": "Address (English)",
+      "addressAr": "Address (Arabic)",
+      "phone": "Phone",
+      "phoneHint": "Optional. Empty: the partner's phone.",
+      "pin": "Exact location",
+      "pinRequired": "Set the branch's location on the map",
+      "isActive": "Open (shown in the app)",
+      "email": "Email",
+      "emailHint": "Optional. Empty: the partner's email."
+    },
+    "map": {
+      "search": "Search",
+      "searchPlaceholder": "Search a place, e.g. Porto Arabia",
+      "results": "Places found",
+      "noResults": "Nothing found. Try another name, or paste the place's Google Maps link below.",
+      "mapLabel": "Map: click to set the pin, drag the pin to move it",
+      "hint": "Click the map to drop the pin, then drag it to the exact entrance. Zoom in for precision.",
+      "paste": "Or paste a Google Maps link or coordinates",
+      "usePaste": "Use",
+      "pasteInvalid": "Paste a Google Maps link, or coordinates like 25.3705, 51.5512",
+      "latitude": "Latitude",
+      "longitude": "Longitude",
+      "check": "Check on Google Maps",
+      "outsideQatar": "This pin is outside Qatar. Check it isn't a mistake."
+    }
+  },
+  "offers": {
+    "title": "Offers & Discounts",
+    "description": "The offers members see in the app, under each category. An offer shows in its category and every category above it, and turns inactive by itself after its end date.",
+    "active": "Active",
+    "inactive": "Inactive",
+    "search": "Search by offer or partner",
+    "allCategories": "All categories",
+    "allPartners": "All partners",
+    "clearFilters": "Clear filters",
+    "loadFailed": "Offers didn't load",
+    "empty": "No offers yet",
+    "emptyHint": "Add a partner first, then its offers.",
+    "emptyInactive": "No inactive offers",
+    "emptyInactiveHint": "Offers you deactivate appear here.",
+    "noMatch": "No offers match these filters",
+    "noPicture": "No picture",
+    "save": "Save {amount}",
+    "now": "Now",
+    "noEnd": "no end date",
+    "always": "No dates",
+    "editLabel": "Edit {name}",
+    "deactivateLabel": "Deactivate {name}",
+    "activateLabel": "Activate {name}",
+    "activated": "{name} is active again",
+    "columns": {
+      "offer": "Offer",
+      "partner": "Partner",
+      "category": "Category",
+      "price": "Price",
+      "dates": "Valid",
+      "likes": "In My List",
+      "state": "In the app",
+      "status": "Status"
+    },
+    "state": {
+      "live": "Live",
+      "inactive": "Inactive",
+      "ended": "Ended",
+      "upcoming": "Starts later",
+      "partnerOff": "Partner inactive",
+      "categoryOff": "Category inactive"
+    },
+    "add": {
+      "button": "Add offer",
+      "title": "Add offer",
+      "description": "It shows in the app under its category (and every category above it) for the dates you set.",
+      "submit": "Add offer",
+      "saved": "{name} added"
+    },
+    "editDialog": {
+      "title": "Edit {name}",
+      "submit": "Save changes",
+      "saved": "{name} saved"
+    },
+    "deactivateDialog": {
+      "title": "Deactivate {name}?",
+      "body": "It's hidden from the app until you activate it again. {count, plural, =0 {} one {# member has it in My List and will see it as no longer available.} other {# members have it in My List and will see it as no longer available.}} Nothing is deleted.",
+      "confirm": "Deactivate",
+      "done": "{name} deactivated"
+    },
+    "fields": {
+      "partner": "Partner",
+      "choosePartner": "Choose a partner",
+      "partnerRequired": "Choose a partner",
+      "category": "Category",
+      "chooseCategory": "Choose a category",
+      "categoryRequired": "Choose a category",
+      "categoryHint": "Also shown in every category above it.",
+      "titleEn": "Title (English)",
+      "titleAr": "Title (Arabic)",
+      "descriptionEn": "Description (English)",
+      "descriptionAr": "Description (Arabic)",
+      "termsEn": "Terms (English)",
+      "termsAr": "Terms (Arabic)",
+      "prices": "Prices (QAR)",
+      "originalPrice": "Original price",
+      "offerPrice": "Offer price",
+      "pricesHint": "Both or neither (e.g. \"20% off the bill\" has no prices). The saving is worked out for you.",
+      "priceInvalid": "Enter an amount, e.g. 199 or 49.50",
+      "pricesBoth": "Give both prices, or neither",
+      "priceAboveOriginal": "The offer price can't be more than the original price",
+      "validFrom": "Starts",
+      "validFromHint": "Empty: from now.",
+      "validTo": "Ends",
+      "validToHint": "Empty: no end date. The last day is included; after it the offer turns inactive by itself.",
+      "datesInvalid": "The end date can't be before the start date",
+      "cover": "Picture",
+      "coverHint": "The main picture in the app. Landscape works best. Without one, the partner's cover is used.",
+      "gallery": "More pictures",
+      "isActive": "Active",
+      "where": "Where it can be used",
+      "allBranches": "All branches",
+      "someBranches": "Only these branches",
+      "branchCount": "({count, plural, =0 {no branches yet} one {# branch} other {# branches}})",
+      "branchesRequired": "Choose at least one branch",
+      "closedBranch": "(closed)",
+      "noBranches": "This partner has no branches yet. Add them on the Partners page."
+    },
+    "endedChangeDate": "This offer has ended. Set a new end date and tick Active to show it again."
   }
 }

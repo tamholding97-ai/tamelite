@@ -50,6 +50,12 @@ const schema = z.object({
   DASHBOARD_URL: z.preprocess(blankToUndefined, z.string().trim().url().optional()),
   // Optional link to the mobile app, included in welcome emails
   MEMBER_APP_URL: z.string().trim().url().optional().or(z.literal("")),
+  // Uploaded files (pictures of categories, offers and partners). "local" = the server's disk, in
+  // UPLOADS_DIR (outside the code folder; default: uploads/ at the repo root). MEDIA_BASE_URL is the
+  // public address of that folder (nginx serves /media/ in production; this API serves it too).
+  STORAGE_DRIVER: z.preprocess(blankToUndefined, z.enum(["local"]).default("local")),
+  UPLOADS_DIR: z.preprocess(blankToUndefined, z.string().trim().optional()),
+  MEDIA_BASE_URL: z.preprocess(blankToUndefined, z.string().trim().url().default("http://localhost:4000/media")),
 });
 
 export type Env = z.infer<typeof schema>;

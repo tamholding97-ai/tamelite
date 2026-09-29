@@ -1,5 +1,5 @@
 import {
-  Award, Bell, Briefcase, Bug, FolderTree, Building2, CalendarClock, CreditCard, Crown, DollarSign, IdCard, KeyRound, Layers, LayoutGrid, Link2,
+  Award, BarChart3, Bell, Briefcase, Bug, FolderTree, Building2, CalendarClock, CreditCard, Crown, DollarSign, IdCard, KeyRound, Layers, LayoutGrid, Link2,
   LockKeyhole, MapPin, Megaphone, MessageSquare, Percent, Settings, ShieldCheck, Tag, UserCog, Users,
 } from "lucide-react";
 
@@ -26,10 +26,14 @@ export const NAV_GROUPS = [
       { key: "periods", href: "/periods", icon: CalendarClock, permission: "cardTypes.manage" },
       { key: "categories", href: "/categories", icon: Tag, permission: "members.view" },
       { key: "subCategories", href: "/sub-categories", icon: FolderTree, permission: "members.view" },
-      { key: "partners", href: "/partners", icon: Building2 },
-      { key: "offers", href: "/offers", icon: Percent },
+      { key: "partners", href: "/partners", icon: Building2, permission: "partners.manage" },
+      { key: "offers", href: "/offers", icon: Percent, permission: "offers.manage" },
       { key: "certificates", href: "/certificates", icon: Award },
     ],
+  },
+  {
+    group: "reports",
+    items: [{ key: "categoryUsage", href: "/reports/category-usage", icon: BarChart3, permission: "reports.view" }],
   },
   {
     group: "marketing",

@@ -10,6 +10,8 @@ export const categoriesService = {
   deactivate: (id) => apiFetch(`/api/v1/categories/${id}`, { method: "DELETE" }),
   // New order of one parent's children
   reorder: (parentId, ids) => apiFetch("/api/v1/categories/reorder", { method: "POST", body: { parentId, ids } }),
+  // { defaultKey, icons: [{ key, label, svg }] }: the icons a main category can have
+  icons: () => apiFetch("/api/v1/categories/icons"),
   // App screens opened most (30 days)
   screens: () => apiFetch("/api/v1/categories/screens"),
 };

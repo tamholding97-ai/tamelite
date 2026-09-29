@@ -22,7 +22,14 @@ npm run dev:mobile                # from the repo root, or `npm run dev` here �
 | --- | --- | --- | --- | --- |
 | POST | `/api/v1/auth/2fa/setup` · `/enable` · `/disable` | Bearer | Two-factor authentication (authenticator app): new secret + QR URI, turn on with the first code (10 backup codes), turn off with a code or backup code | `src/modules/two-factor/` |
 | POST | `/api/v1/auth/2fa/verify` | – | Sign-in step 2 when 2FA is on: `challengeToken` (from a `TWO_FACTOR_REQUIRED` sign-in answer) + `code` or `backupCode` → tokens | `src/modules/two-factor/` |
-| GET | `/api/v1/categories` | Bearer | The category tree: locked ones (not in the member's plan) with `availableOn`; the member's most-used first, plus `forYou` | `src/modules/categories/` |
+| GET | `/api/v1/categories?page=&pageSize=` | Bearer | The main categories, a page at a time (10 by default; the home screen asks for a few): icon (SVG), picture, offer count, locks by plan, the member's most-used first | `src/modules/categories/` |
+| GET | `/api/v1/categories/{id}` | Bearer | A category (with its `path`) and the sub-categories directly under it, one level at a time | `src/modules/categories/` |
+| GET | `/api/v1/categories/for-you` | Bearer | The member's most-used unlocked categories (any level, up to 6) with their `path` | `src/modules/categories/` |
+| GET | `/api/v1/categories/{id}/offers?page=&pageSize=&lat=&lng=` | Bearer | The offers available now in a category and everything under it (price, savings, picture, heart, lock, nearest branch) | `src/modules/offers/` |
+| GET | `/api/v1/offers/{id}?branchId=&lat=&lng=` | Bearer | One offer (the offer page): description, terms, gallery, partner, and every branch (phone / email for Call, pin and directions link for Info) it can be used at with its exact pin (nearest first when `lat` / `lng` are sent; never stored) | `src/modules/offers/` |
+| GET | `/api/v1/offers/{id}/menu?branchId=&page=&pageSize=` | Bearer | The offer page's Menu: the opened offer first, then the same partner's other offers at the same branch | `src/modules/offers/` |
+| GET / POST | `/api/v1/my-list` | Bearer | My List: the liked offers that are active now (last liked first) / like one `{ offerId }`. Only active categories and offers ever reach the app | `src/modules/offers/` |
+| DELETE | `/api/v1/my-list/{offerId}` | Bearer | Remove an offer from My List (kept in the database as removed) | `src/modules/offers/` |
 | POST | `/api/v1/app/activity` | Bearer | The member opened a category or a screen (server time; repeats within 10 s dropped) | `src/modules/app/` |
 | GET | `/api/v1/subscription-plans` | – | The memberships to buy (paid card types, localized) with prices per period and benefits | `src/app/api/v1/subscription-plans/route.ts` |
 | ~~GET~~ | ~~`/api/v1/card-types`~~ | – | Switched off for now (answers `ROUTE_NOT_FOUND`); code kept, see the route file | `src/app/api/v1/card-types/route.ts` |

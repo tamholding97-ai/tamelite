@@ -18,7 +18,7 @@ import { Link } from "@/i18n/navigation";
 import { useAuth } from "@/features/auth/auth-provider";
 import { useCategories, useDeactivateCategory, useReorderCategories, useTopScreens, useUpdateCategory } from "../hooks/use-categories";
 import { CategoryDialog } from "./category-dialog";
-import { descendants, PlansCell, UsageCell } from "./category-cells";
+import { CategoryTile, descendants, PlansCell, UsageCell } from "./category-cells";
 
 /**
  * Categories: the main (top-level) categories. Sub-categories are managed in the Sub-categories
@@ -167,9 +167,7 @@ export function CategoriesView() {
                   <tr key={c.id} className="hover:bg-paper/50">
                     <Td>
                       <div className="flex items-center gap-2.5">
-                        <span className="text-lg leading-none" aria-hidden>
-                          {c.icon || "🏷️"}
-                        </span>
+                        <CategoryTile category={c} />
                         <div className="min-w-0">
                           <p className="flex items-center gap-2 font-medium">
                             {c.name}

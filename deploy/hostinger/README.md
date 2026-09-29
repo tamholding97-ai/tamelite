@@ -58,11 +58,13 @@ Fill them in (`nano dashboard-api/.env.production`, etc.):
 | | `SMTP_*`, `MAIL_FROM` | your mail provider (Hostinger email works: `smtp.hostinger.com`, port 465, `SMTP_SECURE=true`) |
 | | `FIREBASE_SERVICE_ACCOUNT_FILE` | `/home/tamelite/secrets/firebase-service-account.json` (upload with `scp`, then `chmod 600`) |
 | | `SEED_*` | first admin accounts (a strong `SEED_ADMIN_PASSWORD`, changed after first sign-in) |
+| | `STORAGE_DRIVER`, `UPLOADS_DIR`, `MEDIA_BASE_URL` | `local`, `/var/www/tamelite-media`, `https://api.example.com/media` (see **Images** below) |
 | `mobile-api/.env.production` | `JWT_SECRET` | a **different** `openssl rand -base64 48` |
 | | `GOOGLE_CLIENT_IDS`, `SMTP_*`, `MAIL_FROM` | as in development. **SMTP is required**: sign-up and sign-in codes are emailed |
 | | `SMS_PROVIDER=twilio`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_MESSAGING_SERVICE_SID` (or `TWILIO_FROM`) | SMS codes through Twilio; until set, SMS codes aren't sent: the app gets "code sent" and the code is in `pm2 logs tamelite-mobile-api` (temporary) |
 | | `MIN_APP_VERSION_*`, `LATEST_APP_VERSION_*`, `STORE_URL_*` | when the app is in the stores |
 | | `API_DOCS` | `off` unless you want Swagger public |
+| | `MEDIA_BASE_URL` | the same `https://api.example.com/media` |
 
 Never commit these files or the Firebase key.
 
@@ -106,11 +108,28 @@ su - tamelite && cd ~/tamelite && bash deploy/hostinger/deploy.sh main
 
 Each deploy backs up the database to `~/backups` (kept 14 days) before migrating. To restore one: `pg_restore --clean -d "$DATABASE_URL" ~/backups/<file>.dump`. Copy backups off the server now and then (Hostinger's VPS backups cover the whole disk weekly).
 
-## Images (member photos, partner logos, offers)
+## Images (category, offer and partner pictures)
 
-Two options when uploads are added:
+Pictures uploaded in the dashboard are checked, resized to WebP (400 / 900 / 1600 px wide) and saved
+on this server's disk, one row per file in the `attachments` table. nginx serves them at
+`https://api.example.com/media/...` (the `location /media/` block). One-time setup, as root:
 
-1. **On this VPS:** Hostinger's one-click **RustFS** template runs S3-compatible object storage in Docker on your VPS. No per-GB or download fees, but it uses the VPS disk (100 GB on KVM 2), shares its CPU, and is only as safe as the VPS backups. Fine to start with.
-2. **Separate bucket (recommended once real members use it):** Cloudflare R2 (no download fees), AWS S3, or Firebase Storage (already in your Firebase project). Survives a VPS problem and serves images from a CDN.
+```bash
+mkdir -p /var/www/tamelite-media
+chown tamelite:tamelite /var/www/tamelite-media
+chmod 755 /var/www/tamelite-media
+```
 
-The API code is the same for both (S3 API with short-lived upload links); switching later is a settings change plus copying the files.
+Then in **both** `dashboard-api/.env.production` and `mobile-api/.env.production`:
+`MEDIA_BASE_URL=https://api.example.com/media`, and in `dashboard-api/.env.production` also
+`STORAGE_DRIVER=local` and `UPLOADS_DIR=/var/www/tamelite-media`. The folder is outside the code, so
+deploys never touch it.
+
+**Backups:** the database backups don't include the pictures. Hostinger's weekly VPS backup covers the
+disk; also copy the folder off the server now and then, e.g. from your computer:
+`rsync -az tamelite@<server>:/var/www/tamelite-media/ ./tamelite-media-backup/`.
+
+**Moving to cloud storage later** (Cloudflare R2 / AWS S3, when there are many pictures or the app has
+many users): all file access goes through `dashboard-api/src/lib/storage.ts` and every row records
+its `storage`, so it's a new driver plus copying the folder to the bucket and pointing
+`MEDIA_BASE_URL` at the bucket's address.

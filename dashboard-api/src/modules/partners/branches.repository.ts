@@ -1,0 +1,83 @@
+import { db, queryOne, queryRows, type Queryable } from "@/lib/db";
+
+export interface BranchRow {
+  id: string;
+  partner_id: string;
+  name_en: string;
+  name_ar: string;
+  address_en: string;
+  address_ar: string;
+  latitude: string | null;
+  longitude: string | null;
+  phone: string | null;
+  email: string | null;
+  status: "active" | "inactive";
+  sort_order: number;
+  offer_count: number;
+}
+
+const SELECT = `SELECT b.id, b.partner_id, b.name_en, b.name_ar, b.address_en, b.address_ar, b.latitude::text, b.longitude::text,
+                       b.phone, b.email, b.status, b.sort_order,
+                       (SELECT count(*)::int FROM offer_branches ob JOIN offers o ON o.id = ob.offer_id
+                        WHERE ob.branch_id = b.id AND o.status = 'active' AND NOT o.all_branches) AS offer_count
+                FROM partner_branches b`;
+
+/** Branches of some partners (active and inactive), in their order. */
+export function listBranches(partnerIds: string[], q: Queryable = db) {
+  if (partnerIds.length === 0) return Promise.resolve([] as BranchRow[]);
+  return queryRows<BranchRow>(`${SELECT} WHERE b.partner_id = ANY($1::uuid[]) ORDER BY b.sort_order, b.created_at`, [partnerIds], q);
+}
+
+export function findBranch(id: string, q: Queryable = db) {
+  return queryOne<BranchRow>(`${SELECT} WHERE b.id = $1`, [id], q);
+}
+
+export interface BranchValues {
+  nameEn: string;
+  nameAr: string;
+  addressEn: string;
+  addressAr: string;
+  latitude: number | null;
+  longitude: number | null;
+  phone: string | null;
+  email: string | null;
+  isActive: boolean;
+}
+
+export async function insertBranch(partnerId: string, v: BranchValues, userId: string) {
+  const row = await queryOne<{ id: string }>(
+    `INSERT INTO partner_branches (partner_id, name_en, name_ar, address_en, address_ar, latitude, longitude, phone, status, created_by, updated_by, email, sort_order)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11,
+             (SELECT COALESCE(max(sort_order), 0) + 10 FROM partner_branches WHERE partner_id = $1))
+     RETURNING id`,
+    [partnerId, v.nameEn, v.nameAr, v.addressEn, v.addressAr, v.latitude, v.longitude, v.phone, v.isActive ? "active" : "inactive", userId, v.email],
+  );
+  return row!.id;
+}
+
+export async function updateBranch(id: string, v: BranchValues, userId: string) {
+  await db.query(
+    `UPDATE partner_branches SET name_en = $2, name_ar = $3, address_en = $4, address_ar = $5, latitude = $6, longitude = $7,
+                                 phone = $8, status = $9, updated_by = $10, email = $11
+     WHERE id = $1`,
+    [id, v.nameEn, v.nameAr, v.addressEn, v.addressAr, v.latitude, v.longitude, v.phone, v.isActive ? "active" : "inactive", userId, v.email],
+  );
+}
+
+/** The branches an offer is limited to (when it isn't valid at all branches). */
+export function listOfferBranches(offerIds: string[]) {
+  if (offerIds.length === 0) return Promise.resolve([] as { offer_id: string; branch_id: string; name_en: string; name_ar: string; status: string }[]);
+  return queryRows<{ offer_id: string; branch_id: string; name_en: string; name_ar: string; status: string }>(
+    `SELECT ob.offer_id, b.id AS branch_id, b.name_en, b.name_ar, b.status
+     FROM offer_branches ob JOIN partner_branches b ON b.id = ob.branch_id
+     WHERE ob.offer_id = ANY($1::uuid[]) ORDER BY b.sort_order, b.created_at`,
+    [offerIds],
+  );
+}
+
+export async function setOfferBranches(offerId: string, branchIds: string[], q: Queryable = db) {
+  await q.query(`DELETE FROM offer_branches WHERE offer_id = $1`, [offerId]);
+  if (branchIds.length) {
+    await q.query(`INSERT INTO offer_branches (offer_id, branch_id) SELECT $1, unnest($2::uuid[])`, [offerId, branchIds]);
+  }
+}

@@ -155,6 +155,96 @@ const deviceExample = {
   registeredAt: "2026-09-24T12:00:00.000Z",
 };
 
+const CATEGORY_EXAMPLE = {
+  id: "3f2c1a9e-7b1d-4c2e-9a4b-1c2d3e4f5a6b",
+  parentId: null as string | null,
+  name: "Dining",
+  description: "Restaurants, cafes and more",
+  icon: "🍽️",
+  isLocked: false,
+  availableOn: [
+    { key: "free", name: "Free" },
+    { key: "premium", name: "Premium" },
+    { key: "vip", name: "VIP" },
+  ],
+  opens: 20,
+  offerCount: 5,
+  hasSubCategories: true,
+  subCategoryCount: 3,
+  iconKey: "dining" as string | null,
+  iconSvg: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">…</svg>' as string | null,
+  image: {
+    small: "https://api.tamelite.com/media/categories/2026/09/3f2c1a9e-small.webp",
+    medium: "https://api.tamelite.com/media/categories/2026/09/3f2c1a9e-medium.webp",
+    large: "https://api.tamelite.com/media/categories/2026/09/3f2c1a9e-large.webp",
+    width: 1600,
+    height: 900,
+  } as Record<string, unknown> | null,
+};
+
+const PICTURE_EXAMPLE = {
+  small: "https://api.tamelite.com/media/offers/2026/09/8951dd86-small.webp",
+  medium: "https://api.tamelite.com/media/offers/2026/09/8951dd86-medium.webp",
+  large: "https://api.tamelite.com/media/offers/2026/09/8951dd86-large.webp",
+  width: 1600,
+  height: 1067,
+};
+
+const OFFER_EXAMPLE = {
+  id: "8951dd86-9832-4997-bcba-c7223fe23e74",
+  title: "Buy 1 All-You-Can-Eat Sushi, Get 1 Free",
+  partner: { id: "49890625-9be9-490d-a8e3-7e16137ee908", name: "Sushiminto", location: "Porto Arabia", logo: null },
+  branch: {
+    id: "b1f2c3d4-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+    name: "Porto Arabia",
+    address: "Tower 12, La Croisette, The Pearl",
+    latitude: 25.370512,
+    longitude: 51.5512,
+    phone: "+974 4444 0000",
+    email: "hello@sushiminto.qa" as string | null,
+    distanceKm: 1.2 as number | null,
+    directionsUrl: "https://www.google.com/maps/search/?api=1&query=25.370512,51.5512" as string | null,
+  },
+  branchCount: 2,
+  category: { id: "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f", name: "Restaurants" },
+  originalPrice: 199,
+  offerPrice: 60,
+  savings: 139,
+  currency: "QAR",
+  validTo: "2026-12-31",
+  image: PICTURE_EXAMPLE,
+  isLiked: true,
+  isLocked: false,
+  availableOn: [
+    { key: "free", name: "Free" },
+    { key: "premium", name: "Premium" },
+  ],
+};
+
+const NEAR_PARAMS = [
+  { name: "lat", in: "query", required: false, schema: { type: "number", example: 25.2867 }, description: "The member's location (with `lng`), only if they allowed it: nearest branch first, with `distanceKm`. Never stored." },
+  { name: "lng", in: "query", required: false, schema: { type: "number", example: 51.5333 } },
+];
+
+const BRANCH_PARAM = {
+  name: "branchId",
+  in: "query",
+  required: false,
+  schema: { type: "string", format: "uuid" },
+  description: "The branch the member chose (e.g. the one on the card they tapped): it becomes `branch` and comes first",
+};
+
+const PAGE_PARAMS = [
+  { name: "page", in: "query", required: false, schema: { type: "integer", minimum: 1, default: 1 } },
+  { name: "pageSize", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 100, default: 10 }, description: "10, 20, 50 or 100 (any 1-100)" },
+];
+const PAGE_PROPS = {
+  total: { type: "integer" },
+  page: { type: "integer" },
+  pageSize: { type: "integer" },
+  hasMore: { type: "boolean", description: "There's another page" },
+};
+
 export const openApiSpec = {
   openapi: "3.0.3",
   info: {
@@ -232,7 +322,8 @@ export const openApiSpec = {
     { name: "Devices", description: "Push notification (FCM) registration" },
     { name: "Notifications", description: "The member's in-app inbox (every push is also saved here)" },
     { name: "App", description: "Version check and error reports from the app" },
-    { name: "Categories", description: "The category tree, locks by plan, and each member's most-used categories first" },
+    { name: "Offers & My List", description: "A category's offers, one offer, and the member's liked offers (the heart)" },
+    { name: "Categories", description: "Main categories, then sub-categories level by level; locks by plan; each member's most-used categories first, and For you" },
   ],
   components: {
     securitySchemes: {
@@ -257,6 +348,92 @@ export const openApiSpec = {
       },
     },
     schemas: {
+      AppCategory: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          parentId: { type: "string", format: "uuid", nullable: true, description: "null for a main category" },
+          name: { type: "string", example: "Dining" },
+          description: { type: "string" },
+          icon: { type: "string", example: "🍽️" },
+          isLocked: { type: "boolean", description: "The member's plan doesn't include it: show a lock and an upgrade prompt" },
+          availableOn: { type: "array", items: { type: "object", properties: { key: { type: "string" }, name: { type: "string" } } }, description: "The plans that include it" },
+          opens: { type: "integer", description: "Times this member opened it in the last 90 days" },
+          hasSubCategories: { type: "boolean", description: "Tap opens GET /categories/{id}" },
+          subCategoryCount: { type: "integer" },
+          offerCount: { type: "integer", description: "Offers available now in it and everything under it (\"5 offers\")" },
+          iconKey: { type: "string", nullable: true, description: "Main categories: which icon (chosen automatically from the name)" },
+          iconSvg: {
+            type: "string",
+            nullable: true,
+            description: "Main categories: the icon as SVG (24×24, lines in currentColor — tint it). Draw with flutter_svg `SvgPicture.string`.",
+          },
+          image: { allOf: [{ $ref: "#/components/schemas/Picture" }], nullable: true, description: "The category's picture (card background)" },
+        },
+      },
+      Picture: {
+        type: "object",
+        description: "An uploaded picture in three WebP widths (never larger than the upload). Lists: small or medium; full screen: large.",
+        properties: {
+          small: { type: "string", format: "uri", description: "About 400 px wide" },
+          medium: { type: "string", format: "uri", description: "About 900 px wide" },
+          large: { type: "string", format: "uri", description: "About 1600 px wide" },
+          width: { type: "integer", nullable: true },
+          height: { type: "integer", nullable: true },
+        },
+      },
+      Branch: {
+        type: "object",
+        description: "A place of the partner where the offer can be used, with its exact pin",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          name: { type: "string", example: "Porto Arabia" },
+          address: { type: "string", example: "Tower 12, La Croisette, The Pearl" },
+          latitude: { type: "number", nullable: true, example: 25.370512, description: "null until the pin is set in the dashboard" },
+          longitude: { type: "number", nullable: true, example: 51.5512 },
+          phone: { type: "string", nullable: true, description: "\"Call\": the branch's, else the partner's" },
+          email: { type: "string", nullable: true, description: "\"Call\": the branch's, else the partner's (null if neither has one)" },
+          directionsUrl: { type: "string", nullable: true, description: "\"Info\": opens directions to the pin in Google Maps / the phone's maps app (null without a pin)" },
+          distanceKm: { type: "number", nullable: true, example: 1.2, description: "From the member, when `lat` / `lng` were sent and the branch has a pin" },
+        },
+      },
+      Offer: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          title: { type: "string" },
+          partner: {
+            type: "object",
+            properties: {
+              id: { type: "string", format: "uuid" },
+              name: { type: "string", example: "Sushiminto" },
+              location: { type: "string", example: "Porto Arabia", description: "The name of `branch` (nearest or first)" },
+              logo: { allOf: [{ $ref: "#/components/schemas/Picture" }], nullable: true },
+            },
+          },
+          branch: {
+            allOf: [{ $ref: "#/components/schemas/Branch" }],
+            nullable: true,
+            description: "Where to use it: the nearest branch when `lat` / `lng` were sent, else the first. Directions: open https://www.google.com/maps/search/?api=1&query={latitude},{longitude}",
+          },
+          branchCount: { type: "integer", description: "How many branches it can be used at (all the partner's open ones, or the chosen ones)" },
+          category: { type: "object", nullable: true, properties: { id: { type: "string", format: "uuid" }, name: { type: "string" } } },
+          originalPrice: { type: "number", nullable: true, example: 199 },
+          offerPrice: { type: "number", nullable: true, example: 60 },
+          savings: { type: "number", nullable: true, example: 139, description: "\"Save QR 139\" (null when the offer has no prices)" },
+          currency: { type: "string", example: "QAR" },
+          validTo: { type: "string", format: "date", nullable: true, description: "Last day (server date)" },
+          image: { allOf: [{ $ref: "#/components/schemas/Picture" }], nullable: true, description: "The offer's picture (or its partner's cover)" },
+          isLiked: { type: "boolean", description: "In My List: a filled heart" },
+          isLocked: {
+            type: "boolean",
+            description:
+              "The member's card doesn't include this offer (Free / basic, or a plan that doesn't cover its category): show **Unlock Offer**, " +
+              "which leads to the plans in `availableOn` (`GET /subscription-plans`)",
+          },
+          availableOn: { type: "array", items: { type: "object", properties: { key: { type: "string" }, name: { type: "string" } } } },
+        },
+      },
       InboxItem: {
         type: "object",
         properties: {
@@ -894,55 +1071,322 @@ export const openApiSpec = {
     "/api/v1/categories": {
       get: {
         tags: ["Categories"],
-        summary: "Categories for the signed-in member",
+        summary: "Main categories (a page at a time)",
         description:
-          "The active category tree (any depth) in the member's language. Every category is included; the ones the member's plan " +
-          "doesn't cover have `isLocked: true` and `availableOn` (the plans that include them) — show a lock and an upgrade prompt. " +
-          "**Order:** at every level, the member's most-opened categories (last 90 days; a parent counts what's opened under it) come first, then the order set in the " +
-          "dashboard. `forYou` lists the member's most-used unlocked categories (any level, up to 6) with their `path` — show it at " +
-          "the top. Report opens with `POST /app/activity` so the order follows what each member uses.",
+          "The active **main** categories only, in the member's language — no sub-categories. **Home screen:** ask for the first " +
+          "few (`?pageSize=5`) and show \"View all\" when `hasMore`. **View all:** 10 a page by default; let the member choose " +
+          "10 / 20 / 50 / 100 (`pageSize`) and page through with `page`. Each has its `iconSvg`, `image` and `offerCount`. When the member taps one with " +
+          "`hasSubCategories: true`, call `GET /categories/{id}` for what's under it. Every category is included; the ones the " +
+          "member's plan doesn't cover have `isLocked: true` and `availableOn` (the plans that include them) — show a lock and an " +
+          "upgrade prompt. **Order:** the member's most-opened first (last 90 days; a parent counts what's opened under it), then " +
+          "the order set in the dashboard. Report opens with `POST /app/activity` so the order follows what each member uses.",
         security: [{ bearerAuth: [] }],
+        parameters: PAGE_PARAMS,
         responses: {
           200: ok(
-            "The tree",
+            "A page of main categories",
+            { type: "object", properties: { items: { type: "array", items: { $ref: "#/components/schemas/AppCategory" } }, ...PAGE_PROPS } },
             {
-              type: "object",
-              properties: {
-                forYou: { type: "array", items: { type: "object" } },
-                categories: {
-                  type: "array",
-                  items: {
-                    type: "object",
-                    properties: {
-                      id: { type: "string", format: "uuid" },
-                      name: { type: "string", example: "Restaurants" },
-                      description: { type: "string" },
-                      icon: { type: "string", example: "🍽️" },
-                      isLocked: { type: "boolean" },
-                      availableOn: { type: "array", items: { type: "object", properties: { key: { type: "string" }, name: { type: "string" } } } },
-                      opens: { type: "integer", description: "Times this member opened it in the last 90 days" },
-                      children: { type: "array", items: { type: "object", description: "Same shape, any depth" } },
-                    },
-                  },
-                },
-              },
-            },
-            {
-              forYou: [{ id: "…", name: "Fine dining", icon: "🍷", isLocked: false, availableOn: [{ key: "premium", name: "Premium" }], opens: 12, children: [], path: ["Dining", "Restaurants", "Fine dining"] }],
-              categories: [
+              total: 5,
+              page: 1,
+              pageSize: 10,
+              hasMore: false,
+              items: [
+                { ...CATEGORY_EXAMPLE },
                 {
-                  id: "…",
-                  name: "Dining",
-                  description: "",
-                  icon: "🍽️",
-                  isLocked: false,
-                  availableOn: [{ key: "free", name: "Free" }, { key: "premium", name: "Premium" }, { key: "vip", name: "VIP" }],
-                  opens: 20,
-                  children: [{ id: "…", name: "Fine dining", description: "", icon: "🍷", isLocked: true, availableOn: [{ key: "vip", name: "VIP" }], opens: 0, children: [] }],
+                  ...CATEGORY_EXAMPLE,
+                  id: "5b1e2c3d-4f5a-4b6c-8d7e-9f0a1b2c3d4e",
+                  name: "Beauty & Health",
+                  iconKey: "beauty",
+                  opens: 0,
+                  offerCount: 1,
+                  subCategoryCount: 0,
+                  hasSubCategories: false,
+                  image: null,
                 },
               ],
             },
           ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/categories/{id}": {
+      get: {
+        tags: ["Categories"],
+        summary: "Sub-categories of a category",
+        description:
+          "Call when the member taps a category that has `hasSubCategories: true`. Returns that `category` (with its `path` from " +
+          "the main category, for a title or breadcrumb) and the `subCategories` directly under it — one level. A sub-category " +
+          "with `hasSubCategories: true` is opened the same way, to any depth. Same locks and order as the main list. If the " +
+          "category was turned off in the meantime: `success: false` with `CATEGORY_NOT_FOUND`.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+        responses: {
+          200: ok(
+            "The category and its sub-categories",
+            {
+              type: "object",
+              properties: {
+                category: {
+                  allOf: [{ $ref: "#/components/schemas/AppCategory" }, { type: "object", properties: { path: { type: "array", items: { type: "string" } } } }],
+                },
+                subCategories: { type: "array", items: { $ref: "#/components/schemas/AppCategory" } },
+              },
+            },
+            {
+              category: { ...CATEGORY_EXAMPLE, path: ["Dining"] },
+              subCategories: [
+                {
+                  ...CATEGORY_EXAMPLE,
+                  id: "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
+                  parentId: CATEGORY_EXAMPLE.id,
+                  name: "Restaurants",
+                  icon: "🍽️",
+                  iconKey: null,
+                  iconSvg: null,
+                  opens: 8,
+                  offerCount: 4,
+                  subCategoryCount: 1,
+                },
+                {
+                  ...CATEGORY_EXAMPLE,
+                  id: "9e0f1a2b-3c4d-4e5f-8a6b-7c8d9e0f1a2b",
+                  parentId: CATEGORY_EXAMPLE.id,
+                  name: "Private chef",
+                  icon: "👨‍🍳",
+                  iconKey: null,
+                  iconSvg: null,
+                  image: null,
+                  offerCount: 1,
+                  isLocked: true,
+                  availableOn: [{ key: "vip", name: "VIP" }],
+                  opens: 0,
+                  hasSubCategories: false,
+                  subCategoryCount: 0,
+                },
+              ],
+            },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/categories/for-you": {
+      get: {
+        tags: ["Categories"],
+        summary: "For you: the member's most-used categories",
+        description:
+          "Up to 6 categories this member opens most (last 90 days), from any level, that their plan includes (never locked " +
+          "ones), each with its `path` (e.g. Dining › Restaurants › Fine dining). Empty for a new member — hide the section then. " +
+          "Show it on the home or categories screen, and call it again after the member comes back from a category.",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: ok(
+            "For you",
+            {
+              type: "object",
+              properties: {
+                forYou: {
+                  type: "array",
+                  items: { allOf: [{ $ref: "#/components/schemas/AppCategory" }, { type: "object", properties: { path: { type: "array", items: { type: "string" } } } }] },
+                },
+              },
+            },
+            {
+              forYou: [
+                {
+                  ...CATEGORY_EXAMPLE,
+                  id: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+                  parentId: "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
+                  name: "Fine dining",
+                  icon: "🍷",
+                  iconKey: null,
+                  iconSvg: null,
+                  offerCount: 2,
+                  opens: 12,
+                  hasSubCategories: false,
+                  subCategoryCount: 0,
+                  path: ["Dining", "Restaurants", "Fine dining"],
+                },
+              ],
+            },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/categories/{id}/offers": {
+      get: {
+        tags: ["Offers & My List"],
+        summary: "A category's offers",
+        description:
+          "Call when the member opens a category (e.g. Food & Beverages): the offers available now in it **and every category under it**, " +
+          "10 a page by default. `total` is the \"5 offers available\" count. In a category the member's plan doesn't include, " +
+          "offers come with `isLocked: true`. The heart is `isLiked`; tap it to add (`POST /my-list`) or remove (`DELETE /my-list/{offerId}`).",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }, ...PAGE_PARAMS, ...NEAR_PARAMS],
+        responses: {
+          200: ok(
+            "The offers",
+            {
+              type: "object",
+              properties: {
+                category: { type: "object", properties: { id: { type: "string" }, name: { type: "string" }, isLocked: { type: "boolean" } } },
+                items: { type: "array", items: { $ref: "#/components/schemas/Offer" } },
+                ...PAGE_PROPS,
+              },
+            },
+            { category: { id: CATEGORY_EXAMPLE.id, name: "Food & Beverages", isLocked: false }, items: [OFFER_EXAMPLE], total: 5, page: 1, pageSize: 10, hasMore: false },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/offers/{id}": {
+      get: {
+        tags: ["Offers & My List"],
+        summary: "One offer",
+        description:
+          "The offer page. **`branches[0]` is the branch the page shows** (the one in `branchId`, else the nearest with `lat` / `lng`, " +
+          "else the first); the other branches follow. (Lists have a single `branch` instead.) " +
+          "Header: `image`, `partner.name` — `branches[0].name`, `branches[0].address`, heart = `isLiked`. " +
+          "**Call:** `branches[0].phone` / `branches[0].email` (the branch's, else the partner's). " +
+          "**Menu:** `GET /offers/{id}/menu`. **Info:** every pin in `branches` on a map (google_maps_flutter), `directionsUrl`. " +
+          "**Card:** \"Save approx. QR `savings`\", \"at `partner.name` — `branches[0].name`\", \"Valid until `validTo`\", Saved = `isLiked`. " +
+          "**Details & Exclusions:** `terms`. **Unlock Offer:** when `isLocked` (the member's card doesn't include it). " +
+          "Send `branchId` to keep the branch the member tapped. An offer that ended or was paused: `success: false` with `OFFER_NOT_FOUND`.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }, BRANCH_PARAM, ...NEAR_PARAMS],
+        responses: {
+          200: ok(
+            "The offer",
+            {
+              allOf: [
+                { $ref: "#/components/schemas/Offer" },
+                {
+                  type: "object",
+                  properties: {
+                    description: { type: "string" },
+                    terms: { type: "string" },
+                    validFrom: { type: "string", format: "date", nullable: true },
+                    categoryPath: { type: "array", items: { type: "string" } },
+                    branches: { type: "array", items: { $ref: "#/components/schemas/Branch" }, description: "Every branch; the first is the one shown" },
+                    gallery: { type: "array", items: { $ref: "#/components/schemas/Picture" } },
+                  },
+                },
+              ],
+            },
+            {
+              ...OFFER_EXAMPLE,
+              branch: undefined,
+              partner: { ...OFFER_EXAMPLE.partner, phone: "+974 4444 0000", email: "hello@sushiminto.qa" },
+              description: "Unlimited sushi for two: buy one and the second is free.",
+              terms: "Dine-in only. Not valid on public holidays.",
+              validFrom: "2026-10-01",
+              categoryPath: ["Food & Beverages", "Restaurants"],
+              branches: [
+                OFFER_EXAMPLE.branch,
+                {
+                  id: "c2d3e4f5-6a7b-4c8d-9e0f-1a2b3c4d5e6f",
+                  name: "Place Vendôme",
+                  address: "Lusail",
+                  latitude: 25.4251,
+                  longitude: 51.4903,
+                  phone: "+974 4444 0000",
+                  email: "hello@sushiminto.qa",
+                  distanceKm: 9.8,
+                  directionsUrl: "https://www.google.com/maps/search/?api=1&query=25.4251,51.4903",
+                },
+              ],
+              gallery: [PICTURE_EXAMPLE],
+            },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/offers/{id}/menu": {
+      get: {
+        tags: ["Offers & My List"],
+        summary: "The offer page's Menu: this offer first, then the place's others",
+        description:
+          "The opened offer first (`isOpened: true`), then the same partner's other offers that can be used at the same branch " +
+          "(`branchId`, else the nearest with `lat` / `lng`, else the first). 10 a page by default; the opened offer counts as the first item. " +
+          "`branch` is the branch the list is for.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }, BRANCH_PARAM, ...PAGE_PARAMS, ...NEAR_PARAMS],
+        responses: {
+          200: ok(
+            "The place's offers",
+            {
+              type: "object",
+              properties: {
+                branch: { allOf: [{ $ref: "#/components/schemas/Branch" }], nullable: true },
+                items: {
+                  type: "array",
+                  items: { allOf: [{ $ref: "#/components/schemas/Offer" }, { type: "object", properties: { isOpened: { type: "boolean" } } }] },
+                },
+                ...PAGE_PROPS,
+              },
+            },
+            {
+              branch: OFFER_EXAMPLE.branch,
+              items: [
+                { ...OFFER_EXAMPLE, isOpened: true },
+                { ...OFFER_EXAMPLE, id: "5d6e7f80-9a1b-4c2d-8e3f-4a5b6c7d8e9f", title: "20% off the bill", originalPrice: null, offerPrice: null, savings: null, isLiked: false, isOpened: false },
+              ],
+              total: 2,
+              page: 1,
+              pageSize: 10,
+              hasMore: false,
+            },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/my-list": {
+      get: {
+        tags: ["Offers & My List"],
+        summary: "My List (liked offers)",
+        description:
+          "The offers the member liked that are active now, the last liked first, 10 a page by default. " +
+          "Offers that were turned off, ended, or whose partner or category is inactive are left out (the like is kept, so they come back if the offer does).",
+        security: [{ bearerAuth: [] }],
+        parameters: [...PAGE_PARAMS, ...NEAR_PARAMS],
+        responses: {
+          200: ok(
+            "The liked offers",
+            { type: "object", properties: { items: { type: "array", items: { $ref: "#/components/schemas/Offer" } }, ...PAGE_PROPS } },
+            { items: [OFFER_EXAMPLE], total: 1, page: 1, pageSize: 10, hasMore: false },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+      post: {
+        tags: ["Offers & My List"],
+        summary: "Like an offer (add to My List)",
+        description: "The heart. Liking an offer that's already in the list changes nothing. Only offers available now can be added.",
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody({ type: "object", required: ["offerId"], properties: { offerId: { type: "string", format: "uuid" } } }, { offerId: OFFER_EXAMPLE.id }),
+        responses: {
+          200: ok("In My List", { type: "object", properties: { offerId: { type: "string" }, isLiked: { type: "boolean" } } }, { offerId: OFFER_EXAMPLE.id, isLiked: true }),
+          400: errors(400, [["OFFER_NOT_FOUND", "The offer ended, was paused, or doesn't exist"], VALIDATION, BAD_JSON]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/my-list/{offerId}": {
+      delete: {
+        tags: ["Offers & My List"],
+        summary: "Remove an offer from My List",
+        description: "Un-like (also works for offers that are no longer available). Removing one that isn't in the list changes nothing.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "offerId", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+        responses: {
+          200: ok("Removed", { type: "object", properties: { offerId: { type: "string" }, isLiked: { type: "boolean" } } }, { offerId: OFFER_EXAMPLE.id, isLiked: false }),
+          400: errors(400, [["OFFER_NOT_FOUND", "No such offer"]]),
           401: errors(401, TOKEN_ERRORS),
         },
       },

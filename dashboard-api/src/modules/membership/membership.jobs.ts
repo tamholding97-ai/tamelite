@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { isMailConfigured, sendMail } from "@/lib/mailer";
 import { membershipEndedToFree, membershipExpired, renewalReminder } from "@/modules/notifications/notifications.templates";
 import { notifyMember } from "@/modules/notifications/notifications.service";
+import { endOffers } from "@/modules/offers/offers.service";
 import { renewalReminderEmail } from "./membership.emails";
 import {
   claimReminder,
@@ -22,6 +23,8 @@ export interface MembershipJobSummary {
   emailNotConfigured: boolean;
   /** In-app / push notifications created this run (expiry + reminders) */
   notifications: number;
+  /** Offers whose end date passed: made inactive */
+  endedOffers: number;
 }
 
 /**
@@ -30,8 +33,10 @@ export interface MembershipJobSummary {
  *    if there's no active Free card type do they become "expired" instead.
  * 2. Members whose membership ends within 15 days get a renewal reminder, and another on the last
  *    day. Each reminder is recorded (membership_notifications) so it goes out once per period.
+ * 3. Offers whose end date has passed become inactive.
  */
 export async function runMembershipJobs(): Promise<MembershipJobSummary> {
+  const endedOffers = await endOffers();
   const movedMembers = await moveEndedMembershipsToFree(db);
   const movedToFree = movedMembers.length;
   const expiredMembers = await expireEndedMemberships(db);
@@ -57,7 +62,7 @@ export async function runMembershipJobs(): Promise<MembershipJobSummary> {
 
   // Email: without SMTP nothing is recorded, so due reminders still go out on the first run after
   // SMTP is set up (while the member is still within the 15 days)
-  if (!isMailConfigured()) return { movedToFree, expired, reminders, emailNotConfigured: true, notifications };
+  if (!isMailConfigured()) return { movedToFree, expired, reminders, emailNotConfigured: true, notifications, endedOffers };
 
   for (const m of endingSoon) {
     if (!m.email) continue; // signed up with a mobile number only: the push and inbox reach them
@@ -85,5 +90,5 @@ export async function runMembershipJobs(): Promise<MembershipJobSummary> {
     else reminders.failed++;
   }
 
-  return { movedToFree, expired, reminders, emailNotConfigured: false, notifications };
+  return { movedToFree, expired, reminders, emailNotConfigured: false, notifications, endedOffers };
 }

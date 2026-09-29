@@ -29,16 +29,18 @@ async function send({ method, path, body, locale, token, headers, signal }) {
     return mockRequest({ method, path, body, locale, token });
   }
 
+  // A file upload (FormData) goes as multipart; the browser sets its Content-Type
+  const isForm = typeof FormData !== "undefined" && body instanceof FormData;
   const res = await fetch(`${API_URL}${path}`, {
     method,
     signal,
     headers: {
-      "Content-Type": "application/json",
+      ...(isForm ? {} : { "Content-Type": "application/json" }),
       "Accept-Language": locale,
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...headers,
     },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
   });
   const payload = await res.json().catch(() => null);
   return { status: res.status, body: payload };

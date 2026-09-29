@@ -11,12 +11,14 @@ export interface CategoryRow {
   sort_order: number;
   is_active: boolean;
   restricted: boolean;
+  icon_key: string | null;
+  icon_svg: string | null;
   card_types: string[];
 }
 
 export function listCategoryRows(q: Queryable = db) {
   return queryRows<CategoryRow>(
-    `SELECT c.id, c.parent_id, c.name_en, c.name_ar, c.description_en, c.description_ar, c.icon, c.sort_order, c.is_active, c.restricted,
+    `SELECT c.id, c.parent_id, c.name_en, c.name_ar, c.description_en, c.description_ar, c.icon, c.sort_order, c.is_active, c.restricted, c.icon_key, c.icon_svg,
             COALESCE(ARRAY(SELECT cct.card_type_key FROM category_card_types cct WHERE cct.category_id = c.id), '{}') AS card_types
      FROM categories c ORDER BY c.sort_order, c.name_en`,
     [],

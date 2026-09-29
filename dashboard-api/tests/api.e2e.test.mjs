@@ -760,6 +760,52 @@ describe("members", () => {
     assert.equal((await call("GET", "/api/v1/categories/screens", { token: limited })).status, 200);
   });
 
+  test("category usage report: by member and by category (with sub-categories), for a period", { skip: !process.env.TEST_DATABASE_URL && "set TEST_DATABASE_URL" }, async () => {
+    const stamp = Date.now();
+    const make = async (body) => (await call("POST", "/api/v1/categories", { token: admin, body: { nameAr: "فئة", ...body } })).body.data;
+    const main = await make({ nameEn: `Usage main ${stamp}` });
+    const sub = await make({ nameEn: `Usage sub ${stamp}`, parentId: main.id });
+    const one = await registerMember("usage-one");
+    const two = await registerMember("usage-two");
+    const { default: pg } = await import("pg");
+    const pool = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 1 });
+    const open = (member, category, times, when = "now()") =>
+      pool.query(`INSERT INTO member_usage_events (member_id, kind, category_id, occurred_at) SELECT $1, 'category', $2, ${when} FROM generate_series(1, $3)`, [member, category, times]);
+    await open(one.id, sub.id, 5);
+    await open(one.id, main.id, 1);
+    await open(two.id, sub.id, 2);
+    await open(two.id, sub.id, 7, "now() - interval '60 days'"); // outside the default 30 days
+    await pool.end();
+
+    expectError(await call("GET", "/api/v1/reports/category-usage/categories", { token: limited }), 400, "PERMISSION_DENIED");
+    // By member (search narrows to this test's members)
+    const byMember = await call("GET", `/api/v1/reports/category-usage/members?search=${encodeURIComponent("usage-one")}`, { token: admin });
+    assert.equal(byMember.status, 200, JSON.stringify(byMember.body));
+    const row = byMember.body.data.items.find((i) => i.member.id === one.id);
+    assert.deepEqual([row.opens, row.categories, row.top[0].categoryId, row.top[0].opens], [6, 2, sub.id, 5]);
+    assert.deepEqual(row.top[0].path, [`Usage main ${stamp}`, `Usage sub ${stamp}`]);
+    const detail = (await call("GET", `/api/v1/reports/category-usage/members/${one.id}`, { token: admin })).body.data;
+    assert.deepEqual(detail.categories.map((c) => [c.categoryId, c.opens]), [[sub.id, 5], [main.id, 1]]);
+    assert.equal(detail.totalOpens, 6);
+
+    // By category: own opens, and totals including the sub-category (members counted once)
+    const byCategory = (await call("GET", "/api/v1/reports/category-usage/categories", { token: admin })).body.data;
+    const m = byCategory.items.find((c) => c.id === main.id);
+    const s = byCategory.items.find((c) => c.id === sub.id);
+    assert.deepEqual([m.opens, m.members, m.totalOpens, m.totalMembers], [1, 1, 8, 2]);
+    assert.deepEqual([s.opens, s.members, s.depth], [7, 2, 1]);
+    // A longer period includes the older opens
+    const from = new Date(Date.now() - 90 * 86_400_000).toISOString().slice(0, 10);
+    const wide = (await call("GET", `/api/v1/reports/category-usage/categories?dateFrom=${from}`, { token: admin })).body.data;
+    assert.equal(wide.items.find((c) => c.id === sub.id).opens, 14);
+    expectError(await call("GET", "/api/v1/reports/category-usage/categories?dateFrom=2026-12-01&dateTo=2026-01-01", { token: admin }), 400, "VALIDATION_ERROR");
+
+    // A category's members, most opens first (the sub-category counts for its parent)
+    const members = (await call("GET", `/api/v1/reports/category-usage/categories/${main.id}/members`, { token: admin })).body.data;
+    assert.deepEqual(members.items.map((i) => [i.member.id, i.opens]), [[one.id, 6], [two.id, 2]]);
+    await call("DELETE", `/api/v1/categories/${main.id}`, { token: admin });
+  });
+
   test("error logs: super admin reads them (list, filters, summary, detail); admin can't", async () => {
     // Make one: a wrong password is logged (category auth)
     await call("POST", "/api/v1/auth/login", { body: { email: `nobody.${Date.now()}@example.com`, password: "wrong-password" } });
@@ -902,6 +948,30 @@ describe("members", () => {
     assert.equal(typeof res.body.data.movedToFree, "number");
     assert.deepEqual(Object.keys(res.body.data.reminders).sort(), ["alreadyHandled", "failed", "sent"]);
     assert.equal(typeof res.body.data.emailNotConfigured, "boolean");
+    assert.equal(typeof res.body.data.endedOffers, "number");
+  });
+
+  test("an offer whose end date has passed becomes inactive by itself", { skip: !process.env.TEST_DATABASE_URL && "set TEST_DATABASE_URL" }, async () => {
+    const stamp = Date.now();
+    const category = (await call("POST", "/api/v1/categories", { token: admin, body: { nameEn: `Ending ${stamp}`, nameAr: `ينتهي ${stamp}` } })).body.data;
+    const partner = (await call("POST", "/api/v1/partners", { token: admin, body: { nameEn: `Ending ${stamp}`, nameAr: `ينتهي ${stamp}` } })).body.data;
+    const body = { partnerId: partner.id, categoryId: category.id, titleEn: `Ends ${stamp}`, titleAr: `ينتهي ${stamp}` };
+    const ending = (await call("POST", "/api/v1/offers", { token: admin, body: { ...body, validTo: "2099-01-01" } })).body.data;
+    const lastDay = (await call("POST", "/api/v1/offers", { token: admin, body: { ...body, validTo: "2099-01-01" } })).body.data;
+    const { default: pg } = await import("pg");
+    const pool = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 1 });
+    // Its last day was yesterday (server date); the other one ends today, so it's still on
+    await pool.query(`UPDATE offers SET valid_to = CURRENT_DATE - 1 WHERE id = $1`, [ending.id]);
+    await pool.query(`UPDATE offers SET valid_to = CURRENT_DATE WHERE id = $1`, [lastDay.id]);
+    const run = await call("POST", "/api/v1/jobs/membership", { token: admin });
+    assert.ok(run.body.data.endedOffers >= 1, JSON.stringify(run.body.data));
+    const rows = await pool.query(`SELECT id, status, updated_by FROM offers WHERE id = ANY($1::uuid[]) ORDER BY valid_to`, [[ending.id, lastDay.id]]);
+    await pool.end();
+    assert.deepEqual(rows.rows.map((r) => [r.id, r.status]), [[ending.id, "inactive"], [lastDay.id, "active"]]);
+    assert.equal(rows.rows[0].updated_by, null, "ended by the system");
+    const inactive = (await call("GET", `/api/v1/offers?status=inactive&categoryId=${category.id}`, { token: admin })).body.data;
+    assert.deepEqual(inactive.items.map((o) => [o.id, o.isExpired]), [[ending.id, true]]);
+    await call("DELETE", `/api/v1/categories/${category.id}`, { token: admin });
   });
 
   test("a paid membership that ends goes back to the Free card, still active", { skip: !process.env.TEST_DATABASE_URL && "set TEST_DATABASE_URL" }, async () => {
@@ -1200,6 +1270,191 @@ describe("card types", () => {
     assert.ok(!(await plansOf(limited)).some((b) => b.id === benefit.id));
     assert.equal((await plansOf(admin)).find((b) => b.id === benefit.id).isActive, false);
     expectError(await call("PATCH", "/api/v1/card-type-benefits/00000000-0000-0000-0000-000000000000", { token: admin, body: { isActive: true } }), 400, "BENEFIT_NOT_FOUND");
+  });
+});
+
+describe("partners, offers, pictures and category icons", () => {
+  const upload = async (token, fields, file) => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(fields)) form.set(k, v);
+    if (file) form.set("file", file);
+    const res = await fetch(`${API_URL}/api/v1/attachments`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
+    return { status: res.status, body: await res.json() };
+  };
+  const picture = async (width = 1200, height = 800) => {
+    const { default: sharp } = await import("sharp");
+    const png = await sharp({ create: { width, height, channels: 3, background: { r: 150, g: 70, b: 60 } } }).png().toBuffer();
+    return new File([png], "picture.png", { type: "image/png" });
+  };
+
+  test("main categories get an icon from their name (or a picked one); sub-categories don't", async () => {
+    const icons = (await call("GET", "/api/v1/categories/icons", { token: admin })).body.data;
+    assert.ok(icons.icons.some((i) => i.key === "dining" && i.svg.startsWith("<svg")));
+    const stamp = Date.now();
+    const food = (await call("POST", "/api/v1/categories", { token: admin, body: { nameEn: `Food & Beverages ${stamp}`, nameAr: `طعام ${stamp}` } })).body.data;
+    assert.equal(food.iconKey, "dining");
+    assert.equal(food.iconAuto, true);
+    assert.ok(food.iconSvg.includes("<path"));
+    // Renamed while automatic: the icon follows the name
+    let edited = (await call("PATCH", `/api/v1/categories/${food.id}`, { token: admin, body: { nameEn: `Retail & Services ${stamp}` } })).body.data;
+    assert.equal(edited.iconKey, "shopping");
+    // Picked: stays when renamed; null = automatic again
+    edited = (await call("PATCH", `/api/v1/categories/${food.id}`, { token: admin, body: { iconKey: "gifts" } })).body.data;
+    assert.deepEqual([edited.iconKey, edited.iconAuto], ["gifts", false]);
+    edited = (await call("PATCH", `/api/v1/categories/${food.id}`, { token: admin, body: { nameEn: `Tours ${stamp}` } })).body.data;
+    assert.equal(edited.iconKey, "gifts");
+    edited = (await call("PATCH", `/api/v1/categories/${food.id}`, { token: admin, body: { iconKey: null } })).body.data;
+    assert.deepEqual([edited.iconKey, edited.iconAuto], ["tours", true]);
+    expectError(await call("PATCH", `/api/v1/categories/${food.id}`, { token: admin, body: { iconKey: "nope" } }), 400, "CATEGORY_ICON_INVALID");
+    const sub = (await call("POST", "/api/v1/categories", { token: admin, body: { parentId: food.id, nameEn: `Cafes ${stamp}`, nameAr: `مقاهي ${stamp}` } })).body.data;
+    assert.equal(sub.iconKey, null);
+    await call("DELETE", `/api/v1/categories/${food.id}`, { token: admin });
+  });
+
+  test("partners and offers: add, edit, list, deactivate (never deleted); price and date rules", async () => {
+    const stamp = Date.now();
+    const category = (await call("POST", "/api/v1/categories", { token: admin, body: { nameEn: `Dining ${stamp}`, nameAr: `مطاعم ${stamp}` } })).body.data;
+    const created = await call("POST", "/api/v1/partners", {
+      token: admin,
+      body: { nameEn: `Sushiminto ${stamp}`, nameAr: `سوشيمينتو ${stamp}`, phone: "+974 4444 0000" },
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const partner = created.body.data;
+    assert.deepEqual([partner.branches, partner.isActive, partner.offerCount], [[], true, 0]);
+    expectError(await call("GET", "/api/v1/partners", { token: limited }), 400, "PERMISSION_DENIED");
+
+    const base = { partnerId: partner.id, categoryId: category.id, titleEn: `Buy 1 get 1 ${stamp}`, titleAr: `اشترِ 1 ${stamp}` };
+    const offer = (await call("POST", "/api/v1/offers", { token: admin, body: { ...base, originalPrice: 199, offerPrice: 60, validTo: "2099-12-31" } })).body.data;
+    assert.deepEqual([offer.savings, offer.currency, offer.isLive, offer.likes], [139, "QAR", true, 0]);
+    assert.deepEqual(offer.category.path, [`Dining ${stamp}`]);
+    expectError(await call("POST", "/api/v1/offers", { token: admin, body: { ...base, originalPrice: 10, offerPrice: 20 } }), 400, "OFFER_PRICE_ABOVE_ORIGINAL");
+    expectError(await call("POST", "/api/v1/offers", { token: admin, body: { ...base, originalPrice: 10 } }), 400, "OFFER_PRICES_BOTH");
+    expectError(
+      await call("POST", "/api/v1/offers", { token: admin, body: { ...base, validFrom: "2026-10-10", validTo: "2026-10-01" } }),
+      400,
+      "OFFER_DATES_INVALID",
+    );
+    expectError(await call("POST", "/api/v1/offers", { token: limited, body: base }), 400, "PERMISSION_DENIED");
+    // No prices is fine ("20% off the bill")
+    const noPrice = (await call("POST", "/api/v1/offers", { token: admin, body: { ...base, validTo: "2099-01-01" } })).body.data;
+    assert.deepEqual([noPrice.savings, noPrice.isLive], [null, true]);
+    // An ended offer can't be active: added inactive only, and activating it needs a new end date
+    expectError(await call("POST", "/api/v1/offers", { token: admin, body: { ...base, validTo: "2020-01-01" } }), 400, "OFFER_ENDED");
+    const past = (await call("POST", "/api/v1/offers", { token: admin, body: { ...base, validTo: "2020-01-01", isActive: false } })).body.data;
+    assert.deepEqual([past.isActive, past.isExpired, past.isLive], [false, true, false]);
+    expectError(await call("PATCH", `/api/v1/offers/${past.id}`, { token: admin, body: { isActive: true } }), 400, "OFFER_ENDED");
+    assert.equal((await call("PATCH", `/api/v1/offers/${past.id}`, { token: admin, body: { isActive: true, validTo: "2099-01-01" } })).body.data.isLive, true);
+    await call("DELETE", `/api/v1/offers/${past.id}`, { token: admin });
+
+    // List by category (with everything under it), search, and tabs
+    let list = (await call("GET", `/api/v1/offers?categoryId=${category.id}`, { token: admin })).body.data;
+    assert.equal(list.total, 2);
+    list = (await call("GET", `/api/v1/offers?search=${encodeURIComponent(`Sushiminto ${stamp}`)}`, { token: admin })).body.data;
+    assert.equal(list.total, 2, "search finds offers by partner too");
+    const edited = (await call("PATCH", `/api/v1/offers/${offer.id}`, { token: admin, body: { offerPrice: 99 } })).body.data;
+    assert.equal(edited.savings, 100);
+    expectError(await call("PATCH", `/api/v1/offers/${offer.id}`, { token: admin, body: { offerPrice: 500 } }), 400, "OFFER_PRICE_ABOVE_ORIGINAL");
+    await call("DELETE", `/api/v1/offers/${noPrice.id}`, { token: admin });
+    const inactive = (await call("GET", `/api/v1/offers?status=inactive&categoryId=${category.id}`, { token: admin })).body.data;
+    assert.deepEqual(inactive.items.map((o) => o.id).sort(), [noPrice.id, past.id].sort());
+    assert.equal((await call("GET", "/api/v1/partners?search=" + encodeURIComponent(`Sushiminto ${stamp}`), { token: admin })).body.data.items[0].offerCount, 1);
+
+    // A deactivated partner: kept, its offers not live, and it can't get new offers
+    await call("DELETE", `/api/v1/partners/${partner.id}`, { token: admin });
+    const partners = (await call("GET", "/api/v1/partners?status=inactive&search=" + encodeURIComponent(`Sushiminto ${stamp}`), { token: admin })).body.data;
+    assert.equal(partners.items[0].isActive, false);
+    const now = (await call("GET", `/api/v1/offers?categoryId=${category.id}`, { token: admin })).body.data.items[0];
+    assert.equal(now.isLive, false);
+    expectError(await call("POST", "/api/v1/offers", { token: admin, body: base }), 400, "PARTNER_INACTIVE");
+    await call("DELETE", `/api/v1/categories/${category.id}`, { token: admin });
+  });
+
+  test("branches with map pins; offers at all branches (default) or only chosen ones", async () => {
+    const stamp = Date.now();
+    const category = (await call("POST", "/api/v1/categories", { token: admin, body: { nameEn: `Cafes ${stamp}`, nameAr: `مقاهي ${stamp}` } })).body.data;
+    const partner = (await call("POST", "/api/v1/partners", { token: admin, body: { nameEn: `Qamaria ${stamp}`, nameAr: `قمرية ${stamp}`, email: "Hello@Qamaria.qa" } })).body.data;
+    assert.equal(partner.email, "hello@qamaria.qa");
+    expectError(await call("POST", "/api/v1/partners", { token: admin, body: { nameEn: "x", nameAr: "x", email: "not-an-email" } }), 400, "VALIDATION_ERROR");
+    const other = (await call("POST", "/api/v1/partners", { token: admin, body: { nameEn: `Other ${stamp}`, nameAr: `آخر ${stamp}` } })).body.data;
+    const branch = (body, id = partner.id) => call("POST", `/api/v1/partners/${id}/branches`, { token: admin, body });
+    const pearl = (await branch({ nameEn: "The Pearl", nameAr: "اللؤلؤة", addressEn: "Porto Arabia, Tower 12", latitude: 25.3705123, longitude: 51.5512, email: "pearl@qamaria.qa" })).body.data;
+    assert.equal(pearl.email, "pearl@qamaria.qa");
+    assert.deepEqual([pearl.latitude, pearl.longitude, pearl.hasPin, pearl.outsideQatar], [25.370512, 51.5512, true, false], "rounded to 6 decimals");
+    const souq = (await branch({ nameEn: "Souq Waqif", nameAr: "سوق واقف", latitude: 25.2867, longitude: 51.5333 })).body.data;
+    const swapped = (await branch({ nameEn: "Swapped", nameAr: "خطأ", latitude: 51.53, longitude: 25.28 })).body.data;
+    assert.equal(swapped.outsideQatar, true, "a pin far from Qatar is flagged");
+    expectError(await branch({ nameEn: "Half", nameAr: "نصف", latitude: 25.3 }), 400, "VALIDATION_ERROR");
+    expectError(await branch({ nameEn: "Bad", nameAr: "سيئ", latitude: 125, longitude: 51 }), 400, "VALIDATION_ERROR");
+    expectError(await call("POST", `/api/v1/partners/${partner.id}/branches`, { token: limited, body: { nameEn: "x", nameAr: "x" } }), 400, "PERMISSION_DENIED");
+    const moved = (await call("PATCH", `/api/v1/partners/${partner.id}/branches/${swapped.id}`, { token: admin, body: { latitude: 25.28, longitude: 51.53 } })).body.data;
+    assert.equal(moved.outsideQatar, false);
+    const otherBranch = (await branch({ nameEn: "Elsewhere", nameAr: "مكان", latitude: 25.3, longitude: 51.5 }, other.id)).body.data;
+    expectError(await call("PATCH", `/api/v1/partners/${other.id}/branches/${pearl.id}`, { token: admin, body: { nameEn: "x" } }), 400, "BRANCH_NOT_FOUND");
+
+    // Pins from what an admin pastes
+    const resolve = (url) => call("POST", "/api/v1/maps/resolve", { token: admin, body: { url } });
+    assert.deepEqual((await resolve("https://www.google.com/maps/place/Souq/@25.2867,51.5333,17z/data=!3d25.28701!4d51.53345")).body.data, { latitude: 25.28701, longitude: 51.53345 });
+    assert.deepEqual((await resolve("https://maps.google.com/?q=25.3705,51.5512")).body.data, { latitude: 25.3705, longitude: 51.5512 });
+    expectError(await resolve("https://www.google.com/maps"), 400, "MAP_LINK_NO_PIN");
+
+    // Offers: all branches by default; or only chosen ones (the partner's, at least one)
+    const base = { partnerId: partner.id, categoryId: category.id, titleEn: `Coffee ${stamp}`, titleAr: `قهوة ${stamp}` };
+    const everywhere = (await call("POST", "/api/v1/offers", { token: admin, body: base })).body.data;
+    assert.deepEqual([everywhere.allBranches, everywhere.branches], [true, []]);
+    const onlyPearl = (await call("POST", "/api/v1/offers", { token: admin, body: { ...base, allBranches: false, branchIds: [pearl.id] } })).body.data;
+    assert.deepEqual([onlyPearl.allBranches, onlyPearl.branches.map((b) => b.id)], [false, [pearl.id]]);
+    expectError(await call("POST", "/api/v1/offers", { token: admin, body: { ...base, allBranches: false } }), 400, "OFFER_BRANCHES_REQUIRED");
+    expectError(await call("POST", "/api/v1/offers", { token: admin, body: { ...base, allBranches: false, branchIds: [otherBranch.id] } }), 400, "BRANCH_NOT_FOUND");
+    const both = (await call("PATCH", `/api/v1/offers/${onlyPearl.id}`, { token: admin, body: { branchIds: [pearl.id, souq.id] } })).body.data;
+    assert.deepEqual(both.branches.map((b) => b.id), [pearl.id, souq.id]);
+    // A closed branch: kept on the offer, but can't be newly chosen
+    await call("DELETE", `/api/v1/partners/${partner.id}/branches/${souq.id}`, { token: admin });
+    assert.equal((await call("PATCH", `/api/v1/offers/${onlyPearl.id}`, { token: admin, body: { titleEn: `Coffee 2 ${stamp}` } })).status, 200);
+    expectError(await call("POST", "/api/v1/offers", { token: admin, body: { ...base, allBranches: false, branchIds: [souq.id] } }), 400, "BRANCH_INACTIVE");
+    // Another partner: its own branches must be chosen
+    expectError(await call("PATCH", `/api/v1/offers/${onlyPearl.id}`, { token: admin, body: { partnerId: other.id } }), 400, "OFFER_BRANCHES_REQUIRED");
+    assert.equal((await call("PATCH", `/api/v1/offers/${onlyPearl.id}`, { token: admin, body: { allBranches: true } })).body.data.branches.length, 0);
+
+    // The partner shows its branches; options list active ones only
+    const listed = (await call("GET", `/api/v1/partners?search=${encodeURIComponent(`Qamaria ${stamp}`)}`, { token: admin })).body.data.items[0];
+    assert.deepEqual(listed.branches.map((b) => [b.name, b.isActive]), [["The Pearl", true], ["Souq Waqif", false], ["Swapped", true]]);
+    assert.equal((await call("GET", `/api/v1/partners?search=${encodeURIComponent("Porto Arabia, Tower 12")}`, { token: admin })).body.data.total >= 1, true, "search by a branch's address");
+    const option = (await call("GET", "/api/v1/partners/options", { token: admin })).body.data.find((p) => p.id === partner.id);
+    assert.deepEqual(option.branches.map((b) => b.name), ["The Pearl", "Swapped"]);
+    await call("DELETE", `/api/v1/offers/${everywhere.id}`, { token: admin });
+    await call("DELETE", `/api/v1/categories/${category.id}`, { token: admin });
+  });
+
+  test("pictures: checked, resized to WebP, served; a new cover replaces the old; removed = kept", async () => {
+    const stamp = Date.now();
+    const category = (await call("POST", "/api/v1/categories", { token: admin, body: { nameEn: `Spa ${stamp}`, nameAr: `سبا ${stamp}` } })).body.data;
+    const up = await upload(admin, { ownerType: "category", ownerId: category.id, purpose: "cover" }, await picture());
+    assert.equal(up.status, 201, JSON.stringify(up.body));
+    const small = await fetch(up.body.data.urls.small);
+    assert.equal(small.status, 200);
+    assert.equal(small.headers.get("content-type"), "image/webp");
+    const { default: sharp } = await import("sharp");
+    const meta = await sharp(Buffer.from(await small.arrayBuffer())).metadata();
+    assert.deepEqual([meta.format, meta.width], ["webp", 400]);
+    assert.equal((await fetch(up.body.data.urls.large).then((r) => r.arrayBuffer()).then((b) => sharp(Buffer.from(b)).metadata())).width, 1200, "never enlarged");
+
+    const second = (await upload(admin, { ownerType: "category", ownerId: category.id, purpose: "cover" }, await picture(900, 600))).body.data;
+    const shown = (await call("GET", "/api/v1/categories", { token: admin })).body.data.items.find((c) => c.id === category.id);
+    assert.equal(shown.cover.id, second.id, "the new cover replaced the old one");
+
+    expectError(await upload(admin, { ownerType: "category", ownerId: category.id, purpose: "cover" }, new File([Buffer.from("not a picture")], "x.png")), 400, "FILE_NOT_IMAGE");
+    expectError(await upload(admin, { ownerType: "category", ownerId: category.id, purpose: "cover" }, await picture(100, 100)), 400, "IMAGE_TOO_SMALL");
+    expectError(await upload(admin, { ownerType: "category", ownerId: category.id, purpose: "logo" }, await picture()), 400, "VALIDATION_ERROR");
+    expectError(await upload(admin, { ownerType: "category", ownerId: category.id, purpose: "cover" }), 400, "FILE_REQUIRED");
+    expectError(await upload(limited, { ownerType: "offer", ownerId: category.id, purpose: "cover" }, await picture()), 400, "PERMISSION_DENIED");
+    expectError(await upload(admin, { ownerType: "offer", ownerId: category.id, purpose: "cover" }, await picture()), 400, "ATTACHMENT_OWNER_NOT_FOUND");
+
+    assert.deepEqual((await call("DELETE", `/api/v1/attachments/${second.id}`, { token: admin })).body.data, { id: second.id, removed: true });
+    const after = (await call("GET", "/api/v1/categories", { token: admin })).body.data.items.find((c) => c.id === category.id);
+    assert.equal(after.cover, null);
+    expectError(await call("DELETE", `/api/v1/attachments/${second.id}`, { token: admin }), 400, "ATTACHMENT_NOT_FOUND");
+    assert.equal((await fetch(`${API_URL}/media/../.env.local`)).status, 404);
+    await call("DELETE", `/api/v1/categories/${category.id}`, { token: admin });
   });
 });
 

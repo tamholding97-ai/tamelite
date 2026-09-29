@@ -3,6 +3,7 @@ import { z } from "zod";
 const name = z.string().trim().min(1, "Name is required").max(80);
 const description = z.string().trim().max(500);
 const parentId = z.preprocess((v) => (v === "" ? null : v), z.string().uuid().nullable());
+const iconKey = z.preprocess((v) => (v === "" || v === "auto" ? null : v), z.string().trim().max(40).nullable());
 const cardTypes = z.array(z.string().trim().toLowerCase().min(1).max(40)).max(50);
 
 // Access: restricted = false -> the same plans as the parent (every plan at the top);
@@ -19,6 +20,8 @@ export const createCategoryBody = z.object({
   cardTypes: cardTypes.default([]),
   // A sub-category that has its own sub-categories (main categories always can)
   allowsChildren: z.boolean().default(false),
+  // Main categories: an icon from GET /categories/icons; left out or null = chosen from the name
+  iconKey: iconKey.default(null),
 });
 
 export const updateCategoryBody = z
@@ -33,6 +36,8 @@ export const updateCategoryBody = z
     restricted: z.boolean(),
     cardTypes,
     allowsChildren: z.boolean(),
+    // null = automatic again (chosen from the name)
+    iconKey,
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, "Nothing to update");

@@ -1,0 +1,2 @@
+ALTER TABLE partner_branches DROP COLUMN IF EXISTS email;
+ALTER TABLE partners DROP COLUMN IF EXISTS email;

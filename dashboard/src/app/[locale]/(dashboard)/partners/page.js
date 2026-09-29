@@ -1,5 +1,6 @@
 import { getTranslations, setRequestLocale } from "next-intl/server";
-import { ComingSoon } from "@/components/layout/coming-soon";
+import { RequirePermission } from "@/features/auth/components/require-permission";
+import { PartnersView } from "@/features/partners/components/partners-view";
 
 export async function generateMetadata({ params }) {
   const { locale } = await params;
@@ -10,5 +11,9 @@ export async function generateMetadata({ params }) {
 export default async function Page({ params }) {
   const { locale } = await params;
   setRequestLocale(locale);
-  return <ComingSoon navKey="partners" />;
+  return (
+    <RequirePermission permission="partners.manage">
+      <PartnersView />
+    </RequirePermission>
+  );
 }

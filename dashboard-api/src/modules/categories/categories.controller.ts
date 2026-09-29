@@ -1,6 +1,6 @@
 import { ok, created } from "@/lib/response";
 import { parseBody, route } from "@/middleware/route";
-import { addCategory, editCategory, getCategories, getTopScreens, reorderCategories } from "./categories.service";
+import { addCategory, editCategory, getCategories, getCategoryIcons, getTopScreens, reorderCategories } from "./categories.service";
 import { createCategoryBody, reorderCategoriesBody, updateCategoryBody } from "./categories.validation";
 
 const manage = { permission: "categories.manage" };
@@ -28,6 +28,9 @@ export const reorder = route(async ({ req, locale }) => {
   const body = await parseBody(req, reorderCategoriesBody);
   return ok(await reorderCategories(body.parentId, body.ids, locale));
 }, manage);
+
+// GET /api/v1/categories/icons  -> { defaultKey, icons: [{ key, label, svg }] } (for main categories)
+export const icons = route(async () => ok(getCategoryIcons()), { permission: "members.view" });
 
 // GET /api/v1/categories/screens  -> the app screens members opened most (30 days)
 export const screens = route(async () => ok(await getTopScreens()), { permission: "members.view" });

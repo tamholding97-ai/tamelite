@@ -20,7 +20,7 @@ import { Link } from "@/i18n/navigation";
 import { useAuth } from "@/features/auth/auth-provider";
 import { useCategories, useDeactivateCategory, useReorderCategories, useUpdateCategory } from "../hooks/use-categories";
 import { CategoryDialog } from "./category-dialog";
-import { descendants, PlansCell, UsageCell } from "./category-cells";
+import { CategoryTile, descendants, PlansCell, UsageCell } from "./category-cells";
 
 /**
  * Sub-categories: everything under the main categories, grouped by main category. A sub-category
@@ -202,9 +202,7 @@ export function SubCategoriesView() {
                         >
                           {isCollapsed ? <ChevronRight className="size-4 rtl:rotate-180" /> : <ChevronDown className="size-4" />}
                         </button>
-                        <span className="text-lg leading-none" aria-hidden>
-                          {main.icon || "🏷️"}
-                        </span>
+                        <CategoryTile category={main} className="size-8" />
                         <span className="font-bold">{main.name}</span>
                         <span className="text-muted text-[13px]">{t("categories.sub.count", { count: rows.length })}</span>
                         <span className="ms-2">
@@ -237,9 +235,7 @@ export function SubCategoriesView() {
                               <span className="text-muted" aria-hidden>
                                 {c.depth > 1 ? "└" : ""}
                               </span>
-                              <span className="text-base leading-none" aria-hidden>
-                                {c.icon || "🏷️"}
-                              </span>
+                              <CategoryTile category={c} className="size-8" />
                               <div className="min-w-0">
                                 <p className="font-medium">{c.name}</p>
                                 {tab === "inactive" ? (
