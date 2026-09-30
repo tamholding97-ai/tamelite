@@ -1,9 +1,11 @@
 import type { Locale } from "@/config/constants";
 import { AppError } from "@/lib/errors";
+import { applyListOptions, isPlain, pageOf, type ListOptions } from "@/lib/list-options";
 import { picturesFor } from "@/lib/media";
+import { popularity, recordOpen, recordSearch } from "@/lib/popularity";
 import { accessView, categoryRef } from "@/modules/categories/categories.service";
 import { listPartnerOffers } from "@/modules/offers/offers.repository";
-import { offerCards, presentBranches, type Near } from "@/modules/offers/offers.service";
+import { offerCards, offerPage, PLAIN, presentBranches, type Near } from "@/modules/offers/offers.service";
 import { findOpenBranch, listOpenBranches, liveOfferCountsByBranch, type OpenBranchRow } from "./branches.repository";
 
 // Branches in the app: each is the Branch of the offers (pin, phones, hours, open now, category)
@@ -18,18 +20,27 @@ export const branchNotFound = () => new AppError("BRANCH_NOT_FOUND", "This branc
 /** Branch cards, nearest first when the app sent lat / lng (else in the given order). */
 export async function branchCards(rows: OpenBranchRow[], access: Access, locale: Locale, near: Near) {
   const visible = access.visible.map((c) => c.id);
-  const [pictures, counts] = await Promise.all([
+  const ids = rows.map((r) => r.id);
+  const [pictures, branchLogos, counts] = await Promise.all([
     picturesFor("partner", [...new Set(rows.map((r) => r.partner_id))]),
-    liveOfferCountsByBranch(
-      rows.map((r) => r.id),
-      visible,
-    ),
+    picturesFor("branch", ids),
+    liveOfferCountsByBranch(ids, visible),
   ]);
   const cards = rows.map((row) => {
-    const [branch] = presentBranches([row], access, locale, near, { phone: row.partner_phone, email: row.partner_email });
+    const [branch] = presentBranches(
+      [row],
+      access,
+      locale,
+      near,
+      { phone: row.partner_phone, email: row.partner_email, logo: pictures.get(row.partner_id)?.logo ?? null },
+      null,
+      branchLogos,
+    );
     return {
       ...branch,
       partner: { id: row.partner_id, name: pick(row.partner_name_en, row.partner_name_ar, locale), logo: pictures.get(row.partner_id)?.logo ?? null },
+      /** Added in the last 30 days (a "New" badge) */
+      isNew: row.is_new,
       /** Offers available at this branch now */
       offerCount: counts.find((c) => c.branch_id === row.id)?.n ?? 0,
       /** The member's plan doesn't include this branch's category: show a lock and `availableOn` */
@@ -41,47 +52,60 @@ export async function branchCards(rows: OpenBranchRow[], access: Access, locale:
   return cards;
 }
 
+type BranchCard = Awaited<ReturnType<typeof branchCards>>[number];
+
+/** Branch cards sorted / filtered with the list options (the usual order: nearest first with lat / lng, else as given). */
+export async function orderBranches(cards: BranchCard[], options: ListOptions, locale: Locale) {
+  if (isPlain(options)) return cards;
+  const scores = options.sort === "popular" ? await popularity("branch_id", cards.map((c) => c.id)) : new Map<string, number>();
+  return applyListOptions(cards, options, locale, {
+    name: (c) => `${c.partner.name} ${c.name}`,
+    isNew: (c) => c.isNew,
+    isOpenNow: (c) => c.isOpenNow,
+    distanceKm: (c) => c.distanceKm,
+    popularity: (c) => scores.get(c.id) ?? 0,
+  });
+}
+
 /** GET /branches: every open branch (optionally in a category, or matching a name), nearest first with lat / lng. */
 export async function getBranches(
   memberId: string,
   locale: Locale,
   query: { categoryId?: string; search?: string; page: number; pageSize: number },
   near: Near,
+  options: ListOptions = PLAIN,
 ) {
   const access = await accessView(memberId, locale);
   if (query.categoryId && !access.shown.get(query.categoryId)) throw new AppError("CATEGORY_NOT_FOUND", "This category isn't available");
   const categoryIds = query.categoryId ? access.subtree(query.categoryId) : access.visible.map((c) => c.id);
   const all = await listOpenBranches(categoryIds, { search: query.search ? likePattern(query.search) : null });
-  // Nearest first needs the distance of every branch, so the page is cut after ordering
-  const ordered = near ? await branchCards(all, access, locale, near) : null;
-  const pageOf = <T>(list: T[]) => list.slice((query.page - 1) * query.pageSize, query.page * query.pageSize);
-  const items = ordered ? pageOf(ordered) : await branchCards(pageOf(all), access, locale, near);
-  return { items, total: all.length, page: query.page, pageSize: query.pageSize, hasMore: query.page * query.pageSize < all.length };
+  let list;
+  if (isPlain(options) && !near) {
+    const rows = all.slice((query.page - 1) * query.pageSize, query.page * query.pageSize);
+    list = { items: await branchCards(rows, access, locale, near), total: all.length, page: query.page, pageSize: query.pageSize, hasMore: query.page * query.pageSize < all.length };
+  } else {
+    // Ordering needs every branch (e.g. its distance), so the page is cut after it
+    list = pageOf(await orderBranches(await branchCards(all, access, locale, near), options, locale), query.page, query.pageSize);
+  }
+  if (query.search && query.page === 1) await recordSearch(memberId, query.search, list.items.map((b) => ({ partnerId: b.partner.id })));
+  return list;
 }
 
 /**
- * GET /branches/{id}: the place page of one branch (e.g. "&deli - Al Jazi Gardens"): the header,
- * the Call / Menu / Info buttons as ready-made objects, the offers available here and the description.
+ * The place page of a branch (e.g. "&deli - Al Jazi Gardens"): the header, and the Call / Menu / Info
+ * buttons and the description as ready-made objects. Shared by GET /branches/{id} and GET /branches/{id}/offers.
  */
-export async function getBranch(memberId: string, id: string, locale: Locale, near: Near) {
-  const access = await accessView(memberId, locale);
-  const visible = access.visible.map((c) => c.id);
-  const row = await findOpenBranch(id, visible);
-  if (!row) throw branchNotFound();
-  const [[card], pictureMap, { rows: offerRows }] = await Promise.all([
-    branchCards([row], access, locale, near),
-    picturesFor("partner", [row.partner_id]),
-    listPartnerOffers(memberId, row.partner_id, null, row.id, visible, 0, 100),
-  ]);
+async function branchPage(row: OpenBranchRow, access: Access, locale: Locale, near: Near) {
+  const [[card], pictureMap] = await Promise.all([branchCards([row], access, locale, near), picturesFor("partner", [row.partner_id])]);
   const pictures = pictureMap.get(row.partner_id);
   const menu = pictures?.menu ?? null;
   return {
     ...card,
     /** The page title: "&deli - Al Jazi Gardens" (partner - branch) */
     title: `${card.partner.name} - ${card.name}`,
-    /** The header picture (the partner's cover) and the round logo */
+    /** The header picture (the partner's cover) and the round logo (the branch's own, else the partner's) */
     image: pictures?.cover ?? null,
-    logo: pictures?.logo ?? null,
+    logo: card.logo,
     partner: {
       ...card.partner,
       image: pictures?.cover ?? null,
@@ -108,22 +132,71 @@ export async function getBranch(memberId: string, id: string, locale: Locale, ne
       openingHours: card.openingHours,
       isOpenNow: card.isOpenNow,
     },
-    /** "Available Offers": the offers available at this branch now (each card shows this branch) */
-    offers: await offerCards(offerRows, access, locale, near, row.id),
     /** "Description": about the place (the partner's); "" when not written yet */
     description: pick(row.partner_description_en, row.partner_description_ar, locale),
   };
 }
 
-/** GET /branches/{id}/offers: the offers available at this branch now (each card shows this branch). */
-export async function getBranchOffers(memberId: string, id: string, locale: Locale, page: number, pageSize: number, near: Near) {
+/** GET /branches/{id}: the branch's place page, with the offers available here ("Available Offers"). */
+export async function getBranch(memberId: string, id: string, locale: Locale, near: Near) {
   const access = await accessView(memberId, locale);
   const visible = access.visible.map((c) => c.id);
   const row = await findOpenBranch(id, visible);
   if (!row) throw branchNotFound();
-  const [[branch], { rows, total }] = await Promise.all([
-    branchCards([row], access, locale, near),
-    listPartnerOffers(memberId, row.partner_id, null, row.id, visible, (page - 1) * pageSize, pageSize),
+  const [page, { rows: offerRows }] = await Promise.all([
+    branchPage(row, access, locale, near),
+    listPartnerOffers(memberId, row.partner_id, null, row.id, visible, 0, 100),
   ]);
-  return { branch, items: await offerCards(rows, access, locale, near, row.id), total, page, pageSize, hasMore: page * pageSize < total };
+  await recordOpen({ memberId, kind: "branch", partnerId: row.partner_id, branchId: row.id });
+  return {
+    ...page,
+    /** "Available Offers": the offers available at this branch now (each card shows this branch) */
+    offers: await offerCards(offerRows, access, locale, near, row.id),
+  };
+}
+
+/**
+ * GET /branches/{id}/offers: the branch's place page (`branch`: title, call, menu, info, description, ...)
+ * and its offers available now, a page at a time, sorted / filtered with the list options.
+ */
+export async function getBranchOffers(
+  memberId: string,
+  id: string,
+  locale: Locale,
+  page: number,
+  pageSize: number,
+  near: Near,
+  options: ListOptions = PLAIN,
+) {
+  const access = await accessView(memberId, locale);
+  const visible = access.visible.map((c) => c.id);
+  const row = await findOpenBranch(id, visible);
+  if (!row) throw branchNotFound();
+  const [branch, list] = await Promise.all([
+    branchPage(row, access, locale, near),
+    offerPage(
+      (p, size) => listPartnerOffers(memberId, row.partner_id, null, row.id, visible, (p - 1) * size, size),
+      access,
+      locale,
+      near,
+      page,
+      pageSize,
+      options,
+      row.id,
+    ),
+  ]);
+  return {
+    /** The page's parts at the top, as the screen reads them (the same as in `branch`) */
+    title: branch.title,
+    image: branch.image,
+    logo: branch.logo,
+    address: branch.address,
+    call: branch.call,
+    menu: branch.menu,
+    info: branch.info,
+    description: branch.description,
+    /** The branch itself (every Branch field, its partner, offer count, ...) */
+    branch,
+    ...list,
+  };
 }

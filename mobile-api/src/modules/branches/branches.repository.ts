@@ -1,4 +1,5 @@
 import { queryOne, queryRows } from "@/lib/db";
+import { NEW_DAYS } from "@/lib/list-options";
 import { IN_CATEGORIES, LIVE, type BranchRow } from "@/modules/offers/offers.repository";
 
 // Branches in the app: open branches of active partners, in a shown category (the branch's own,
@@ -13,13 +14,16 @@ export interface OpenBranchRow extends BranchRow {
   partner_category_id: string | null;
   partner_description_en: string;
   partner_description_ar: string;
+  /** Added in the last NEW_DAYS days */
+  is_new: boolean;
 }
 
 const SELECT = `
   SELECT b.id, b.partner_id, b.partner_id AS offer_id, b.name_en, b.name_ar, b.address_en, b.address_ar, b.latitude::text, b.longitude::text,
          b.phones, b.email, b.opening_hours, COALESCE(b.category_id, p.category_id) AS category_id,
          p.name_en AS partner_name_en, p.name_ar AS partner_name_ar, p.phone AS partner_phone, p.email AS partner_email,
-         p.category_id AS partner_category_id, p.description_en AS partner_description_en, p.description_ar AS partner_description_ar
+         p.category_id AS partner_category_id, p.description_en AS partner_description_en, p.description_ar AS partner_description_ar,
+         b.created_at > now() - make_interval(days => ${NEW_DAYS}) AS is_new
   FROM partner_branches b JOIN partners p ON p.id = b.partner_id
   WHERE b.status = 'active' AND p.status = 'active' AND COALESCE(b.category_id, p.category_id) = ANY($1::uuid[])`;
 

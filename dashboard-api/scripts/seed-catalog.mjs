@@ -186,7 +186,7 @@ const counts = await one(`SELECT
   (SELECT count(*) FROM categories)::int AS categories, (SELECT count(*) FROM partners)::int AS partners,
   (SELECT count(*) FROM partner_branches)::int AS branches, (SELECT count(*) FROM offers)::int AS offers,
   (SELECT count(*) FROM member_favorite_offers)::int AS liked, (SELECT count(*) FROM member_usage_events WHERE kind = 'category')::int AS usage,
-  (SELECT count(*) FROM attachments WHERE owner_type IN ('category', 'offer', 'partner'))::int AS pictures`);
+  (SELECT count(*) FROM attachments WHERE owner_type IN ('category', 'offer', 'partner', 'branch'))::int AS pictures`);
 console.log("Now in the database:", counts);
 if (!confirmed) {
   console.log("Nothing changed. Run again with --yes to empty these and load the sample.");
@@ -203,7 +203,7 @@ try {
   // Empty: things that point at the catalog first
   await client.query(`DELETE FROM member_favorite_offers`);
   await client.query(`DELETE FROM offer_branches`);
-  await client.query(`DELETE FROM attachments WHERE owner_type IN ('category', 'offer', 'partner')`);
+  await client.query(`DELETE FROM attachments WHERE owner_type IN ('category', 'offer', 'partner', 'branch')`);
   await client.query(`DELETE FROM offers`);
   await client.query(`DELETE FROM partner_branches`);
   await client.query(`DELETE FROM partners`);
@@ -387,7 +387,7 @@ await client.end();
 // The pictures' files (their rows are gone): categories, offers and partners folders
 if (confirmed && !process.exitCode) {
   const uploads = resolve(process.env.UPLOADS_DIR || join(root, "..", "uploads"));
-  for (const folder of ["categories", "offers", "partners"]) {
+  for (const folder of ["categories", "offers", "partners", "branches"]) {
     const dir = join(uploads, folder);
     if (existsSync(dir)) {
       rmSync(dir, { recursive: true, force: true });

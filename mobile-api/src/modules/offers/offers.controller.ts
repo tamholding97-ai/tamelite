@@ -1,4 +1,5 @@
 import { AppError } from "@/lib/errors";
+import { listOptions, listOptionsQuery } from "@/lib/list-options";
 import { ok } from "@/lib/response";
 import { parseBody, parseQuery, route } from "@/middleware/route";
 import { z } from "zod";
@@ -10,24 +11,27 @@ const offerId = (value: string) => {
   return value;
 };
 
-// GET /api/v1/categories/{id}/offers?page=&pageSize=&lat=&lng=  (signed in) -> { category, items, total, page, pageSize, hasMore }
+// GET /api/v1/categories/{id}/offers?page=&pageSize=&lat=&lng=&sort=&new=&openNow=  (signed in) -> { category, items, total, page, pageSize, hasMore }
 // The offers in a category and every category under it; with lat / lng each shows its nearest branch.
+// sort = default | asc | desc | nearby | popular; new / openNow = true to filter (see lib/list-options).
 export const categoryOffers = route<{ id: string }>(
   async ({ req, params, member, locale }) => {
     const { page, pageSize } = parseQuery(req, pageQuery);
-    return ok(await getCategoryOffers(member.id, params.id, locale, page, pageSize, parseQuery(req, nearQuery)));
+    const near = parseQuery(req, nearQuery);
+    return ok(await getCategoryOffers(member.id, params.id, locale, page, pageSize, near, listOptions(parseQuery(req, listOptionsQuery), near)));
   },
   { empty: { category: null, items: [], total: 0, page: 1, pageSize: 10, hasMore: false } },
 );
 
 const searchQuery = z.object({ search: z.preprocess((v) => (v === "" || v === null ? undefined : v), z.string().trim().max(80).optional()) });
 
-// GET /api/v1/offers?search=&page=&pageSize=&lat=&lng=  (signed in) -> { items, total, page, pageSize, hasMore }
+// GET /api/v1/offers?search=&page=&pageSize=&lat=&lng=&sort=&new=&openNow=  (signed in) -> { items, total, page, pageSize, hasMore }
 // Every offer available now (search: title or partner name).
 export const list = route(
   async ({ req, member, locale }) => {
     const { page, pageSize } = parseQuery(req, pageQuery);
-    return ok(await getOffers(member.id, locale, { ...parseQuery(req, searchQuery), page, pageSize }, parseQuery(req, nearQuery)));
+    const near = parseQuery(req, nearQuery);
+    return ok(await getOffers(member.id, locale, { ...parseQuery(req, searchQuery), page, pageSize }, near, listOptions(parseQuery(req, listOptionsQuery), near)));
   },
   { empty: { items: [], total: 0, page: 1, pageSize: 10, hasMore: false } },
 );

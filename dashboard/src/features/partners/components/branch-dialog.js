@@ -5,12 +5,15 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useTranslations } from "next-intl";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
+import { ImagePicker } from "@/components/ui/image-picker";
 import { Input, Select } from "@/components/ui/input";
 import { useErrorMessage } from "@/hooks/use-error-message";
+import { savePicture } from "@/services/attachments.service";
 import { useCategories } from "@/features/categories/hooks/use-categories";
 import { useCreateBranch, useUpdateBranch } from "../hooks/use-partners";
 import { checkHours, HoursField, PhonesField } from "./branch-contact-fields";
@@ -19,10 +22,16 @@ import { MapPicker } from "./map-picker";
 const EMPTY = { nameEn: "", nameAr: "", addressEn: "", addressAr: "", email: "", isActive: true };
 const PHONE = /^\+?[\d\s()-]{5,}$/;
 
-/** Add (branch = null) or edit a branch: name, address, phone numbers, email, opening hours and its exact pin on the map. */
+/**
+ * Add (branch = null) or edit a branch: name, address, logo (optional: the partner's otherwise), phone
+ * numbers, email, opening hours (required) and its exact pin on the map.
+ */
 export function BranchDialog({ open, partner, branch, onClose }) {
   const t = useTranslations();
   const errorMessage = useErrorMessage();
+  const queryClient = useQueryClient();
+  const [logo, setLogo] = useState({});
+  const [savingLogo, setSavingLogo] = useState(false);
   const create = useCreateBranch();
   const update = useUpdateBranch();
   const mutation = branch ? update : create;
@@ -79,6 +88,7 @@ export function BranchDialog({ open, partner, branch, onClose }) {
     setPhonesError(null);
     setHours(branch?.openingHours ?? null);
     setHoursError(null);
+    setLogo({});
     setCategoryId(branch?.category?.id ?? partner?.category?.id ?? "");
   }, [open, branch, partner, reset]);
 
@@ -91,6 +101,8 @@ export function BranchDialog({ open, partner, branch, onClose }) {
     if (!pin) return setPinError(t("partners.branches.pinRequired"));
     const numbers = phones.map((p) => p.trim()).filter(Boolean);
     if (numbers.some((p) => !PHONE.test(p) || p.length > 20)) return setPhonesError(t("validation.phone"));
+    // Opening hours are required
+    if (!hours) return setHoursError(t("partners.branches.hours.required"));
     const hoursProblem = checkHours(hours, t);
     if (hoursProblem) return setHoursError(hoursProblem);
     const payload = {
@@ -103,9 +115,18 @@ export function BranchDialog({ open, partner, branch, onClose }) {
       ...(categoryId ? { categoryId } : {}),
     };
     mutation.mutate(branch ? { partnerId: partner.id, id: branch.id, ...payload } : { partnerId: partner.id, ...payload }, {
-      onSuccess: (saved) => {
-        toast.success(t(branch ? "partners.branches.saved" : "partners.branches.added", { name: saved.name }));
-        close();
+      onSuccess: async (saved) => {
+        setSavingLogo(true);
+        try {
+          await savePicture({ ownerType: "branch", ownerId: saved.id, purpose: "logo", current: branch?.logo, choice: logo });
+          toast.success(t(branch ? "partners.branches.saved" : "partners.branches.added", { name: saved.name }));
+          close();
+        } catch (error) {
+          setError("root", { message: t("pictures.saveFailed", { reason: errorMessage(error) }) });
+        } finally {
+          setSavingLogo(false);
+          queryClient.invalidateQueries({ queryKey: ["partners"] });
+        }
       },
       onError: (error) => setError("root", { message: errorMessage(error) }),
     });
@@ -154,6 +175,18 @@ export function BranchDialog({ open, partner, branch, onClose }) {
           </Field>
         </div>
 
+        <ImagePicker
+          label={t("partners.branches.logo")}
+          hint={t("partners.branches.logoHint")}
+          current={branch?.logo}
+          value={logo}
+          onChange={setLogo}
+          aspect="aspect-square"
+          width="w-32"
+          fallback={partner.logo}
+          fallbackLabel={t("partners.branches.partnerLogo")}
+        />
+
         <PhonesField
           value={phones}
           onChange={(next) => {
@@ -163,6 +196,7 @@ export function BranchDialog({ open, partner, branch, onClose }) {
           error={phonesError}
         />
         <HoursField
+          required
           value={hours}
           onChange={(next) => {
             setHours(next);
@@ -202,7 +236,7 @@ export function BranchDialog({ open, partner, branch, onClose }) {
           <Button variant="secondary" onClick={close}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" loading={mutation.isPending}>
+          <Button type="submit" loading={mutation.isPending || savingLogo}>
             {branch ? t("partners.editDialog.submit") : t("partners.branches.add")}
           </Button>
         </div>

@@ -1,4 +1,5 @@
 import type { Locale } from "@/config/constants";
+import { categoryOpens } from "@/lib/popularity";
 import { AppError } from "@/lib/errors";
 import { localized } from "@/lib/locale";
 import { picturesFor, type Picture } from "@/lib/media";
@@ -12,6 +13,10 @@ import { listActivePlans, listCategoryRows, memberCategoryUsage, memberPlan, typ
 // come first at every level (a parent counts everything under it).
 
 const FOR_YOU = 6;
+
+/** How category lists can be sorted (nearby / new / open now don't apply to categories) */
+export const CATEGORY_SORTS = ["default", "asc", "desc", "popular"] as const;
+export type CategorySort = (typeof CATEGORY_SORTS)[number];
 
 export interface AppCategory {
   id: string;
@@ -154,7 +159,21 @@ async function memberView(memberId: string, locale: Locale) {
       };
     });
   };
-  const sortedUnder = (parentId: string | null) => [...(childrenOf.get(parentId) ?? [])].sort(byUse);
+  /**
+   * The categories under a parent (null: the main ones). `default`: this member's most used first;
+   * `asc` / `desc`: by name; `popular`: most opened by all members (with everything under each).
+   */
+  const sortedUnder = (parentId: string | null, sort: CategorySort = "default", allOpens: Map<string, number> = new Map()) => {
+    const rows = [...(childrenOf.get(parentId) ?? [])];
+    const byName = (a: CategoryRow, b: CategoryRow) => access.nameOf(a).localeCompare(access.nameOf(b), locale, { sensitivity: "base" });
+    if (sort === "asc") return rows.sort(byName);
+    if (sort === "desc") return rows.sort((a, b) => byName(b, a));
+    if (sort === "popular") {
+      const weight = (row: CategoryRow): number => (allOpens.get(row.id) ?? 0) + (childrenOf.get(row.id) ?? []).reduce((sum, c) => sum + weight(c), 0);
+      return rows.sort((a, b) => weight(b) - weight(a) || byName(a, b));
+    }
+    return rows.sort(byUse);
+  };
 
   return { ...access, opens, lastOpened, present, sortedUnder };
 }
@@ -163,23 +182,23 @@ async function memberView(memberId: string, locale: Locale) {
  * GET /categories: the main categories, most used first, a page at a time, each with its active
  * sub-categories (most used first) in `subCategories`.
  */
-export async function getMainCategories(memberId: string, locale: Locale, page: number, pageSize: number) {
-  const view = await memberView(memberId, locale);
-  const all = view.sortedUnder(null);
+export async function getMainCategories(memberId: string, locale: Locale, page: number, pageSize: number, sort: CategorySort = "default") {
+  const [view, allOpens] = await Promise.all([memberView(memberId, locale), sort === "popular" ? categoryOpens() : Promise.resolve(undefined)]);
+  const all = view.sortedUnder(null, sort, allOpens);
   const mains = all.slice((page - 1) * pageSize, page * pageSize);
-  const subRows = mains.flatMap((m) => view.sortedUnder(m.id));
+  const subRows = mains.flatMap((m) => view.sortedUnder(m.id, sort, allOpens));
   const [mainCards, subCards] = await Promise.all([view.present(mains), view.present(subRows)]);
   const items = mainCards.map((main) => ({ ...main, subCategories: subCards.filter((s) => s.parentId === main.id) }));
   return { items, total: all.length, page, pageSize, hasMore: page * pageSize < all.length };
 }
 
 /** GET /categories/{id}: one category (with its path) and the sub-categories directly under it. */
-export async function getSubCategories(memberId: string, categoryId: string, locale: Locale) {
-  const view = await memberView(memberId, locale);
+export async function getSubCategories(memberId: string, categoryId: string, locale: Locale, sort: CategorySort = "default") {
+  const [view, allOpens] = await Promise.all([memberView(memberId, locale), sort === "popular" ? categoryOpens() : Promise.resolve(undefined)]);
   const row = view.byId.get(categoryId);
   if (!row || !view.shown.get(categoryId)) throw new AppError("CATEGORY_NOT_FOUND", "This category isn't available");
   const [category] = await view.present([row]);
-  return { category: { ...category, path: view.pathOf(row) }, subCategories: await view.present(view.sortedUnder(categoryId)) };
+  return { category: { ...category, path: view.pathOf(row) }, subCategories: await view.present(view.sortedUnder(categoryId, sort, allOpens)) };
 }
 
 /** GET /categories/for-you: the categories this member opens most, at any level, that they can use ({ items }). */

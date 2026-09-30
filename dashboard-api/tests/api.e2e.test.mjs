@@ -1384,12 +1384,23 @@ describe("partners, offers, pictures and category icons", () => {
     assert.equal(partner.email, "hello@qamaria.qa");
     expectError(await call("POST", "/api/v1/partners", { token: admin, body: { nameEn: "x", nameAr: "x", email: "not-an-email", categoryId: category.id } }), 400, "VALIDATION_ERROR");
     const other = (await call("POST", "/api/v1/partners", { token: admin, body: { nameEn: `Other ${stamp}`, nameAr: `آخر ${stamp}`, categoryId: category.id } })).body.data;
-    const branch = (body, id = partner.id) => call("POST", `/api/v1/partners/${id}/branches`, { token: admin, body });
+    // Opening hours are required for a new branch
+    const week = (slotsFor) => [1, 2, 3, 4, 5, 6, 7].map((day) => ({ day, slots: slotsFor(day) }));
+    const everyDay = week(() => [{ opens: "09:00", closes: "22:00" }]);
+    const branch = (body, id = partner.id) => call("POST", `/api/v1/partners/${id}/branches`, { token: admin, body: { openingHours: everyDay, ...body } });
     const pearl = (await branch({ nameEn: "The Pearl", nameAr: "اللؤلؤة", addressEn: "Porto Arabia, Tower 12", latitude: 25.3705123, longitude: 51.5512, email: "pearl@qamaria.qa" })).body.data;
     assert.equal(pearl.email, "pearl@qamaria.qa");
     assert.equal(pearl.category.id, category.id, "a branch starts in the partner's category");
+    expectError(await branch({ nameEn: "No hours", nameAr: "بدون", openingHours: undefined }), 400, "VALIDATION_ERROR");
+    expectError(await branch({ nameEn: "No hours", nameAr: "بدون", openingHours: null }), 400, "VALIDATION_ERROR");
+    // Its own logo (optional): without one it's null and the app shows the partner's
+    assert.equal(pearl.logo, null);
+    const logo = await upload(admin, { ownerType: "branch", ownerId: pearl.id, purpose: "logo" }, await picture(400, 400));
+    assert.equal(logo.status, 201, JSON.stringify(logo.body));
+    const shownBranch = (await call("GET", `/api/v1/partners/${partner.id}`, { token: admin })).body.data.branches.find((b) => b.id === pearl.id);
+    assert.equal(shownBranch.logo.id, logo.body.data.id);
+    expectError(await upload(admin, { ownerType: "branch", ownerId: pearl.id, purpose: "cover" }, await picture()), 400, "VALIDATION_ERROR");
     // Several phone numbers (in order, repeats dropped) and opening hours for each day
-    const week = (slotsFor) => [1, 2, 3, 4, 5, 6, 7].map((day) => ({ day, slots: slotsFor(day) }));
     const hours = week((day) => (day === 5 ? [{ opens: "14:00", closes: "23:00" }] : day === 7 ? [] : [{ opens: "18:00", closes: "02:00" }, { opens: "08:00", closes: "12:00" }]));
     const withHours = (
       await call("PATCH", `/api/v1/partners/${partner.id}/branches/${pearl.id}`, {
@@ -1407,7 +1418,7 @@ describe("partners, offers, pictures and category icons", () => {
     expectError(await bad({ openingHours: week(() => [{ opens: "9:00", closes: "17:00" }]) }), 400, "VALIDATION_ERROR");
     expectError(await bad({ openingHours: week(() => [{ opens: "10:00", closes: "10:00" }]) }), 400, "VALIDATION_ERROR");
     assert.equal((await bad({ openingHours: week(() => [{ opens: "00:00", closes: "24:00" }]) })).body.data.openingHours[3].slots[0].closes, "24:00", "open all day");
-    assert.equal((await bad({ openingHours: null })).body.data.openingHours, null, "not set");
+    expectError(await bad({ openingHours: null }), 400, "VALIDATION_ERROR");
     assert.ok((await call("GET", `/api/v1/partners?phone=${encodeURIComponent("5500 2222")}`, { token: admin })).body.data.items.some((p) => p.id === partner.id), "a branch's second number");
     assert.deepEqual([pearl.latitude, pearl.longitude, pearl.hasPin, pearl.outsideQatar], [25.370512, 51.5512, true, false], "rounded to 6 decimals");
     const souq = (await branch({ nameEn: "Souq Waqif", nameAr: "سوق واقف", latitude: 25.2867, longitude: 51.5333, categoryId: specialty.id })).body.data;
@@ -1494,7 +1505,8 @@ describe("partners, offers, pictures and category icons", () => {
     const spa = await make({ nameEn: `Spas ${stamp}`, parentId: main.id });
     const other = await make({ nameEn: `Other ${stamp}` });
     const partner = (await call("POST", "/api/v1/partners", { token: admin, body: { nameEn: `Serenity ${stamp}`, nameAr: `سيرينيتي ${stamp}`, categoryId: main.id } })).body.data;
-    await call("POST", `/api/v1/partners/${partner.id}/branches`, { token: admin, body: { nameEn: "West Bay", nameAr: "الخليج", categoryId: spa.id } });
+    const openingHours = [1, 2, 3, 4, 5, 6, 7].map((day) => ({ day, slots: [{ opens: "10:00", closes: "22:00" }] }));
+    await call("POST", `/api/v1/partners/${partner.id}/branches`, { token: admin, body: { nameEn: "West Bay", nameAr: "الخليج", categoryId: spa.id, openingHours } });
     const listed = (await call("GET", "/api/v1/categories", { token: admin })).body.data.items;
     assert.deepEqual([listed.find((c) => c.id === main.id).activePartners, listed.find((c) => c.id === spa.id).activePartners], [1, 1]);
     // The partner's category, and a sub-category one of its branches is in

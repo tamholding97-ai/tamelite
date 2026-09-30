@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { listOptions, listOptionsQuery } from "@/lib/list-options";
 import { ok } from "@/lib/response";
 import { parseQuery, route } from "@/middleware/route";
 import { nearQuery, pageQuery } from "@/modules/offers/offers.validation";
@@ -14,12 +15,13 @@ const branchId = (value: string) => {
   return value;
 };
 
-// GET /api/v1/branches?categoryId=&search=&page=&pageSize=&lat=&lng=  (signed in) -> { items, total, page, pageSize, hasMore }
+// GET /api/v1/branches?categoryId=&search=&page=&pageSize=&lat=&lng=&sort=&new=&openNow=  (signed in) -> { items, total, page, pageSize, hasMore }
 // Every open branch (e.g. for a map), nearest first with lat / lng, else by partner; categoryId includes its sub-categories.
 export const list = route(
   async ({ req, member, locale }) => {
     const { page, pageSize } = parseQuery(req, pageQuery);
-    return ok(await getBranches(member.id, locale, { ...parseQuery(req, listQuery), page, pageSize }, parseQuery(req, nearQuery)));
+    const near = parseQuery(req, nearQuery);
+    return ok(await getBranches(member.id, locale, { ...parseQuery(req, listQuery), page, pageSize }, near, listOptions(parseQuery(req, listOptionsQuery), near)));
   },
   { empty: { items: [], total: 0, page: 1, pageSize: 10, hasMore: false } },
 );
@@ -30,12 +32,13 @@ export const detail = route<{ id: string }>(
   { empty: null },
 );
 
-// GET /api/v1/branches/{id}/offers?page=&pageSize=&lat=&lng=  (signed in) -> { branch, items, total, page, pageSize, hasMore }
-// The flow branch -> offers: the offers available at this branch now.
+// GET /api/v1/branches/{id}/offers?page=&pageSize=&lat=&lng=&sort=&new=&openNow=  (signed in) -> { branch, items, total, page, pageSize, hasMore }
+// The flow branch -> offers: the branch's place page (title, call, menu, info, description) and the offers available there now.
 export const offers = route<{ id: string }>(
   async ({ req, params, member, locale }) => {
     const { page, pageSize } = parseQuery(req, pageQuery);
-    return ok(await getBranchOffers(member.id, branchId(params.id), locale, page, pageSize, parseQuery(req, nearQuery)));
+    const near = parseQuery(req, nearQuery);
+    return ok(await getBranchOffers(member.id, branchId(params.id), locale, page, pageSize, near, listOptions(parseQuery(req, listOptionsQuery), near)));
   },
   { empty: { branch: null, items: [], total: 0, page: 1, pageSize: 10, hasMore: false } },
 );

@@ -1,7 +1,11 @@
 import { ok } from "@/lib/response";
 import { parseQuery, route } from "@/middleware/route";
 import { pageQuery } from "@/modules/offers/offers.validation";
-import { getForYou, getMainCategories, getSubCategories } from "./categories.service";
+import { z } from "zod";
+import { CATEGORY_SORTS, getForYou, getMainCategories, getSubCategories } from "./categories.service";
+
+// ?sort=default (the member's most used first) | asc | desc | popular (most opened by all members)
+const sortQuery = z.object({ sort: z.preprocess((v) => (v === "" || v === null ? undefined : v), z.enum(CATEGORY_SORTS).default("default")) });
 
 // GET /api/v1/categories?page=&pageSize=  (signed in) -> { items, total, page, pageSize, hasMore }
 // The main categories only, in the member's language, most used first, 10 a page unless asked (the
@@ -10,7 +14,7 @@ import { getForYou, getMainCategories, getSubCategories } from "./categories.ser
 export const list = route(
   async ({ req, member, locale }) => {
     const { page, pageSize } = parseQuery(req, pageQuery);
-    return ok(await getMainCategories(member.id, locale, page, pageSize));
+    return ok(await getMainCategories(member.id, locale, page, pageSize, parseQuery(req, sortQuery).sort));
   },
   { empty: { items: [], total: 0, page: 1, pageSize: 10, hasMore: false } },
 );
@@ -18,15 +22,15 @@ export const list = route(
 // GET /api/v1/categories/{id}  (signed in) -> { category, subCategories }
 // The sub-categories directly under one category (one level; open those the same way).
 export const subCategories = route<{ id: string }>(
-  async ({ member, params, locale }) => ok(await getSubCategories(member.id, params.id, locale)),
+  async ({ req, member, params, locale }) => ok(await getSubCategories(member.id, params.id, locale, parseQuery(req, sortQuery).sort)),
   { empty: { category: null, subCategories: [] } },
 );
 
 // GET /api/v1/categories/{id}/sub-categories  (signed in) -> { category, items }
 // Step 2 of category -> sub-category -> partners: the sub-categories directly under a category.
 export const subCategoryList = route<{ id: string }>(
-  async ({ member, params, locale }) => {
-    const { category, subCategories } = await getSubCategories(member.id, params.id, locale);
+  async ({ req, member, params, locale }) => {
+    const { category, subCategories } = await getSubCategories(member.id, params.id, locale, parseQuery(req, sortQuery).sort);
     return ok({ category, items: subCategories });
   },
   { empty: { category: null, items: [] } },

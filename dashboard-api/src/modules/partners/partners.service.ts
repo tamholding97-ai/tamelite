@@ -25,6 +25,10 @@ const pick = (en: string, ar: string, locale: Locale) => (locale === "ar" ? ar |
 async function present(rows: PartnerRow[], locale: Locale) {
   const ids = rows.map((r) => r.id);
   const [pictures, branchRows, categories] = await Promise.all([picturesFor("partner", ids), listBranches(ids), categoryLookup(locale)]);
+  const branchLogos = await picturesFor(
+    "branch",
+    branchRows.map((b) => b.id),
+  );
   return rows.map((row) => ({
     id: row.id,
     name: pick(row.name_en, row.name_ar, locale),
@@ -33,7 +37,7 @@ async function present(rows: PartnerRow[], locale: Locale) {
     /** Its main category ({ id, name, path, isShown }); null for partners from before categories moved here */
     category: categories.present(row.category_id),
     /** Every branch (active and inactive), in order, each with its category */
-    branches: branchRows.filter((b) => b.partner_id === row.id).map((b) => presentBranch(b, locale, categories)),
+    branches: branchRows.filter((b) => b.partner_id === row.id).map((b) => presentBranch(b, locale, categories, branchLogos.get(b.id)?.logo ?? null)),
     branchCount: row.branch_count,
     phone: row.phone,
     email: row.email,

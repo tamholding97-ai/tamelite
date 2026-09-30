@@ -1,10 +1,12 @@
 import type { Locale } from "@/config/constants";
 import { AppError } from "@/lib/errors";
+import { applyListOptions, isPlain, pageOf, type ListOptions } from "@/lib/list-options";
 import { picturesFor } from "@/lib/media";
+import { popularity, recordOpen, recordSearch } from "@/lib/popularity";
 import { accessView, categoryRef } from "@/modules/categories/categories.service";
 import { listPartnerOffers } from "@/modules/offers/offers.repository";
-import { offerCards, presentBranches, type Near } from "@/modules/offers/offers.service";
-import { branchCards } from "@/modules/branches/branches.service";
+import { offerCards, offerPage, PLAIN, presentBranches, type Near } from "@/modules/offers/offers.service";
+import { branchCards, orderBranches } from "@/modules/branches/branches.service";
 import { listOpenBranches } from "@/modules/branches/branches.repository";
 import { findActivePartner, listActivePartners, liveOfferCountsByPartner, openBranches, type PartnerRow } from "./partners.repository";
 
@@ -25,13 +27,19 @@ async function present(rows: PartnerRow[], access: Access, locale: Locale, near:
   const visible = access.visible.map((c) => c.id);
   const [pictures, branchRows, counts] = await Promise.all([picturesFor("partner", ids), openBranches(ids), liveOfferCountsByPartner(ids, visible)]);
   const shownBranches = branchRows.filter((b) => b.category_id !== null && access.shown.get(b.category_id));
+  const branchLogos = await picturesFor(
+    "branch",
+    shownBranches.map((b) => b.id),
+  );
   return rows.map((row) => {
     const branches = presentBranches(
       shownBranches.filter((b) => b.partner_id === row.id),
       access,
       locale,
       near,
-      { phone: row.phone, email: row.email },
+      { phone: row.phone, email: row.email, logo: pictures.get(row.id)?.logo ?? null },
+      null,
+      branchLogos,
     );
     return {
       id: row.id,
@@ -50,6 +58,10 @@ async function present(rows: PartnerRow[], access: Access, locale: Locale, near:
       /** Offers available now */
       offerCount: counts.find((c) => c.partner_id === row.id)?.n ?? 0,
       branchCount: branches.length,
+      /** Added in the last 30 days (a "New" badge) */
+      isNew: row.is_new,
+      /** One of its branches is open right now (Qatar time); null when none has opening hours */
+      isOpenNow: branches.some((b) => b.isOpenNow === true) ? true : branches.every((b) => b.isOpenNow === null) ? null : false,
       /** The nearest branch when the app sent lat / lng, else the first; null if none */
       branch: branches[0] ?? null,
       branches,
@@ -66,21 +78,35 @@ export async function getPartners(
   locale: Locale,
   query: { categoryId?: string; search?: string; page: number; pageSize: number },
   near: Near,
+  options: ListOptions = PLAIN,
 ) {
   const access = await accessView(memberId, locale);
   if (query.categoryId && !access.shown.get(query.categoryId)) throw new AppError("CATEGORY_NOT_FOUND", "This category isn't available");
   const categoryIds = query.categoryId ? access.subtree(query.categoryId) : access.visible.map((c) => c.id);
   const all = await listActivePartners(categoryIds, query.search ? likePattern(query.search) : null);
-  let ordered = all;
-  if (near) {
-    // Nearest branch of each partner decides the order
-    const cards = await present(all, access, locale, near);
-    const distance = new Map(cards.map((c) => [c.id, c.branch?.distanceKm ?? Infinity]));
-    ordered = [...all].sort((a, b) => distance.get(a.id)! - distance.get(b.id)!);
+  // The usual order is by name, or nearest first (by the nearest branch) when the app sent lat / lng
+  const effective: ListOptions = { ...options, sort: options.sort === "default" && near ? "nearby" : options.sort };
+  let list;
+  if (isPlain(effective)) {
+    const pageRows = all.slice((query.page - 1) * query.pageSize, query.page * query.pageSize);
+    list = { items: await present(pageRows, access, locale, near), total: all.length, page: query.page, pageSize: query.pageSize, hasMore: query.page * query.pageSize < all.length };
+  } else {
+    const [cards, scores] = await Promise.all([
+      present(all, access, locale, near),
+      effective.sort === "popular" ? popularity("partner_id", all.map((r) => r.id)) : Promise.resolve(new Map<string, number>()),
+    ]);
+    const ordered = applyListOptions(cards, effective, locale, {
+      name: (c) => c.name,
+      isNew: (c) => c.isNew,
+      isOpenNow: (c) => c.isOpenNow,
+      distanceKm: (c) => c.branch?.distanceKm ?? null,
+      popularity: (c) => scores.get(c.id) ?? 0,
+    });
+    list = pageOf(ordered, query.page, query.pageSize);
   }
-  const pageRows = ordered.slice((query.page - 1) * query.pageSize, query.page * query.pageSize);
-  const items = (await present(pageRows, access, locale, near)).map(({ branches: _all, ...card }) => card);
-  return { items, total: all.length, page: query.page, pageSize: query.pageSize, hasMore: query.page * query.pageSize < all.length };
+  const items = list.items.map(({ branches: _all, ...card }) => card);
+  if (query.search && query.page === 1) await recordSearch(memberId, query.search, items.map((p) => ({ partnerId: p.id })));
+  return { ...list, items };
 }
 
 /** GET /partners/{id}: one partner with every open branch and its offers available now. */
@@ -91,6 +117,7 @@ export async function getPartner(memberId: string, id: string, locale: Locale, n
   if (!row) throw notFound();
   const [card] = await present([row], access, locale, near);
   const { rows: offerRows } = await listPartnerOffers(memberId, row.id, null, null, visible, 0, 100);
+  await recordOpen({ memberId, kind: "partner", partnerId: row.id });
   const { branch: _nearest, ...rest } = card;
   return {
     ...rest,
@@ -118,10 +145,11 @@ export async function getCategoryPartners(
   locale: Locale,
   query: { search?: string; page: number; pageSize: number },
   near: Near,
+  options: ListOptions = PLAIN,
 ) {
   const access = await accessView(memberId, locale);
   const row = shownCategory(access, categoryId)!;
-  const list = await getPartners(memberId, locale, { ...query, categoryId }, near);
+  const list = await getPartners(memberId, locale, { ...query, categoryId }, near, options);
   return { category: { id: row.id, name: access.nameOf(row), path: access.pathOf(row), isLocked: access.isLocked(row.id) }, ...list };
 }
 
@@ -140,12 +168,19 @@ async function partnerFor(access: Access, id: string, locale: Locale) {
  * GET /partners/{id}/branches: the partner's open branches (nearest first with lat / lng). `categoryId`:
  * only those in that category or under it (to stay in the category the member came from).
  */
-export async function getPartnerBranches(memberId: string, id: string, locale: Locale, categoryId: string | undefined, near: Near) {
+export async function getPartnerBranches(
+  memberId: string,
+  id: string,
+  locale: Locale,
+  categoryId: string | undefined,
+  near: Near,
+  options: ListOptions = PLAIN,
+) {
   const access = await accessView(memberId, locale);
   const category = shownCategory(access, categoryId);
   const { partner } = await partnerFor(access, id, locale);
   const rows = await listOpenBranches(category ? access.subtree(category.id) : access.visible.map((c) => c.id), { partnerId: id });
-  return { partner, items: await branchCards(rows, access, locale, near) };
+  return { partner, items: await orderBranches(await branchCards(rows, access, locale, near), options, locale) };
 }
 
 /**
@@ -158,6 +193,7 @@ export async function getPartnerOffers(
   locale: Locale,
   query: { branchId?: string; categoryId?: string; page: number; pageSize: number },
   near: Near,
+  options: ListOptions = PLAIN,
 ) {
   const access = await accessView(memberId, locale);
   const category = shownCategory(access, query.categoryId);
@@ -167,13 +203,15 @@ export async function getPartnerOffers(
     throw new AppError("BRANCH_NOT_FOUND", "This branch isn't available anymore");
   }
   const branchId = query.branchId ?? null;
-  const { rows, total } = await listPartnerOffers(memberId, id, null, branchId, categoryIds, (query.page - 1) * query.pageSize, query.pageSize);
-  return {
-    partner,
-    items: await offerCards(rows, access, locale, near, branchId),
-    total,
-    page: query.page,
-    pageSize: query.pageSize,
-    hasMore: query.page * query.pageSize < total,
-  };
+  const list = await offerPage(
+    (page, size) => listPartnerOffers(memberId, id, null, branchId, categoryIds, (page - 1) * size, size),
+    access,
+    locale,
+    near,
+    query.page,
+    query.pageSize,
+    options,
+    branchId,
+  );
+  return { partner, ...list };
 }

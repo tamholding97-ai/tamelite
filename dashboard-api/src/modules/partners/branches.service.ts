@@ -1,6 +1,7 @@
 import type { Locale } from "@/config/constants";
 import { isOpenNow, qatarNow } from "@/lib/opening-hours";
 import { AppError } from "@/lib/errors";
+import { picturesFor, type Picture } from "@/modules/attachments/attachments.service";
 import { categoryLookup } from "@/modules/categories/categories.service";
 import { isUuid } from "@/utils/validation";
 import { findBranch, insertBranch, listBranches, updateBranch, type BranchRow, type BranchValues } from "./branches.repository";
@@ -27,7 +28,8 @@ async function checkBranchCategory(partnerCategoryId: string, categoryId: string
   }
 }
 
-export function presentBranch(row: BranchRow, locale: Locale, categories: Lookup) {
+/** `logo`: the branch's own logo (null: the app shows the partner's). */
+export function presentBranch(row: BranchRow, locale: Locale, categories: Lookup, logo: Picture | null = null) {
   const latitude = coordinate(row.latitude);
   const longitude = coordinate(row.longitude);
   return {
@@ -58,6 +60,8 @@ export function presentBranch(row: BranchRow, locale: Locale, categories: Lookup
     /** The partner's category or a sub-category of it ({ id, name, path, isShown }) */
     category: categories.present(row.category_id),
     isActive: row.status === "active",
+    /** Its own logo; null = the partner's logo is used */
+    logo,
     /** Active offers limited to this branch (offers for all branches aren't counted) */
     offerCount: row.offer_count,
   };
@@ -68,13 +72,18 @@ export type Branch = ReturnType<typeof presentBranch>;
 export async function getBranches(partnerId: string, locale: Locale) {
   if (!isUuid(partnerId) || !(await findPartner(partnerId))) throw new AppError("PARTNER_NOT_FOUND", "Partner not found");
   const [rows, categories] = await Promise.all([listBranches([partnerId]), categoryLookup(locale)]);
-  return rows.map((row) => presentBranch(row, locale, categories));
+  const logos = await picturesFor(
+    "branch",
+    rows.map((r) => r.id),
+  );
+  return rows.map((row) => presentBranch(row, locale, categories, logos.get(row.id)?.logo ?? null));
 }
 
 async function getBranch(id: string, locale: Locale) {
   const row = await findBranch(id);
   if (!row) throw new AppError("BRANCH_NOT_FOUND", "Branch not found");
-  return presentBranch(row, locale, await categoryLookup(locale));
+  const [categories, logos] = await Promise.all([categoryLookup(locale), picturesFor("branch", [row.id])]);
+  return presentBranch(row, locale, categories, logos.get(row.id)?.logo ?? null);
 }
 
 export async function addBranch(partnerId: string, input: CreateBranchBody, userId: string, locale: Locale) {

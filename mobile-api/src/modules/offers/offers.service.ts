@@ -1,7 +1,9 @@
 import type { Locale } from "@/config/constants";
 import { AppError } from "@/lib/errors";
-import { picturesFor } from "@/lib/media";
+import { picturesFor, type Picture } from "@/lib/media";
+import { applyListOptions, isPlain, pageOf, type ListOptions } from "@/lib/list-options";
 import { isOpenNow, presentHours } from "@/lib/opening-hours";
+import { popularity, recordOpen, recordSearch } from "@/lib/popularity";
 import { accessView, categoryRef } from "@/modules/categories/categories.service";
 import {
   findOffer,
@@ -23,6 +25,12 @@ import {
 // shown locked, like the category. Dates are the server's.
 
 type Access = Awaited<ReturnType<typeof accessView>>;
+
+/** The list's usual order, nothing filtered */
+export const PLAIN: ListOptions = { sort: "default", onlyNew: false, openNow: false };
+/** "Every row" when a list has to be sorted / filtered before the page is cut */
+const ALL = 100_000;
+
 export type Near = { lat: number; lng: number } | null;
 
 const pick = (en: string, ar: string, locale: Locale) => (locale === "ar" ? ar || en : en);
@@ -47,8 +55,9 @@ export function presentBranches(
   access: Access,
   locale: Locale,
   near: Near,
-  fallback: { phone: string | null; email: string | null },
+  fallback: { phone: string | null; email: string | null; logo?: Picture | null },
   chosenId: string | null = null,
+  logos: Map<string, { logo: Picture | null }> = new Map(),
 ) {
   const branches = rows.map((b) => {
     const latitude = b.latitude === null ? null : Number(b.latitude);
@@ -58,6 +67,8 @@ export function presentBranches(
       id: b.id,
       name: pick(b.name_en, b.name_ar, locale),
       address: pick(b.address_en, b.address_ar, locale),
+      /** Its own logo, else the partner's (null if neither has one) */
+      logo: logos.get(b.id)?.logo ?? fallback.logo ?? null,
       /** The exact pin (null until one is set in the dashboard) */
       latitude,
       longitude,
@@ -98,6 +109,7 @@ async function present(rows: OfferRow[], access: Access, locale: Locale, near: N
   ]);
   // Only branches in a shown category reach the app
   const branchRows = allBranchRows.filter((b) => b.category_id !== null && access.shown.get(b.category_id));
+  const branchLogos = await picturesFor("branch", [...new Set(branchRows.map((b) => b.id))]);
   return rows.map((row) => {
     const original = money(row.original_price);
     const price = money(row.offer_price);
@@ -107,8 +119,9 @@ async function present(rows: OfferRow[], access: Access, locale: Locale, near: N
       access,
       locale,
       near,
-      { phone: row.partner_phone, email: row.partner_email },
+      { phone: row.partner_phone, email: row.partner_email, logo: partnerPictures.get(row.partner_id)?.logo ?? null },
       branchId,
+      branchLogos,
     );
     // Its category here: the shown branch's (a sub-category, or the partner's), else the partner's
     const categoryId = branches[0] ? branchRows.find((b) => b.id === branches[0].id)!.category_id! : row.partner_category_id;
@@ -126,6 +139,10 @@ async function present(rows: OfferRow[], access: Access, locale: Locale, near: N
       branch: branches[0] ?? null,
       /** How many branches it can be used at ("+2 more branches") */
       branchCount: branches.length,
+      /** Added in the last 30 days (a "New" badge) */
+      isNew: row.is_new,
+      /** One of its branches is open right now (Qatar time); null when none has opening hours */
+      isOpenNow: branches.some((b) => b.isOpenNow === true) ? true : branches.every((b) => b.isOpenNow === null) ? null : false,
       /** The category of the branch shown (or the partner's): { id, name, icon, iconSvg } */
       category: categoryRef(access, categoryId),
       originalPrice: original,
@@ -169,33 +186,69 @@ export function offerCards(rows: OfferRow[], access: Access, locale: Locale, nea
 }
 
 /** GET /categories/{id}/offers: live offers in the category and every category under it. */
-export async function getCategoryOffers(memberId: string, categoryId: string, locale: Locale, page: number, pageSize: number, near: Near = null) {
+export async function getCategoryOffers(
+  memberId: string,
+  categoryId: string,
+  locale: Locale,
+  page: number,
+  pageSize: number,
+  near: Near = null,
+  options: ListOptions = PLAIN,
+) {
   const access = await accessView(memberId, locale);
   const row = access.byId.get(categoryId);
   if (!row || !access.shown.get(categoryId)) throw new AppError("CATEGORY_NOT_FOUND", "This category isn't available");
-  const { rows, total } = await listLiveOffers(memberId, access.subtree(categoryId), page, pageSize);
-  return {
-    category: { id: row.id, name: access.nameOf(row), isLocked: access.isLocked(row.id) },
-    items: await present(rows, access, locale, near),
-    total,
-    page,
-    pageSize,
-    hasMore: page * pageSize < total,
-  };
+  const list = await offerPage((p, size) => listLiveOffers(memberId, access.subtree(categoryId), p, size), access, locale, near, page, pageSize, options);
+  return { category: { id: row.id, name: access.nameOf(row), isLocked: access.isLocked(row.id) }, ...list };
+}
+
+/**
+ * A page of offer cards. With sorting / filtering (list-options) every offer of the list is read,
+ * ordered and filtered first; otherwise the database cuts the page. `branchId`: the branch each card shows.
+ */
+export async function offerPage(
+  fetch: (page: number, pageSize: number) => Promise<{ rows: OfferRow[]; total: number }>,
+  access: Access,
+  locale: Locale,
+  near: Near,
+  page: number,
+  pageSize: number,
+  options: ListOptions,
+  branchId: string | null = null,
+) {
+  if (isPlain(options)) {
+    const { rows, total } = await fetch(page, pageSize);
+    return { items: await present(rows, access, locale, near, false, branchId), total, page, pageSize, hasMore: page * pageSize < total };
+  }
+  const { rows } = await fetch(1, ALL);
+  const [cards, scores] = await Promise.all([
+    present(rows, access, locale, near, false, branchId),
+    options.sort === "popular" ? popularity("offer_id", rows.map((r) => r.id)) : Promise.resolve(new Map<string, number>()),
+  ]);
+  const list = applyListOptions(cards, options, locale, {
+    name: (c) => c.title,
+    isNew: (c) => c.isNew,
+    isOpenNow: (c) => c.isOpenNow,
+    distanceKm: (c) => ("branch" in c ? (c.branch?.distanceKm ?? null) : null),
+    popularity: (c) => scores.get(c.id) ?? 0,
+  });
+  return pageOf(list, page, pageSize);
 }
 
 /** GET /offers: every offer available now (optionally matching a title or partner name). */
-export async function getOffers(memberId: string, locale: Locale, query: { search?: string; page: number; pageSize: number }, near: Near = null) {
+export async function getOffers(
+  memberId: string,
+  locale: Locale,
+  query: { search?: string; page: number; pageSize: number },
+  near: Near = null,
+  options: ListOptions = PLAIN,
+) {
   const access = await accessView(memberId, locale);
   const search = query.search ? `%${query.search.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
-  const { rows, total } = await listLiveOffers(
-    memberId,
-    access.visible.map((c) => c.id),
-    query.page,
-    query.pageSize,
-    search,
-  );
-  return { items: await present(rows, access, locale, near), total, page: query.page, pageSize: query.pageSize, hasMore: query.page * query.pageSize < total };
+  const visible = access.visible.map((c) => c.id);
+  const list = await offerPage((p, size) => listLiveOffers(memberId, visible, p, size, search), access, locale, near, query.page, query.pageSize, options);
+  if (query.search && query.page === 1) await recordSearch(memberId, query.search, list.items.map((o) => ({ partnerId: o.partner.id, offerId: o.id })));
+  return list;
 }
 
 /** GET /offers/{id}: one live offer with everything about it. */
@@ -203,7 +256,10 @@ export async function getOffer(memberId: string, offerId: string, locale: Locale
   const row = await findOffer(memberId, offerId);
   const access = await accessView(memberId, locale);
   if (!(await isVisible(row, access))) throw notFound();
-  return (await present([row!], access, locale, near, true, branchId))[0];
+  const [offer] = await present([row!], access, locale, near, true, branchId);
+  const shown = "branches" in offer ? (offer.branches[0]?.id ?? null) : null;
+  await recordOpen({ memberId, kind: "offer", partnerId: row!.partner_id, offerId, branchId: shown });
+  return offer;
 }
 
 /**

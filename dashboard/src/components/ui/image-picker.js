@@ -12,9 +12,10 @@ const MAX_BYTES = 10 * 1024 * 1024;
 /**
  * Choose a picture in a form. Nothing is uploaded here: the form saves first, then uploads the file
  * (savePicture). `current` is the saved picture ({ id, urls }) or null. `value`: {} (keep),
- * { file } (new picture) or { remove: true }.
+ * { file } (new picture) or { remove: true }. `fallback` ({ urls }) is shown faded, with
+ * `fallbackLabel`, when there's no picture (what's used instead, e.g. the partner's logo).
  */
-export function ImagePicker({ label, hint, current, value, onChange, aspect = "aspect-[16/9]", width = "w-56", className }) {
+export function ImagePicker({ label, hint, current, value, onChange, aspect = "aspect-[16/9]", width = "w-56", className, fallback, fallbackLabel }) {
   const t = useTranslations("pictures");
   const inputId = useId();
   const inputRef = useRef(null);
@@ -29,6 +30,7 @@ export function ImagePicker({ label, hint, current, value, onChange, aspect = "a
   }, [value?.file]);
 
   const shown = preview ?? (value?.remove ? null : current?.urls?.medium ?? current?.urls?.small ?? null);
+  const instead = shown ? null : (fallback?.urls?.medium ?? fallback?.urls?.small ?? null);
   const choose = (file) => {
     setError(null);
     if (!file) return;
@@ -64,6 +66,15 @@ export function ImagePicker({ label, hint, current, value, onChange, aspect = "a
               <img src={shown} alt="" className="absolute inset-0 size-full object-cover" />
               <span className="absolute inset-x-0 bottom-0 bg-black/50 py-1 text-center text-xs font-medium text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                 {t("change")}
+              </span>
+            </>
+          ) : instead ? (
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element -- uploaded pictures come from the API's media address */}
+              <img src={instead} alt="" className="absolute inset-0 size-full object-cover opacity-40" />
+              <span className="text-ink absolute inset-0 flex flex-col items-center justify-center gap-1 text-xs font-medium">
+                <ImagePlus className="size-5" aria-hidden />
+                {fallbackLabel ?? t("choose")}
               </span>
             </>
           ) : (

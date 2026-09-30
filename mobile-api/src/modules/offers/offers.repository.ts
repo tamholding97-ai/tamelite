@@ -1,4 +1,5 @@
 import { queryOne, queryRows } from "@/lib/db";
+import { NEW_DAYS } from "@/lib/list-options";
 
 // An offer is live (shown in the app) while it's active, its partner is active, today (server
 // date) is inside its dates, and - when it's limited to some branches - one of them is open. Its
@@ -31,6 +32,8 @@ export interface OfferRow {
   valid_from: string | null;
   valid_to: string | null;
   is_live: boolean;
+  /** Added in the last NEW_DAYS days */
+  is_new: boolean;
   is_liked: boolean;
   liked_at: Date | null;
 }
@@ -40,7 +43,7 @@ const SELECT = (memberParam: string) => `
          p.phone AS partner_phone, p.email AS partner_email,
          o.title_en, o.title_ar, o.description_en, o.description_ar, o.terms_en, o.terms_ar,
          o.original_price::text, o.offer_price::text, o.currency, o.valid_from::text, o.valid_to::text,
-         (${LIVE}) AS is_live, f.member_id IS NOT NULL AS is_liked, f.liked_at
+         (${LIVE}) AS is_live, o.created_at > now() - make_interval(days => ${NEW_DAYS}) AS is_new, f.member_id IS NOT NULL AS is_liked, f.liked_at
   FROM offers o
   JOIN partners p ON p.id = o.partner_id
   LEFT JOIN member_favorite_offers f ON f.offer_id = o.id AND f.member_id = ${memberParam} AND f.removed_at IS NULL`;

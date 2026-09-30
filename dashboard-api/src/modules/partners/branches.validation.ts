@@ -9,9 +9,9 @@ const phones = z
   .transform((list) => [...new Set(list.filter(Boolean))])
   .refine((list) => list.every((p) => /^\+?[\d\s()-]{5,}$/.test(p)), "Invalid phone number");
 
-// Opening hours: 7 days (1 = Monday ... 7 = Sunday), each with its time ranges; none = closed that
-// day. "HH:MM" (24:00 allowed as a closing time); a range that closes before it opens runs past
-// midnight. null = not set.
+// Opening hours (required): 7 days (1 = Monday ... 7 = Sunday), each with its time ranges; none =
+// closed that day. "HH:MM" (24:00 allowed as a closing time); a range that closes before it opens
+// runs past midnight. Branches from before they were required may still have none (null).
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const slot = z
   .object({ opens: z.string().regex(TIME, "Use HH:MM"), closes: z.string().regex(/^(([01]\d|2[0-3]):[0-5]\d|24:00)$/, "Use HH:MM") })
@@ -20,8 +20,7 @@ const openingHours = z
   .array(z.object({ day: z.number().int().min(1).max(7), slots: z.array(slot).max(4, "Up to 4 time ranges a day") }))
   .length(7, "Give all 7 days")
   .refine((days) => new Set(days.map((d) => d.day)).size === 7, "Each day once")
-  .transform((days) => [...days].sort((a, b) => a.day - b.day).map((d) => ({ day: d.day, slots: [...d.slots].sort((a, b) => a.opens.localeCompare(b.opens)) })))
-  .nullable();
+  .transform((days) => [...days].sort((a, b) => a.day - b.day).map((d) => ({ day: d.day, slots: [...d.slots].sort((a, b) => a.opens.localeCompare(b.opens)) })));
 const contactEmail = z.preprocess(
   (v) => (typeof v === "string" && v.trim() === "" ? null : v),
   z.string().trim().toLowerCase().max(254).email("Invalid email address").nullable(),
@@ -55,7 +54,7 @@ export const createBranchBody = z
     addressAr: address.default(""),
     phones: phones.default([]),
     email: contactEmail.default(null),
-    openingHours: openingHours.default(null),
+    openingHours: z.any().refine((v) => v !== undefined && v !== null, "Set the opening hours").pipe(openingHours),
     categoryId: z.string().uuid().optional(),
     isActive: z.boolean().default(true),
   })

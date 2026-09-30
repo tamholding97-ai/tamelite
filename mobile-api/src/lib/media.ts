@@ -19,7 +19,7 @@ export interface MenuFile {
   url: string;
 }
 
-type OwnerType = "category" | "offer" | "partner";
+type OwnerType = "category" | "offer" | "partner" | "branch";
 
 const mediaUrl = (key: string) => `${env().MEDIA_BASE_URL.replace(/\/$/, "")}/${key}`;
 

@@ -1439,8 +1439,14 @@
         "sameTime": "A time range can't open and close at the same time",
         "openNow": "Open now",
         "closedNow": "Closed now",
-        "today": "Today"
-      }
+        "today": "Today",
+        "required": "Set the opening hours: they're required",
+        "requiredHint": "Required. Set the hours for each day, Monday to Sunday.",
+        "setNow": "Set opening hours"
+      },
+      "logo": "Logo",
+      "logoHint": "Optional. Without one, the partner's logo is shown in the app.",
+      "partnerLogo": "Partner's logo (change)"
     },
     "map": {
       "search": "Search",

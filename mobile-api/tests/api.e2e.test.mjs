@@ -1414,6 +1414,21 @@ describe("category pages, offers and My List", { skip: !DATABASE_URL && "set TES
       [oneBranch.id, oneBranch.phones, oneBranch.offerCount, oneBranch.partner.id, oneBranch.partner.category.id, oneBranch.partner.menu],
       [souq, ["+974 5555 0000", "+974 3333 1111"], 1, partner, main, null],
     );
+    // A branch's logo: its own, else the partner's
+    assert.equal(oneBranch.logo, null, "neither has a logo");
+    const logoKey = (owner) => `branches/2026/10/${owner}`;
+    const addLogo = (type, owner) =>
+      sql(
+        `INSERT INTO attachments (owner_type, owner_id, purpose, mime_type, size_bytes, width, height, storage_key, variants) VALUES ($1, $2, 'logo', 'image/webp', 1000, 400, 400, $3, $4)`,
+        [type, owner, logoKey(owner), JSON.stringify({ small: { key: `${logoKey(owner)}-small.webp` } })],
+      );
+    await addLogo("partner", partner);
+    await addLogo("branch", pearl);
+    const logos = (await call("GET", `/api/v1/partners/${partner}/branches`, { token })).body.data.items;
+    assert.ok(logos.find((b) => b.id === pearl).logo.small.endsWith(`${logoKey(pearl)}-small.webp`), "its own");
+    assert.ok(logos.find((b) => b.id === souq).logo.small.endsWith(`${logoKey(partner)}-small.webp`), "the partner's");
+    assert.ok((await call("GET", `/api/v1/branches/${pearl}`, { token })).body.data.logo.small.endsWith(`${logoKey(pearl)}-small.webp`), "the page header");
+
     // The branch page: title, Call / Menu / Info objects, the offers here and the description
     assert.equal(oneBranch.title, `Sushiminto ${stamp} - Souq Waqif`);
     assert.deepEqual(oneBranch.call, { phone: "+974 5555 0000", phones: ["+974 5555 0000", "+974 3333 1111"], email: "souq@sushiminto.qa" });
@@ -1442,6 +1457,78 @@ describe("category pages, offers and My List", { skip: !DATABASE_URL && "set TES
     const allOffers = (await call("GET", `/api/v1/offers?search=${encodeURIComponent(`Sushiminto ${stamp}`)}`, { token })).body.data;
     assert.deepEqual(allOffers.items.map((o) => o.id).sort(), [live, locked].sort());
     missing(await call("GET", "/api/v1/branches/not-a-uuid", { token }), "BRANCH_NOT_FOUND");
+
+    // /branches/{id}/offers also has the place page: title, call, menu, info, description
+    const pageWithOffers = (await call("GET", `/api/v1/branches/${souq}/offers`, { token })).body.data;
+    assert.deepEqual(
+      [pageWithOffers.branch.title, pageWithOffers.branch.call.phone, pageWithOffers.branch.menu.type, pageWithOffers.branch.info.address, pageWithOffers.branch.description],
+      [`Sushiminto ${stamp} - Souq Waqif`, "+974 5555 0000", "pdf", "", "Fresh sushi daily"],
+    );
+    assert.equal("offers" in pageWithOffers.branch, false, "the offers are the paged items");
+    // ... and at the top of the answer, next to the offers
+    assert.deepEqual(
+      [pageWithOffers.title, pageWithOffers.call, pageWithOffers.menu, pageWithOffers.info, pageWithOffers.description, pageWithOffers.logo, pageWithOffers.address],
+      [
+        pageWithOffers.branch.title,
+        pageWithOffers.branch.call,
+        pageWithOffers.branch.menu,
+        pageWithOffers.branch.info,
+        pageWithOffers.branch.description,
+        pageWithOffers.branch.logo,
+        pageWithOffers.branch.address,
+      ],
+    );
+    assert.deepEqual([pageWithOffers.call.phones, pageWithOffers.info.phones], [["+974 5555 0000", "+974 3333 1111"], ["+974 5555 0000", "+974 3333 1111"]]);
+    assert.deepEqual(pageWithOffers.items.map((o) => o.id), [live]);
+
+    // Sorting and filters: sort = asc | desc | nearby | popular, new = true, openNow = true
+    const names = async (url) => (await call("GET", url, { token })).body.data.items.map((b) => b.name);
+    assert.deepEqual(await names(`/api/v1/partners/${partner}/branches?sort=desc`), ["VIP Lounge", "Souq Waqif", "Porto Arabia"]);
+    assert.deepEqual(await names(`/api/v1/partners/${partner}/branches?sort=asc`), ["Porto Arabia", "Souq Waqif", "VIP Lounge"]);
+    assert.deepEqual(await names(`/api/v1/partners/${partner}/branches?sort=nearby&lat=25.2870&lng=51.5330`), ["Souq Waqif", "VIP Lounge", "Porto Arabia"]);
+    missing(await call("GET", `/api/v1/partners/${partner}/branches?sort=nearby`, { token }), "VALIDATION_ERROR");
+    missing(await call("GET", `/api/v1/partners/${partner}/branches?sort=closest`, { token }), "VALIDATION_ERROR");
+    // Popular: opens and search hits by all members in the last 90 days
+    await sql(`INSERT INTO member_usage_events (member_id, kind, partner_id, branch_id) SELECT $1, 'branch', $2, $3 FROM generate_series(1, 5)`, [
+      m.auth.member.id,
+      partner,
+      vipLounge,
+    ]);
+    assert.equal((await names(`/api/v1/partners/${partner}/branches?sort=popular`))[0], "VIP Lounge");
+    // New: added in the last 30 days; open now: by the opening hours (unknown hours are left out)
+    const branchItems = (await call("GET", `/api/v1/partners/${partner}/branches`, { token })).body.data.items;
+    assert.deepEqual(branchItems.map((b) => b.isNew), [true, true, true]);
+    await sql(`UPDATE partner_branches SET created_at = now() - interval '60 days' WHERE id = $1`, [pearl]);
+    assert.deepEqual(await names(`/api/v1/partners/${partner}/branches?new=true`), ["Souq Waqif", "VIP Lounge"]);
+    await sql(`UPDATE partner_branches SET opening_hours = $2 WHERE id = $1`, [souq, week([{ opens: "00:00", closes: "24:00" }])]);
+    await sql(`UPDATE partner_branches SET opening_hours = $2 WHERE id = $1`, [vipLounge, week([])]);
+    assert.deepEqual(await names(`/api/v1/partners/${partner}/branches?openNow=true`), ["Souq Waqif"]);
+    assert.deepEqual(await names(`/api/v1/branches?categoryId=${main}&openNow=true&new=true`), ["Souq Waqif"]);
+    // Offers: open now = one of its branches is open; each card has isNew / isOpenNow
+    const openOffers = (await call("GET", `/api/v1/partners/${partner}/offers?openNow=true`, { token })).body.data;
+    assert.deepEqual([openOffers.items.map((o) => o.id), openOffers.items[0].isOpenNow, openOffers.items[0].isNew, openOffers.total], [[live], true, true, 1]);
+    const byTitle = (await call("GET", `/api/v1/categories/${main}/offers?sort=desc`, { token })).body.data.items.map((o) => o.id);
+    assert.deepEqual(byTitle, [locked, live], "VIP only ... before Buy 1 ...");
+    const offerPage2 = (await call("GET", `/api/v1/categories/${main}/offers?sort=asc&pageSize=1&page=2`, { token })).body.data;
+    assert.deepEqual([offerPage2.items.map((o) => o.id), offerPage2.total, offerPage2.hasMore], [[locked], 2, false]);
+    // Partners: the card has isNew / isOpenNow; filters and sorts
+    const partnerCard = (await call("GET", `/api/v1/categories/${main}/partners?openNow=true&sort=popular`, { token })).body.data;
+    assert.deepEqual([partnerCard.items.map((p) => p.id), partnerCard.items[0].isOpenNow, partnerCard.items[0].isNew], [[partner], true, true]);
+    await sql(`UPDATE partners SET created_at = now() - interval '60 days' WHERE id = $1`, [partner]);
+    assert.equal((await call("GET", `/api/v1/categories/${main}/partners?new=true`, { token })).body.data.total, 0);
+    // Categories: asc / desc / popular (most opened by all members)
+    const subIds = async (sort) => (await call("GET", `/api/v1/categories/${main}/sub-categories?sort=${sort}`, { token })).body.data.items.map((c) => c.id);
+    assert.deepEqual(await subIds("asc"), [sub, vipSub]);
+    assert.deepEqual(await subIds("desc"), [vipSub, sub]);
+    await sql(`INSERT INTO member_usage_events (member_id, kind, category_id) SELECT $1, 'category', $2 FROM generate_series(1, 3)`, [m.auth.member.id, vipSub]);
+    assert.deepEqual(await subIds("popular"), [vipSub, sub]);
+    missing(await call("GET", "/api/v1/categories?sort=nearby", { token }), "VALIDATION_ERROR");
+    // Opens and searches are recorded (server side) for "popular"
+    await call("GET", `/api/v1/partners?search=${encodeURIComponent(`Sushiminto ${stamp}`)}`, { token });
+    const kinds = await sql(`SELECT kind, count(*)::int AS n FROM member_usage_events WHERE member_id = $1 AND partner_id = $2 GROUP BY kind`, [m.auth.member.id, partner]);
+    const counted = Object.fromEntries(kinds.map((k) => [k.kind, k.n]));
+    assert.ok(counted.partner >= 1 && counted.branch >= 6 && counted.offer >= 1 && counted.search >= 1, JSON.stringify(counted));
+    await sql(`UPDATE partner_branches SET opening_hours = NULL WHERE id = ANY($1::uuid[])`, [[souq, vipLounge]]);
 
     // Only active: a closed branch goes, an inactive partner goes
     await sql(`UPDATE partner_branches SET status = 'inactive' WHERE id = $1`, [pearl]);

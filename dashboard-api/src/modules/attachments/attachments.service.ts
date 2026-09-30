@@ -27,11 +27,13 @@ const ALLOWED: Record<OwnerType, Purpose[]> = {
   category: ["cover"],
   offer: ["cover", "gallery"],
   partner: ["logo", "cover", "menu"],
+  // Its own logo; without one the app shows the partner's
+  branch: ["logo"],
 };
-const PERMISSION: Record<OwnerType, string> = { category: "categories.manage", offer: "offers.manage", partner: "partners.manage" };
+const PERMISSION: Record<OwnerType, string> = { category: "categories.manage", offer: "offers.manage", partner: "partners.manage", branch: "partners.manage" };
 const MAX_GALLERY = 10;
 const PDF = "application/pdf";
-const FOLDER: Record<OwnerType, string> = { category: "categories", offer: "offers", partner: "partners" };
+const FOLDER: Record<OwnerType, string> = { category: "categories", offer: "offers", partner: "partners", branch: "branches" };
 
 export function presentAttachment(row: AttachmentRow) {
   const url = (name: string) => (row.variants[name] ? mediaUrl(row.variants[name].key) : null);
@@ -74,7 +76,7 @@ export async function uploadAttachment(form: FormData, user: AuthUser) {
   const ownerId = String(form.get("ownerId") ?? "");
   const purpose = String(form.get("purpose") ?? "") as Purpose;
   const file = form.get("file");
-  if (!Object.hasOwn(ALLOWED, ownerType)) throw new AppError("VALIDATION_ERROR", "ownerType: category, offer or partner");
+  if (!Object.hasOwn(ALLOWED, ownerType)) throw new AppError("VALIDATION_ERROR", "ownerType: category, offer, partner or branch");
   if (!ALLOWED[ownerType].includes(purpose)) throw new AppError("VALIDATION_ERROR", `purpose: ${ALLOWED[ownerType].join(" or ")}`);
   requirePermission(user, PERMISSION[ownerType]);
   if (!isUuid(ownerId) || !(await ownerExists(ownerType, ownerId))) {

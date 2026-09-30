@@ -68,8 +68,9 @@ export function PhonesField({ value, onChange, error }) {
 /**
  * Opening hours for each day, Monday to Sunday: closed, open 24 hours, or one or more time ranges
  * (a range closing before it opens runs past midnight). `value`: null (not set) or 7 days.
+ * `required`: they can't be left unset (a button sets a first week to adjust).
  */
-export function HoursField({ value, onChange, error }) {
+export function HoursField({ value, onChange, error, required = false }) {
   const t = useTranslations("partners.branches.hours");
   const dayName = useDayName();
   const week = value ?? [];
@@ -83,18 +84,37 @@ export function HoursField({ value, onChange, error }) {
 
   return (
     <fieldset className="flex flex-col gap-2">
-      <legend className="text-ink mb-1 text-sm font-medium">{t("title")}</legend>
-      <label className="flex items-center gap-2.5 text-sm">
-        <input
-          type="checkbox"
-          className="size-4 accent-[var(--color-brand)]"
-          checked={value !== null}
-          onChange={(e) => onChange(e.target.checked ? DAYS.map((day) => ({ day, slots: [{ opens: "09:00", closes: "22:00" }] })) : null)}
-        />
-        {t("set")}
-      </label>
+      <legend className="text-ink mb-1 text-sm font-medium">
+        {t("title")}
+        {required && (
+          <span className="text-danger" aria-hidden>
+            {" "}
+            *
+          </span>
+        )}
+      </legend>
+      {required ? (
+        value === null && (
+          <div className="border-line bg-paper/60 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed px-3 py-2.5">
+            <p className="text-muted text-[13px]">{t("requiredHint")}</p>
+            <Button variant="secondary" size="sm" onClick={() => onChange(DAYS.map((day) => ({ day, slots: [{ opens: "09:00", closes: "22:00" }] })))}>
+              {t("setNow")}
+            </Button>
+          </div>
+        )
+      ) : (
+        <label className="flex items-center gap-2.5 text-sm">
+          <input
+            type="checkbox"
+            className="size-4 accent-[var(--color-brand)]"
+            checked={value !== null}
+            onChange={(e) => onChange(e.target.checked ? DAYS.map((day) => ({ day, slots: [{ opens: "09:00", closes: "22:00" }] })) : null)}
+          />
+          {t("set")}
+        </label>
+      )}
       {value === null ? (
-        <p className="text-muted text-[13px]">{t("notSet")}</p>
+        !required && <p className="text-muted text-[13px]">{t("notSet")}</p>
       ) : (
         <>
           <Button

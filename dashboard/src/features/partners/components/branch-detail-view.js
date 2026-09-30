@@ -85,9 +85,18 @@ export function BranchDetailView({ partnerId, branchId }) {
         <div className="grid gap-5 p-5 lg:grid-cols-[1fr_minmax(0,26rem)]">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="bg-brand-soft/60 text-brand grid size-10 place-items-center rounded-lg">
-                <MapPin className="size-5" aria-hidden />
-              </span>
+              {(branch.logo ?? partner.logo) ? (
+                // eslint-disable-next-line @next/next/no-img-element -- uploaded pictures come from the API's media address
+                <img
+                  src={(branch.logo ?? partner.logo).urls.small}
+                  alt=""
+                  className="border-line size-10 rounded-lg border object-cover"
+                />
+              ) : (
+                <span className="bg-brand-soft/60 text-brand grid size-10 place-items-center rounded-lg">
+                  <MapPin className="size-5" aria-hidden />
+                </span>
+              )}
               <h1 className="text-ink text-xl font-semibold">{branch.name}</h1>
               <Badge tone={branch.isActive ? "success" : "neutral"} dot>
                 {branch.isActive ? t("partners.branchDetail.open") : t("partners.detail.closed")}

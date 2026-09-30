@@ -71,6 +71,8 @@ npm run dev:mobile                # from the repo root, or `npm run dev` here �
 - Category → partners → branches → offers: `GET /categories` → `GET /categories/{id}/partners` → `GET /partners/{id}/branches?categoryId={id}` → `GET /branches/{id}/offers` → `GET /offers/{id}?branchId=`
 - Category → sub-category → partners → branches → offers: `GET /categories` (each with `subCategories`, or `GET /categories/{id}/sub-categories`) → `GET /categories/{subId}/partners` → `GET /partners/{id}/branches?categoryId={subId}` → `GET /branches/{id}/offers` → `GET /offers/{id}`
 - Each by its own id: `GET /categories/{id}`, `GET /partners/{id}`, `GET /branches/{id}`, `GET /offers/{id}`; everything: `GET /categories`, `/partners`, `/branches`, `/offers`
+- Sorting and filters on every list of partners, branches and offers: `sort=asc|desc|nearby|popular` (nearby needs `lat` / `lng`), `new=true` (added in the last 30 days), `openNow=true` (open now by the opening hours, Qatar time). Categories: `sort=asc|desc|popular`. Cards carry `isNew` / `isOpenNow`. "Popular" = opens and search hits by all members in the last 90 days, recorded by the server in `member_usage_events` (`src/lib/popularity.ts`); the options are in `src/lib/list-options.ts`.
+- `GET /branches/{id}/offers` returns the same place page as `GET /branches/{id}` in `branch` (title, `call`, `menu`, `info`, `description`) with the offers paged in `items`.
 
 Each route file is one line that points at a controller; the work happens in the module:
 
