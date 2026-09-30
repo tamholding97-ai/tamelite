@@ -11,14 +11,16 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { ImagePicker } from "@/components/ui/image-picker";
-import { Input, Select } from "@/components/ui/input";
+import { controlClass, Input, Select } from "@/components/ui/input";
 import { useErrorMessage } from "@/hooks/use-error-message";
+import { cn } from "@/lib/cn";
 import { savePicture } from "@/services/attachments.service";
 import { useCategories } from "@/features/categories/hooks/use-categories";
 import { useCreatePartner, useUpdatePartner } from "../hooks/use-partners";
 import { MenuPicker } from "./menu-picker";
 
-const EMPTY = { nameEn: "", nameAr: "", categoryId: "", phone: "", email: "", isActive: true };
+const textarea = cn(controlClass, "h-auto min-h-16 py-2");
+const EMPTY = { nameEn: "", nameAr: "", categoryId: "", phone: "", email: "", descriptionEn: "", descriptionAr: "", isActive: true };
 
 /**
  * Add (partner = null) or edit a partner: names, phone, logo, cover picture and menu (optional). Its places are
@@ -61,6 +63,8 @@ export function PartnerDialog({ open, partner, onClose, onAdded }) {
       .trim()
       .max(254, t("validation.maxLength", { max: 254 }))
       .refine((v) => v === "" || z.string().email().safeParse(v).success, t("validation.email")),
+    descriptionEn: z.string().trim().max(2000, t("validation.maxLength", { max: 2000 })),
+    descriptionAr: z.string().trim().max(2000, t("validation.maxLength", { max: 2000 })),
     isActive: z.boolean(),
   });
   const {
@@ -81,6 +85,8 @@ export function PartnerDialog({ open, partner, onClose, onAdded }) {
             categoryId: partner.category?.id ?? "",
             phone: partner.phone ?? "",
             email: partner.email ?? "",
+            descriptionEn: partner.descriptionEn ?? "",
+            descriptionAr: partner.descriptionAr ?? "",
             isActive: partner.isActive,
           }
         : EMPTY,
@@ -173,6 +179,12 @@ export function PartnerDialog({ open, partner, onClose, onAdded }) {
           </Field>
           <Field label={t("partners.fields.email")} htmlFor="partner-email" error={errors.email?.message} hint={t("partners.fields.emailHint")}>
             <Input id="partner-email" type="email" dir="ltr" placeholder="hello@restaurant.qa" aria-invalid={!!errors.email} {...register("email")} />
+          </Field>
+          <Field label={t("partners.fields.descriptionEn")} htmlFor="partner-desc-en" error={errors.descriptionEn?.message} hint={t("partners.fields.descriptionHint")}>
+            <textarea id="partner-desc-en" dir="ltr" rows={3} className={textarea} aria-invalid={!!errors.descriptionEn} {...register("descriptionEn")} />
+          </Field>
+          <Field label={t("partners.fields.descriptionAr")} htmlFor="partner-desc-ar" error={errors.descriptionAr?.message}>
+            <textarea id="partner-desc-ar" dir="rtl" lang="ar" rows={3} className={textarea} aria-invalid={!!errors.descriptionAr} {...register("descriptionAr")} />
           </Field>
         </div>
         {!partner && <p className="text-muted text-[13px]">{t("partners.add.branchesNext")}</p>}

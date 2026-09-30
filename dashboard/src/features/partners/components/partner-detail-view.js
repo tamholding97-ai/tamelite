@@ -173,6 +173,7 @@ export function PartnerDetailView({ id }) {
                 </a>
               )}
             </div>
+            {partner.description && <p className="text-ink/80 mt-3 max-w-2xl text-sm whitespace-pre-line">{partner.description}</p>}
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={() => setEditing(true)}>

@@ -2,12 +2,14 @@ import sharp from "sharp";
 import { AppError } from "@/lib/errors";
 
 // Uploaded pictures are checked by reading them (not by their name or type), turned the right way
-// up, stripped of their metadata (location etc.) and saved as WebP in three widths. Smaller pictures
-// are never enlarged.
+// up, stripped of their metadata (location etc.) and saved as WebP in three widths. The widths are
+// never larger than the picture; a picture under 200 px on a side is first enlarged to 200 px.
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const ACCEPTED = new Set(["jpeg", "png", "webp", "avif", "heif", "gif"]);
 const MAX_PIXELS = 40_000_000;
+const MIN_SIDE = 200;
+const MAX_ENLARGED_SIDE = 4000;
 
 export const VARIANTS = { small: 400, medium: 900, large: 1600 } as const;
 export type VariantName = keyof typeof VARIANTS;
@@ -29,13 +31,26 @@ export async function processImage(input: Buffer): Promise<ProcessedImage> {
   }
   // Width and height as shown (after turning it the right way up)
   const turned = (meta.orientation ?? 1) >= 5;
-  const width = turned ? meta.height : meta.width;
-  const height = turned ? meta.width : meta.height;
-  if (width < 200 || height < 200) throw new AppError("IMAGE_TOO_SMALL", "The picture is too small. Use one at least 200 × 200 pixels.");
+  let width = turned ? meta.height : meta.width;
+  let height = turned ? meta.width : meta.height;
+
+  // A small picture is enlarged (keeping its shape) until its shorter side is MIN_SIDE, instead of
+  // being refused; the long side is kept under MAX_ENLARGED_SIDE for very thin pictures.
+  let source = input;
+  if (width < MIN_SIDE || height < MIN_SIDE) {
+    const scale = Math.min(MIN_SIDE / Math.min(width, height), MAX_ENLARGED_SIDE / Math.max(width, height));
+    width = Math.max(1, Math.round(width * scale));
+    height = Math.max(1, Math.round(height * scale));
+    source = await sharp(input, { limitInputPixels: MAX_PIXELS, animated: false })
+      .rotate()
+      .resize({ width, height, fit: "fill", kernel: "lanczos3" })
+      .png()
+      .toBuffer();
+  }
 
   const variants = await Promise.all(
     (Object.entries(VARIANTS) as [VariantName, number][]).map(async ([name, maxWidth]) => {
-      const { data, info } = await sharp(input, { limitInputPixels: MAX_PIXELS, animated: false })
+      const { data, info } = await sharp(source, { limitInputPixels: MAX_PIXELS, animated: false })
         .rotate()
         .resize({ width: maxWidth, withoutEnlargement: true })
         .webp({ quality: name === "small" ? 75 : 80 })

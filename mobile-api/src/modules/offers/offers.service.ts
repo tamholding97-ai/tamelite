@@ -163,9 +163,9 @@ async function present(rows: OfferRow[], access: Access, locale: Locale, near: N
   });
 }
 
-/** Offer cards (as in every list): for other modules, e.g. a partner's offers. */
-export function offerCards(rows: OfferRow[], access: Access, locale: Locale, near: Near) {
-  return present(rows, access, locale, near);
+/** Offer cards (as in every list): for other modules, e.g. a partner's offers. `branchId`: the branch each card shows. */
+export function offerCards(rows: OfferRow[], access: Access, locale: Locale, near: Near, branchId: string | null = null) {
+  return present(rows, access, locale, near, false, branchId);
 }
 
 /** GET /categories/{id}/offers: live offers in the category and every category under it. */
@@ -182,6 +182,20 @@ export async function getCategoryOffers(memberId: string, categoryId: string, lo
     pageSize,
     hasMore: page * pageSize < total,
   };
+}
+
+/** GET /offers: every offer available now (optionally matching a title or partner name). */
+export async function getOffers(memberId: string, locale: Locale, query: { search?: string; page: number; pageSize: number }, near: Near = null) {
+  const access = await accessView(memberId, locale);
+  const search = query.search ? `%${query.search.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
+  const { rows, total } = await listLiveOffers(
+    memberId,
+    access.visible.map((c) => c.id),
+    query.page,
+    query.pageSize,
+    search,
+  );
+  return { items: await present(rows, access, locale, near), total, page: query.page, pageSize: query.pageSize, hasMore: query.page * query.pageSize < total };
 }
 
 /** GET /offers/{id}: one live offer with everything about it. */

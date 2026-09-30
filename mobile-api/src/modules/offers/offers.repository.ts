@@ -63,16 +63,18 @@ export function openPlaces(offerIds: string[]) {
   );
 }
 
-/** Live offers in these categories, in the dashboard's order then newest first. */
-export async function listLiveOffers(memberId: string, categoryIds: string[], page: number, pageSize: number) {
+/** Live offers in these categories (optionally matching a title or partner name), in the dashboard's order then newest first. */
+export async function listLiveOffers(memberId: string, categoryIds: string[], page: number, pageSize: number, search: string | null = null) {
+  const matches = (param: string) =>
+    `(${param}::text IS NULL OR o.title_en ILIKE ${param} OR o.title_ar ILIKE ${param} OR p.name_en ILIKE ${param} OR p.name_ar ILIKE ${param})`;
   const total = await queryOne<{ n: number }>(
-    `SELECT count(*)::int AS n FROM offers o JOIN partners p ON p.id = o.partner_id WHERE ${LIVE} AND ${IN_CATEGORIES("$1")}`,
-    [categoryIds],
+    `SELECT count(*)::int AS n FROM offers o JOIN partners p ON p.id = o.partner_id WHERE ${LIVE} AND ${IN_CATEGORIES("$1")} AND ${matches("$2")}`,
+    [categoryIds, search],
   );
   const rows = await queryRows<OfferRow>(
-    `${SELECT("$1")} WHERE ${LIVE} AND ${IN_CATEGORIES("$2")}
+    `${SELECT("$1")} WHERE ${LIVE} AND ${IN_CATEGORIES("$2")} AND ${matches("$5")}
      ORDER BY o.sort_order, o.created_at DESC, o.id LIMIT $3 OFFSET $4`,
-    [memberId, categoryIds, pageSize, (page - 1) * pageSize],
+    [memberId, categoryIds, pageSize, (page - 1) * pageSize, search],
   );
   return { rows, total: total?.n ?? 0 };
 }

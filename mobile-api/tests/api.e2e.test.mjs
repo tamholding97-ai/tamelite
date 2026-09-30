@@ -1389,6 +1389,60 @@ describe("category pages, offers and My List", { skip: !DATABASE_URL && "set TES
     assert.deepEqual([place.name, place.phone, place.email], [`Sushiminto ${stamp}`, "+974 4444 0000", "hello@sushiminto.qa"]);
     assert.deepEqual(place.branches.map((b) => [b.name, b.category.id]), [["Porto Arabia", sub], ["Souq Waqif", sub], ["VIP Lounge", vipSub]]);
     assert.deepEqual(place.offers.map((o) => o.id), [locked], "only offers available now");
+
+    // The flow: category -> (sub-category ->) partners -> branches -> offers, and each by its own id
+    const missing = (res, code) => assert.deepEqual([res.status, res.body.success, res.body.code], [200, false, code], JSON.stringify(res.body));
+    await sql(`UPDATE offers SET status = 'active' WHERE id = $1`, [live]);
+    const subs = (await call("GET", `/api/v1/categories/${main}/sub-categories`, { token })).body.data;
+    assert.deepEqual([subs.category.id, subs.items.map((c) => c.id).sort()], [main, [sub, vipSub].sort()]);
+    const inSub = (await call("GET", `/api/v1/categories/${sub}/partners`, { token })).body.data;
+    assert.deepEqual([inSub.category.id, inSub.category.path, inSub.items.map((p) => p.id)], [sub, [`Food ${stamp}`, `Sushi ${stamp}`], [partner]]);
+    missing(await call("GET", "/api/v1/categories/00000000-0000-0000-0000-000000000000/partners", { token }), "CATEGORY_NOT_FOUND");
+    let branchList = (await call("GET", `/api/v1/partners/${partner}/branches`, { token })).body.data;
+    assert.deepEqual([branchList.partner.id, branchList.items.map((b) => b.id)], [partner, [pearl, souq, vipLounge]]);
+    assert.deepEqual(branchList.items.map((b) => [b.offerCount, b.isLocked]), [[1, false], [1, false], [1, true]], "offers at each branch; the VIP one is locked");
+    branchList = (await call("GET", `/api/v1/partners/${partner}/branches?categoryId=${sub}&lat=25.2870&lng=51.5330`, { token })).body.data;
+    assert.deepEqual(branchList.items.map((b) => b.id), [souq, pearl], "only the sub-category's, nearest first");
+    let partnerOffers = (await call("GET", `/api/v1/partners/${partner}/offers`, { token })).body.data;
+    assert.deepEqual([partnerOffers.partner.id, partnerOffers.items.map((o) => o.id).sort(), partnerOffers.total], [partner, [live, locked].sort(), 2]);
+    partnerOffers = (await call("GET", `/api/v1/partners/${partner}/offers?branchId=${souq}`, { token })).body.data;
+    assert.deepEqual([partnerOffers.items.map((o) => o.id), partnerOffers.items[0].branch.id], [[live], souq]);
+    assert.deepEqual((await call("GET", `/api/v1/partners/${partner}/offers?categoryId=${vipSub}`, { token })).body.data.items.map((o) => o.id), [locked]);
+    missing(await call("GET", `/api/v1/partners/${partner}/offers?branchId=${m.auth.member.id}`, { token }), "BRANCH_NOT_FOUND");
+    const oneBranch = (await call("GET", `/api/v1/branches/${souq}`, { token })).body.data;
+    assert.deepEqual(
+      [oneBranch.id, oneBranch.phones, oneBranch.offerCount, oneBranch.partner.id, oneBranch.partner.category.id, oneBranch.partner.menu],
+      [souq, ["+974 5555 0000", "+974 3333 1111"], 1, partner, main, null],
+    );
+    // The branch page: title, Call / Menu / Info objects, the offers here and the description
+    assert.equal(oneBranch.title, `Sushiminto ${stamp} - Souq Waqif`);
+    assert.deepEqual(oneBranch.call, { phone: "+974 5555 0000", phones: ["+974 5555 0000", "+974 3333 1111"], email: "souq@sushiminto.qa" });
+    assert.equal(oneBranch.menu, null);
+    assert.deepEqual(
+      [oneBranch.info.address, oneBranch.info.phones, oneBranch.info.latitude, oneBranch.info.openingHours, oneBranch.info.isOpenNow],
+      ["", ["+974 5555 0000", "+974 3333 1111"], 25.2867, null, null],
+    );
+    assert.equal(oneBranch.info.directionsUrl, "https://www.google.com/maps/search/?api=1&query=25.2867,51.5333");
+    assert.deepEqual([oneBranch.offers.map((o) => o.id), oneBranch.offers[0].branch.id, oneBranch.description], [[live], souq, ""]);
+    await sql(`UPDATE partners SET description_en = 'Fresh sushi daily', description_ar = 'سوشي طازج يوميًا' WHERE id = $1`, [partner]);
+    const menuKey = `partners/2026/10/${partner}.pdf`;
+    await sql(
+      `INSERT INTO attachments (owner_type, owner_id, purpose, mime_type, size_bytes, storage_key) VALUES ('partner', $1, 'menu', 'application/pdf', 1000, $2)`,
+      [partner, menuKey],
+    );
+    const withMenu = (await call("GET", `/api/v1/branches/${souq}`, { token, lang: "ar" })).body.data;
+    assert.equal(withMenu.description, "سوشي طازج يوميًا");
+    assert.deepEqual([withMenu.menu.type, withMenu.menu.url.endsWith(`/${menuKey}`), withMenu.partner.menu.type], ["pdf", true, "pdf"]);
+    assert.equal((await call("GET", `/api/v1/partners/${partner}`, { token })).body.data.description, "Fresh sushi daily");
+    const atVip = (await call("GET", `/api/v1/branches/${vipLounge}/offers`, { token })).body.data;
+    assert.deepEqual([atVip.branch.id, atVip.items.map((o) => o.id), atVip.items[0].branch.id, atVip.items[0].isLocked], [vipLounge, [locked], vipLounge, true]);
+    const allBranches = (await call("GET", `/api/v1/branches?categoryId=${main}&lat=25.2870&lng=51.5330`, { token })).body.data;
+    assert.deepEqual([allBranches.total, allBranches.items[0].id], [3, souq], "every branch in the category, nearest first");
+    assert.equal((await call("GET", `/api/v1/branches?search=${encodeURIComponent(`Sushiminto ${stamp}`)}&pageSize=2`, { token })).body.data.hasMore, true);
+    const allOffers = (await call("GET", `/api/v1/offers?search=${encodeURIComponent(`Sushiminto ${stamp}`)}`, { token })).body.data;
+    assert.deepEqual(allOffers.items.map((o) => o.id).sort(), [live, locked].sort());
+    missing(await call("GET", "/api/v1/branches/not-a-uuid", { token }), "BRANCH_NOT_FOUND");
+
     // Only active: a closed branch goes, an inactive partner goes
     await sql(`UPDATE partner_branches SET status = 'inactive' WHERE id = $1`, [pearl]);
     assert.deepEqual((await call("GET", `/api/v1/partners/${partner}`, { token })).body.data.branches.map((b) => b.name), ["Souq Waqif", "VIP Lounge"]);
@@ -1396,6 +1450,8 @@ describe("category pages, offers and My List", { skip: !DATABASE_URL && "set TES
     const gonePartner = (await call("GET", `/api/v1/partners/${partner}`, { token })).body;
     assert.deepEqual([gonePartner.success, gonePartner.code], [false, "PARTNER_NOT_FOUND"]);
     assert.equal((await call("GET", `/api/v1/partners?categoryId=${main}`, { token })).body.data.items.some((p) => p.id === partner), false);
+    missing(await call("GET", `/api/v1/branches/${souq}`, { token }), "BRANCH_NOT_FOUND");
+    missing(await call("GET", `/api/v1/partners/${partner}/branches`, { token }), "PARTNER_NOT_FOUND");
 
     await sql(`UPDATE categories SET is_active = false WHERE id = $1`, [main]);
   });

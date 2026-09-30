@@ -260,14 +260,66 @@ try {
 
   const points = (text) => text.split(/(?<=\.)\s+/).filter(Boolean);
 
+  // About each place (the "Description" on its page in the app)
+  const ABOUT = {
+    "Pearl Sushi House": [
+      "Fresh sushi, sashimi and Japanese hot dishes, made to order by our chefs with fish flown in every week.",
+      "سوشي وساشيمي وأطباق يابانية ساخنة يحضرها طهاتنا عند الطلب، مع أسماك طازجة تصل كل أسبوع.",
+    ],
+    "Al Bidda Café": [
+      "A cosy neighbourhood café for specialty coffee, fresh pastries and all-day breakfast.",
+      "مقهى دافئ في الحي للقهوة المختصة والمعجنات الطازجة والفطور طوال اليوم.",
+    ],
+    "Lusail Grill & Terrace": [
+      "Prime steaks and seafood from the charcoal grill, served on a terrace overlooking Lusail Boulevard.",
+      "شرائح لحم فاخرة ومأكولات بحرية مشوية على الفحم، تقدم على تراس يطل على بوليفارد لوسيل.",
+    ],
+    "Serenity Spa": [
+      "Massages, facials and hammam rituals in a calm, private setting.",
+      "جلسات مساج وعناية بالبشرة وطقوس الحمام في أجواء هادئة وخاصة.",
+    ],
+    "Glow Beauty Lounge": [
+      "Hair, nails and make-up by experienced stylists, in a relaxed ladies' salon.",
+      "الشعر والأظافر والمكياج على أيدي خبيرات، في صالون نسائي مريح.",
+    ],
+    "Aspire Fitness Club": [
+      "A 24-hour gym with modern equipment, group classes and personal trainers.",
+      "نادٍ رياضي يعمل على مدار 24 ساعة بأجهزة حديثة وحصص جماعية ومدربين شخصيين.",
+    ],
+    "FunZone Family Park": [
+      "Indoor rides, games and play areas for children of every age.",
+      "ألعاب ومناطق لعب داخلية للأطفال من جميع الأعمار.",
+    ],
+    "Starlight Cinemas": [
+      "The latest films on big screens with Dolby sound and comfortable seats.",
+      "أحدث الأفلام على شاشات كبيرة بصوت دولبي ومقاعد مريحة.",
+    ],
+    "Blue Lagoon Beach Club": [
+      "A private beach with a pool, sunbeds and a beachside restaurant.",
+      "شاطئ خاص مع مسبح وكراسي استلقاء ومطعم على الشاطئ.",
+    ],
+    "Urban Threads": [
+      "Everyday and occasion fashion for men and women, with new arrivals every month.",
+      "أزياء يومية وللمناسبات للرجال والنساء، مع تشكيلات جديدة كل شهر.",
+    ],
+    "AutoCare Express": [
+      "Car washing, detailing and quick servicing while you wait.",
+      "غسيل السيارات وتنظيفها الشامل وصيانة سريعة أثناء انتظارك.",
+    ],
+    "Doha Desert Adventures": [
+      "Desert safaris, dune bashing and dhow cruises with experienced local guides.",
+      "رحلات سفاري في الصحراء وتطعيس ورحلات بالقوارب التقليدية مع مرشدين محليين ذوي خبرة.",
+    ],
+  };
+
   // Partners, branches, offers
   let branchCount = 0;
   let offerCount = 0;
   for (const p of PARTNERS) {
     const partner = await one(
-      `INSERT INTO partners (name_en, name_ar, category_id, phone, email, status, created_by, updated_by)
-       VALUES ($1, $2, $3, $4, $5, 'active', $6, $6) RETURNING id`,
-      [p.en, p.ar, mainId[p.main], p.phone, p.email, by],
+      `INSERT INTO partners (name_en, name_ar, category_id, phone, email, status, created_by, updated_by, description_en, description_ar)
+       VALUES ($1, $2, $3, $4, $5, 'active', $6, $6, $7, $8) RETURNING id`,
+      [p.en, p.ar, mainId[p.main], p.phone, p.email, by, ...(ABOUT[p.en] ?? ["", ""])],
     );
     const branchId = {};
     for (const [k, [place, sub]] of p.branches.entries()) {

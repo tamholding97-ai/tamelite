@@ -8,6 +8,8 @@ export interface PartnerRow {
   category_id: string | null;
   phone: string | null;
   email: string | null;
+  description_en: string;
+  description_ar: string;
 }
 
 // Active partners in (or with an active branch in) these shown categories
@@ -17,7 +19,7 @@ const IN_SHOWN = (param: string) => `p.status = 'active' AND (p.category_id = AN
 /** Every active partner in these categories (optionally matching a name), by name. */
 export function listActivePartners(categoryIds: string[], search: string | null) {
   return queryRows<PartnerRow>(
-    `SELECT p.id, p.name_en, p.name_ar, p.category_id, p.phone, p.email FROM partners p
+    `SELECT p.id, p.name_en, p.name_ar, p.category_id, p.phone, p.email, p.description_en, p.description_ar FROM partners p
      WHERE ${IN_SHOWN("$1")} AND ($2::text IS NULL OR p.name_en ILIKE $2 OR p.name_ar ILIKE $2)
      ORDER BY lower(p.name_en), p.id`,
     [categoryIds, search],
@@ -25,7 +27,7 @@ export function listActivePartners(categoryIds: string[], search: string | null)
 }
 
 export function findActivePartner(id: string, categoryIds: string[]) {
-  return queryOne<PartnerRow>(`SELECT p.id, p.name_en, p.name_ar, p.category_id, p.phone, p.email FROM partners p WHERE p.id = $1 AND ${IN_SHOWN("$2")}`, [
+  return queryOne<PartnerRow>(`SELECT p.id, p.name_en, p.name_ar, p.category_id, p.phone, p.email, p.description_en, p.description_ar FROM partners p WHERE p.id = $1 AND ${IN_SHOWN("$2")}`, [
     id,
     categoryIds,
   ]);

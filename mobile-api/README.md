@@ -24,12 +24,20 @@ npm run dev:mobile                # from the repo root, or `npm run dev` here �
 | POST | `/api/v1/auth/2fa/verify` | – | Sign-in step 2 when 2FA is on: `challengeToken` (from a `TWO_FACTOR_REQUIRED` sign-in answer) + `code` or `backupCode` → tokens | `src/modules/two-factor/` |
 | GET | `/api/v1/categories?page=&pageSize=` | Bearer | The main categories (each with its `subCategories`), a page at a time (10 by default; the home screen asks for a few): icon (SVG), picture, offer count, locks by plan, the member's most-used first | `src/modules/categories/` |
 | GET | `/api/v1/categories/{id}` | Bearer | A category (with its `path`) and the sub-categories directly under it, one level at a time | `src/modules/categories/` |
+| GET | `/api/v1/categories/{id}/sub-categories` | Bearer | The sub-categories directly under a category (`{ category, items }`) | `src/modules/categories/` |
+| GET | `/api/v1/categories/{id}/partners?search=&page=&pageSize=&lat=&lng=` | Bearer | The partners in a category or sub-category (flow: category → partners) | `src/modules/partners/` |
 | GET | `/api/v1/categories/for-you` | Bearer | The member's most-used unlocked categories (any level, up to 6) with their `path` | `src/modules/categories/` |
 | GET | `/api/v1/categories/{id}/offers?page=&pageSize=&lat=&lng=` | Bearer | The offers available now in a category and everything under it (price, savings, picture, heart, lock, nearest branch) | `src/modules/offers/` |
+| GET | `/api/v1/offers?search=&page=&pageSize=&lat=&lng=` | Bearer | Every offer available now (search: title or partner name) | `src/modules/offers/` |
 | GET | `/api/v1/offers/{id}?branchId=&lat=&lng=` | Bearer | One offer (the offer page): description, terms (a list of points), gallery, partner (with its menu file: PDF or picture), and every branch (phone numbers / email for Call; pin, directions link, weekly opening hours and open-now for Info) it can be used at with its exact pin (nearest first when `lat` / `lng` are sent; never stored) | `src/modules/offers/` |
 | GET | `/api/v1/offers/{id}/menu?branchId=&page=&pageSize=` | Bearer | The offer page's Menu: the opened offer first, then the same partner's other offers at the same branch | `src/modules/offers/` |
 | GET | `/api/v1/partners?categoryId=&search=&page=&pageSize=&lat=&lng=` | Bearer | Active partners (nearest first with lat / lng): category, pictures, nearest branch, offer count | `src/modules/partners/` |
 | GET | `/api/v1/partners/{id}?lat=&lng=` | Bearer | One partner (with its menu file) with every open branch (pins, phone numbers, email, opening hours, open now, category) and its offers available now | `src/modules/partners/` |
+| GET | `/api/v1/partners/{id}/branches?categoryId=&lat=&lng=` | Bearer | A partner's open branches with their offer counts (flow: partner → branches); `categoryId` keeps the member's category | `src/modules/partners/` |
+| GET | `/api/v1/partners/{id}/offers?branchId=&categoryId=&page=&pageSize=&lat=&lng=` | Bearer | A partner's offers available now, optionally only at one branch or in one category | `src/modules/partners/` |
+| GET | `/api/v1/branches?categoryId=&search=&page=&pageSize=&lat=&lng=` | Bearer | Every open branch (e.g. for a map), nearest first with lat / lng | `src/modules/branches/` |
+| GET | `/api/v1/branches/{id}?lat=&lng=` | Bearer | The branch's place page in one call: title, pictures, `call` (numbers, email), `menu` (the partner's PDF / picture), `info` (address, pin, directions, numbers, Monday–Sunday hours, open now), `offers` available there and `description` | `src/modules/branches/` |
+| GET | `/api/v1/branches/{id}/offers?page=&pageSize=&lat=&lng=` | Bearer | The offers available at a branch now (flow: branch → offers) | `src/modules/branches/` |
 | GET / POST | `/api/v1/my-list` | Bearer | My List: the liked offers that are active now (last liked first) / like one `{ offerId }`. Only active categories and offers ever reach the app | `src/modules/offers/` |
 | DELETE | `/api/v1/my-list/{offerId}` | Bearer | Remove an offer from My List (kept in the database as removed) | `src/modules/offers/` |
 | POST | `/api/v1/app/activity` | Bearer | The member opened a category or a screen (server time; repeats within 10 s dropped) | `src/modules/app/` |
@@ -57,6 +65,12 @@ npm run dev:mobile                # from the repo root, or `npm run dev` here �
 | GET | `/api/v1/app/version` | – | Call at app start: `updateRequired` / `updateAvailable` / `storeUrl` for this platform + version. | `src/app/api/v1/app/version/route.ts` |
 | POST | `/api/v1/app/usage` | Bearer | Time spent in the app: `{ sessionId, startedAt, durationSeconds }`, sent about every minute while open and when the app goes to the background. Shown as "Time on app" in the dashboard. | `src/app/api/v1/app/usage/route.ts` |
 | POST | `/api/v1/app/errors` | optional | The app reports a crash or error; stored in `api_error_logs` with the device details. | `src/app/api/v1/app/errors/route.ts` |
+
+**Catalog flow for the app** (only active data is sent; a sub-category's id works on every `/categories/{id}/...` call):
+
+- Category → partners → branches → offers: `GET /categories` → `GET /categories/{id}/partners` → `GET /partners/{id}/branches?categoryId={id}` → `GET /branches/{id}/offers` → `GET /offers/{id}?branchId=`
+- Category → sub-category → partners → branches → offers: `GET /categories` (each with `subCategories`, or `GET /categories/{id}/sub-categories`) → `GET /categories/{subId}/partners` → `GET /partners/{id}/branches?categoryId={subId}` → `GET /branches/{id}/offers` → `GET /offers/{id}`
+- Each by its own id: `GET /categories/{id}`, `GET /partners/{id}`, `GET /branches/{id}`, `GET /offers/{id}`; everything: `GET /categories`, `/partners`, `/branches`, `/offers`
 
 Each route file is one line that points at a controller; the work happens in the module:
 

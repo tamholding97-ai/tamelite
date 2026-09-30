@@ -9,6 +9,8 @@ export interface PartnerRow {
   category_id: string | null;
   phone: string | null;
   email: string | null;
+  description_en: string;
+  description_ar: string;
   status: "active" | "inactive";
   offer_count: number;
   branch_count: number;
@@ -16,7 +18,7 @@ export interface PartnerRow {
   updated_at: Date;
 }
 
-const SELECT = `SELECT p.id, p.name_en, p.name_ar, p.category_id, p.phone, p.email, p.status, p.created_at, p.updated_at,
+const SELECT = `SELECT p.id, p.name_en, p.name_ar, p.category_id, p.phone, p.email, p.description_en, p.description_ar, p.status, p.created_at, p.updated_at,
                        (SELECT count(*)::int FROM offers o WHERE o.partner_id = p.id AND o.status = 'active') AS offer_count,
                        (SELECT count(*)::int FROM partner_branches b WHERE b.partner_id = p.id AND b.status = 'active') AS branch_count
                 FROM partners p`;
@@ -93,13 +95,32 @@ export function partnerOptions() {
 }
 
 export async function insertPartner(
-  values: { nameEn: string; nameAr: string; categoryId: string; phone: string | null; email: string | null; isActive: boolean },
+  values: {
+    nameEn: string;
+    nameAr: string;
+    categoryId: string;
+    phone: string | null;
+    email: string | null;
+    descriptionEn: string;
+    descriptionAr: string;
+    isActive: boolean;
+  },
   userId: string,
 ) {
   const row = await queryOne<{ id: string }>(
-    `INSERT INTO partners (name_en, name_ar, category_id, phone, email, status, created_by, updated_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $7) RETURNING id`,
-    [values.nameEn, values.nameAr, values.categoryId, values.phone, values.email, values.isActive ? "active" : "inactive", userId],
+    `INSERT INTO partners (name_en, name_ar, category_id, phone, email, status, created_by, updated_by, description_en, description_ar)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9) RETURNING id`,
+    [
+      values.nameEn,
+      values.nameAr,
+      values.categoryId,
+      values.phone,
+      values.email,
+      values.isActive ? "active" : "inactive",
+      userId,
+      values.descriptionEn,
+      values.descriptionAr,
+    ],
   );
   return row!.id;
 }
@@ -110,6 +131,8 @@ const COLUMNS: Record<string, string> = {
   categoryId: "category_id",
   phone: "phone",
   email: "email",
+  descriptionEn: "description_en",
+  descriptionAr: "description_ar",
   status: "status",
 };
 

@@ -1522,12 +1522,15 @@ describe("partners, offers, pictures and category icons", () => {
     assert.deepEqual([meta.format, meta.width], ["webp", 400]);
     assert.equal((await fetch(up.body.data.urls.large).then((r) => r.arrayBuffer()).then((b) => sharp(Buffer.from(b)).metadata())).width, 1200, "never enlarged");
 
+    // A small picture is enlarged (shape kept) to 200 px on its shorter side instead of refused
+    const tiny = await upload(admin, { ownerType: "category", ownerId: category.id, purpose: "cover" }, await picture(100, 50));
+    assert.equal(tiny.status, 201, JSON.stringify(tiny.body));
+    assert.deepEqual([tiny.body.data.width, tiny.body.data.height], [400, 200]);
     const second = (await upload(admin, { ownerType: "category", ownerId: category.id, purpose: "cover" }, await picture(900, 600))).body.data;
     const shown = (await call("GET", "/api/v1/categories", { token: admin })).body.data.items.find((c) => c.id === category.id);
     assert.equal(shown.cover.id, second.id, "the new cover replaced the old one");
 
     expectError(await upload(admin, { ownerType: "category", ownerId: category.id, purpose: "cover" }, new File([Buffer.from("not a picture")], "x.png")), 400, "FILE_NOT_IMAGE");
-    expectError(await upload(admin, { ownerType: "category", ownerId: category.id, purpose: "cover" }, await picture(100, 100)), 400, "IMAGE_TOO_SMALL");
     expectError(await upload(admin, { ownerType: "category", ownerId: category.id, purpose: "logo" }, await picture()), 400, "VALIDATION_ERROR");
     expectError(await upload(admin, { ownerType: "category", ownerId: category.id, purpose: "cover" }), 400, "FILE_REQUIRED");
     expectError(await upload(limited, { ownerType: "offer", ownerId: category.id, purpose: "cover" }, await picture()), 400, "PERMISSION_DENIED");

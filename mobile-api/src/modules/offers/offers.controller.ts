@@ -1,7 +1,8 @@
 import { AppError } from "@/lib/errors";
 import { ok } from "@/lib/response";
 import { parseBody, parseQuery, route } from "@/middleware/route";
-import { addToMyList, getCategoryOffers, getMyList, getOffer, getOfferMenu, removeFromMyList } from "./offers.service";
+import { z } from "zod";
+import { addToMyList, getCategoryOffers, getMyList, getOffer, getOfferMenu, getOffers, removeFromMyList } from "./offers.service";
 import { addToMyListBody, branchQuery, nearQuery, pageQuery, uuidParam } from "./offers.validation";
 
 const offerId = (value: string) => {
@@ -17,6 +18,18 @@ export const categoryOffers = route<{ id: string }>(
     return ok(await getCategoryOffers(member.id, params.id, locale, page, pageSize, parseQuery(req, nearQuery)));
   },
   { empty: { category: null, items: [], total: 0, page: 1, pageSize: 10, hasMore: false } },
+);
+
+const searchQuery = z.object({ search: z.preprocess((v) => (v === "" || v === null ? undefined : v), z.string().trim().max(80).optional()) });
+
+// GET /api/v1/offers?search=&page=&pageSize=&lat=&lng=  (signed in) -> { items, total, page, pageSize, hasMore }
+// Every offer available now (search: title or partner name).
+export const list = route(
+  async ({ req, member, locale }) => {
+    const { page, pageSize } = parseQuery(req, pageQuery);
+    return ok(await getOffers(member.id, locale, { ...parseQuery(req, searchQuery), page, pageSize }, parseQuery(req, nearQuery)));
+  },
+  { empty: { items: [], total: 0, page: 1, pageSize: 10, hasMore: false } },
 );
 
 // GET /api/v1/offers/{id}?branchId=&lat=&lng=  (signed in) -> the offer with description, terms, gallery, partner and branches

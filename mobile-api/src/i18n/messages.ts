@@ -25,6 +25,7 @@ const ERRORS: Record<string, Text> = {
   CATEGORY_NOT_FOUND: { en: "This category isn't available.", ar: "هذه الفئة غير متاحة." },
   OFFER_NOT_FOUND: { en: "This offer isn't available anymore.", ar: "هذا العرض لم يعد متاحًا." },
   PARTNER_NOT_FOUND: { en: "This place isn't available anymore.", ar: "هذا المكان لم يعد متاحًا." },
+  BRANCH_NOT_FOUND: { en: "This branch isn't available anymore.", ar: "هذا الفرع لم يعد متاحًا." },
   CARD_TYPE_REQUIRED: { en: "Choose a card type to finish signing up.", ar: "اختر نوع البطاقة لإكمال التسجيل." },
   MEMBERSHIP_ALREADY_CHOSEN: {
     en: "You already have a membership. To change it, please contact us.",

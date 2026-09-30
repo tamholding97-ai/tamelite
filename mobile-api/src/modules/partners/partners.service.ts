@@ -4,6 +4,8 @@ import { picturesFor } from "@/lib/media";
 import { accessView, categoryRef } from "@/modules/categories/categories.service";
 import { listPartnerOffers } from "@/modules/offers/offers.repository";
 import { offerCards, presentBranches, type Near } from "@/modules/offers/offers.service";
+import { branchCards } from "@/modules/branches/branches.service";
+import { listOpenBranches } from "@/modules/branches/branches.repository";
 import { findActivePartner, listActivePartners, liveOfferCountsByPartner, openBranches, type PartnerRow } from "./partners.repository";
 
 // Partners in the app (the places that give the offers): only active partners, their open branches
@@ -92,9 +94,86 @@ export async function getPartner(memberId: string, id: string, locale: Locale, n
   const { branch: _nearest, ...rest } = card;
   return {
     ...rest,
+    /** About the place; "" when not written yet */
+    description: pick(row.description_en, row.description_ar, locale),
     /** Every open branch, nearest first when the app sent lat / lng */
     branches: card.branches,
     /** Its offers available now (offer cards, as in every list) */
     offers: await offerCards(offerRows, access, locale, near),
+  };
+}
+
+/** A shown category for the flow (category -> partners -> branches -> offers), or CATEGORY_NOT_FOUND. */
+function shownCategory(access: Access, categoryId: string | undefined) {
+  if (categoryId === undefined) return null;
+  const row = access.byId.get(categoryId);
+  if (!row || !access.shown.get(categoryId)) throw new AppError("CATEGORY_NOT_FOUND", "This category isn't available");
+  return row;
+}
+
+/** GET /categories/{id}/partners: the partners in a category (or a sub-category), as GET /partners?categoryId=. */
+export async function getCategoryPartners(
+  memberId: string,
+  categoryId: string,
+  locale: Locale,
+  query: { search?: string; page: number; pageSize: number },
+  near: Near,
+) {
+  const access = await accessView(memberId, locale);
+  const row = shownCategory(access, categoryId)!;
+  const list = await getPartners(memberId, locale, { ...query, categoryId }, near);
+  return { category: { id: row.id, name: access.nameOf(row), path: access.pathOf(row), isLocked: access.isLocked(row.id) }, ...list };
+}
+
+/** The partner (active, in a shown category) and its short form for the flow lists. */
+async function partnerFor(access: Access, id: string, locale: Locale) {
+  const row = await findActivePartner(
+    id,
+    access.visible.map((c) => c.id),
+  );
+  if (!row) throw notFound();
+  const pictures = (await picturesFor("partner", [row.id])).get(row.id);
+  return { row, partner: { id: row.id, name: pick(row.name_en, row.name_ar, locale), logo: pictures?.logo ?? null } };
+}
+
+/**
+ * GET /partners/{id}/branches: the partner's open branches (nearest first with lat / lng). `categoryId`:
+ * only those in that category or under it (to stay in the category the member came from).
+ */
+export async function getPartnerBranches(memberId: string, id: string, locale: Locale, categoryId: string | undefined, near: Near) {
+  const access = await accessView(memberId, locale);
+  const category = shownCategory(access, categoryId);
+  const { partner } = await partnerFor(access, id, locale);
+  const rows = await listOpenBranches(category ? access.subtree(category.id) : access.visible.map((c) => c.id), { partnerId: id });
+  return { partner, items: await branchCards(rows, access, locale, near) };
+}
+
+/**
+ * GET /partners/{id}/offers: the partner's offers available now. `branchId`: only those valid at that
+ * branch (each card then shows it); `categoryId`: only those in that category or under it.
+ */
+export async function getPartnerOffers(
+  memberId: string,
+  id: string,
+  locale: Locale,
+  query: { branchId?: string; categoryId?: string; page: number; pageSize: number },
+  near: Near,
+) {
+  const access = await accessView(memberId, locale);
+  const category = shownCategory(access, query.categoryId);
+  const { partner } = await partnerFor(access, id, locale);
+  const categoryIds = category ? access.subtree(category.id) : access.visible.map((c) => c.id);
+  if (query.branchId && !(await listOpenBranches(categoryIds, { partnerId: id })).some((b) => b.id === query.branchId)) {
+    throw new AppError("BRANCH_NOT_FOUND", "This branch isn't available anymore");
+  }
+  const branchId = query.branchId ?? null;
+  const { rows, total } = await listPartnerOffers(memberId, id, null, branchId, categoryIds, (query.page - 1) * query.pageSize, query.pageSize);
+  return {
+    partner,
+    items: await offerCards(rows, access, locale, near, branchId),
+    total,
+    page: query.page,
+    pageSize: query.pageSize,
+    hasMore: query.page * query.pageSize < total,
   };
 }

@@ -30,6 +30,9 @@ export const listPartnersQuery = z.object({
   sortDir: queryWithDefault(z.enum(["asc", "desc"]), "asc"),
 });
 
+// The "Description" on its place page in the app
+const description = z.string().trim().max(2000);
+
 export const createPartnerBody = z.object({
   nameEn: name,
   nameAr: name,
@@ -37,11 +40,22 @@ export const createPartnerBody = z.object({
   categoryId: z.string().uuid("Choose a category"),
   phone: phone.default(null),
   email: contactEmail.default(null),
+  descriptionEn: description.default(""),
+  descriptionAr: description.default(""),
   isActive: z.boolean().default(true),
 });
 
 export const updatePartnerBody = z
-  .object({ nameEn: name, nameAr: name, categoryId: z.string().uuid("Choose a category"), phone, email: contactEmail, isActive: z.boolean() })
+  .object({
+    nameEn: name,
+    nameAr: name,
+    categoryId: z.string().uuid("Choose a category"),
+    phone,
+    email: contactEmail,
+    descriptionEn: description,
+    descriptionAr: description,
+    isActive: z.boolean(),
+  })
   .partial()
   .refine((v) => Object.keys(v).length > 0, "Nothing to update");
 

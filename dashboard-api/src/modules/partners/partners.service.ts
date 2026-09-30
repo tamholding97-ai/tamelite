@@ -37,6 +37,10 @@ async function present(rows: PartnerRow[], locale: Locale) {
     branchCount: row.branch_count,
     phone: row.phone,
     email: row.email,
+    /** The "Description" on its place page in the app */
+    description: pick(row.description_en, row.description_ar, locale),
+    descriptionEn: row.description_en,
+    descriptionAr: row.description_ar,
     isActive: row.status === "active",
     /** Active offers */
     offerCount: row.offer_count,

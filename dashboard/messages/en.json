@@ -1378,7 +1378,10 @@
       "category": "Category",
       "chooseCategory": "Choose a category",
       "categoryRequired": "Choose a category",
-      "categoryHint": "Its offers show in this category. Each branch can be in a sub-category of it."
+      "categoryHint": "Its offers show in this category. Each branch can be in a sub-category of it.",
+      "descriptionEn": "Description (English)",
+      "descriptionAr": "Description (Arabic)",
+      "descriptionHint": "Optional. The \"Description\" on its page in the app: what the place is and what makes it special."
     },
     "branches": {
       "title": "Branches of {name}",
@@ -1478,7 +1481,8 @@
       "allOffers": "See all its offers",
       "noOffers": "No active offers yet",
       "where": "Where",
-      "menu": "Menu"
+      "menu": "Menu",
+      "description": "Description"
     },
     "branchDetail": {
       "notFound": "This branch doesn't exist",

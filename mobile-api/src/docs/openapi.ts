@@ -344,7 +344,11 @@ export const openApiSpec = {
     { name: "Offers & My List", description: "A category's offers, one offer, and the member's liked offers (the heart)" },
     {
       name: "Partners",
-      description: "The places that give the offers: a list (by category, nearest first) and one partner with its branches and offers",
+      description: "The places that give the offers: a list (by category, nearest first), one partner, its branches and its offers",
+    },
+    {
+      name: "Branches",
+      description: "Each place of a partner, with its pin, phones and opening hours: every branch (e.g. for a map), one branch, and the offers at a branch",
     },
     {
       name: "Categories",
@@ -353,8 +357,16 @@ export const openApiSpec = {
         "(10 a page; `page` / `pageSize` to change). The same shapes are used everywhere: **Category** (a card), **CategoryRef** " +
         "`{ id, name, icon, iconSvg }` inside partners, branches and offers, **Picture** `{ small, medium, large, width, height }`, " +
         "**Branch** (with its pin and `directionsUrl`), **Partner** and **Offer**. Send `lat` / `lng` (optional) to get distances and " +
-        "the nearest branch first. Flow: `GET /categories` (main categories with their `subCategories`) → `GET /categories/{id}/offers` " +
-        "→ `GET /offers/{id}`; places: `GET /partners` → `GET /partners/{id}`.",
+        "the nearest branch first.\n\n" +
+        "**Flow 1 (category → partners → branches → offers):** `GET /categories` → `GET /categories/{id}/partners` → " +
+        "`GET /partners/{id}/branches?categoryId=` → `GET /branches/{id}/offers` → `GET /offers/{id}?branchId=`.\n\n" +
+        "**Flow 2 (with a sub-category):** `GET /categories` (each has its `subCategories`, or `GET /categories/{id}/sub-categories`) → " +
+        "`GET /categories/{subId}/partners` → `GET /partners/{id}/branches?categoryId={subId}` → `GET /branches/{id}/offers` → `GET /offers/{id}`. " +
+        "A sub-category is a category: its id works on every `/categories/{id}/...` call. Pass the category you came from as " +
+        "`categoryId` to stay inside it.\n\n" +
+        "**Each by its own id:** `GET /categories/{id}` (a category or sub-category), `GET /partners/{id}`, `GET /branches/{id}`, " +
+        "`GET /offers/{id}`. **Everything:** `GET /categories`, `GET /partners`, `GET /branches`, `GET /offers` (search, paged). " +
+        "Shortcuts: `GET /categories/{id}/offers` (all offers in a category), `GET /partners/{id}/offers` (a partner's offers, `branchId` optional).",
     },
   ],
   components: {
@@ -470,6 +482,28 @@ export const openApiSpec = {
           distanceKm: { type: "number", nullable: true, example: 1.2, description: "From the member, when `lat` / `lng` were sent and the branch has a pin" },
           category: { allOf: [{ $ref: "#/components/schemas/CategoryRef" }], nullable: true, description: "The partner's category or a sub-category of it" },
         },
+      },
+      BranchCard: {
+        description: "A branch in a list: the Branch plus its partner, how many offers are available there now, and the lock",
+        allOf: [
+          { $ref: "#/components/schemas/Branch" },
+          {
+            type: "object",
+            properties: {
+              partner: {
+                type: "object",
+                properties: {
+                  id: { type: "string", format: "uuid" },
+                  name: { type: "string" },
+                  logo: { allOf: [{ $ref: "#/components/schemas/Picture" }], nullable: true },
+                },
+              },
+              offerCount: { type: "integer", description: "Offers available at this branch now" },
+              isLocked: { type: "boolean", description: "The member's plan doesn't include this branch's category" },
+              availableOn: { type: "array", items: { type: "object", properties: { key: { type: "string" }, name: { type: "string" } } } },
+            },
+          },
+        ],
       },
       MenuFile: {
         type: "object",
@@ -1510,6 +1544,7 @@ export const openApiSpec = {
                 {
                   type: "object",
                   properties: {
+                    description: { type: "string", description: "About the place; \"\" when not written" },
                     branches: { type: "array", items: { $ref: "#/components/schemas/Branch" } },
                     offers: { type: "array", items: { $ref: "#/components/schemas/Offer" } },
                   },
@@ -1517,6 +1552,203 @@ export const openApiSpec = {
               ],
             },
             { ...PARTNER_EXAMPLE, branch: undefined, branches: [OFFER_EXAMPLE.branch], offers: [OFFER_EXAMPLE] },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/categories/{id}/sub-categories": {
+      get: {
+        tags: ["Categories"],
+        summary: "The sub-categories of a category",
+        description: "Flow 2, step 2: the sub-categories directly under a category (the same list as `subCategories` in `GET /categories`).",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+        responses: {
+          200: ok(
+            "The category and its sub-categories",
+            { type: "object", properties: { category: { $ref: "#/components/schemas/AppCategory" }, items: { type: "array", items: { $ref: "#/components/schemas/AppCategory" } } } },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/categories/{id}/partners": {
+      get: {
+        tags: ["Categories", "Partners"],
+        summary: "The partners in a category (or sub-category)",
+        description:
+          "Flow step: category → partners. The partners whose category, or one of whose branches, is in this category or under it " +
+          "(as `GET /partners?categoryId=`). Nearest first with `lat` / `lng`, else by name. `CATEGORY_NOT_FOUND` for an inactive category.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }, { name: "search", in: "query", required: false, schema: { type: "string" } }, ...PAGE_PARAMS, ...NEAR_PARAMS],
+        responses: {
+          200: ok(
+            "The category and a page of its partners",
+            { type: "object", properties: { category: { type: "object", properties: { id: { type: "string", format: "uuid" }, name: { type: "string" }, path: { type: "array", items: { type: "string" } }, isLocked: { type: "boolean" } } }, items: { type: "array", items: { $ref: "#/components/schemas/Partner" } }, ...PAGE_PROPS } },
+            { category: { id: "5b3f0c1e-2d4a-4b6c-8e9f-0a1b2c3d4e5f", name: "Cafés", path: ["Food & Beverages", "Cafés"], isLocked: false }, items: [PARTNER_EXAMPLE], total: 1, page: 1, pageSize: 10, hasMore: false },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/partners/{id}/branches": {
+      get: {
+        tags: ["Partners", "Branches"],
+        summary: "A partner's branches",
+        description:
+          "Flow step: partner → branches. Its open branches (nearest first with `lat` / `lng`), each with how many offers are there now. " +
+          "Send the category the member came from as `categoryId` to list only the branches in it.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }, { name: "categoryId", in: "query", required: false, schema: { type: "string", format: "uuid" }, description: "Only in this category (or sub-category) and under it: the one the member came from" }, ...NEAR_PARAMS],
+        responses: {
+          200: ok(
+            "The partner and its branches",
+            { type: "object", properties: { partner: { type: "object", properties: { id: { type: "string", format: "uuid" }, name: { type: "string" }, logo: { allOf: [{ $ref: "#/components/schemas/Picture" }], nullable: true } } }, items: { type: "array", items: { $ref: "#/components/schemas/BranchCard" } } } },
+            { partner: { id: PARTNER_EXAMPLE.id, name: PARTNER_EXAMPLE.name, logo: null }, items: [{ ...OFFER_EXAMPLE.branch, partner: { id: PARTNER_EXAMPLE.id, name: PARTNER_EXAMPLE.name, logo: null }, offerCount: 2, isLocked: false, availableOn: [] }] },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/partners/{id}/offers": {
+      get: {
+        tags: ["Partners", "Offers & My List"],
+        summary: "A partner's offers",
+        description:
+          "The partner's offers available now, 10 a page. `branchId`: only those valid at that branch (each card then shows it; " +
+          "`BRANCH_NOT_FOUND` if it isn't one of its open branches). `categoryId`: only those in that category or under it.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }, BRANCH_PARAM, { name: "categoryId", in: "query", required: false, schema: { type: "string", format: "uuid" }, description: "Only in this category (or sub-category) and under it: the one the member came from" }, ...PAGE_PARAMS, ...NEAR_PARAMS],
+        responses: {
+          200: ok(
+            "The partner and a page of its offers",
+            { type: "object", properties: { partner: { type: "object", properties: { id: { type: "string", format: "uuid" }, name: { type: "string" }, logo: { allOf: [{ $ref: "#/components/schemas/Picture" }], nullable: true } } }, items: { type: "array", items: { $ref: "#/components/schemas/Offer" } }, ...PAGE_PROPS } },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/branches": {
+      get: {
+        tags: ["Branches"],
+        summary: "Every branch",
+        description:
+          "Every open branch, 10 a page (e.g. for a map). `categoryId`: in that category or under it; `search`: branch, partner or address. " +
+          "Nearest first with `lat` / `lng`, else by partner.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "categoryId", in: "query", required: false, schema: { type: "string", format: "uuid" }, description: "Only in this category (or sub-category) and under it: the one the member came from" }, { name: "search", in: "query", required: false, schema: { type: "string" } }, ...PAGE_PARAMS, ...NEAR_PARAMS],
+        responses: {
+          200: ok(
+            "A page of branches",
+            { type: "object", properties: { items: { type: "array", items: { $ref: "#/components/schemas/BranchCard" } }, ...PAGE_PROPS } },
+            { items: [{ ...OFFER_EXAMPLE.branch, partner: { id: PARTNER_EXAMPLE.id, name: PARTNER_EXAMPLE.name, logo: null }, offerCount: 2, isLocked: false, availableOn: [] }], total: 1, page: 1, pageSize: 10, hasMore: false },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/branches/{id}": {
+      get: {
+        tags: ["Branches"],
+        summary: "One branch: the place page",
+        description:
+          "Everything the place page needs in one call (e.g. \"&deli - Al Jazi Gardens\"). Header: `image` (the partner's cover), `logo`, " +
+          "`title` (partner - branch), `address`. **Call:** `call.phone` to dial, `call.phones` (every number, main first), `call.email`. " +
+          "**Menu:** `menu` (`{ type: \"pdf\" | \"image\", url }`, the partner's menu; null = no menu). **Info:** `info` (address, pin, " +
+          "`directionsUrl`, phones, email, `openingHours` Monday to Sunday with `isToday`, `isOpenNow`). **Available Offers:** `offers` " +
+          "(offer cards, each showing this branch; open one with `GET /offers/{id}?branchId=`). **Description:** `description` (\"\" when not " +
+          "written). The Branch fields are there too. A closed branch or inactive partner: `success: false` with `BRANCH_NOT_FOUND`.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }, ...NEAR_PARAMS],
+        responses: {
+          200: ok(
+            "The branch",
+            {
+              allOf: [
+                { $ref: "#/components/schemas/BranchCard" },
+                {
+                  type: "object",
+                  properties: {
+                    title: { type: "string", example: "&deli - Al Jazi Gardens", description: "Partner - branch" },
+                    image: { allOf: [{ $ref: "#/components/schemas/Picture" }], nullable: true, description: "The header picture (the partner's cover)" },
+                    logo: { allOf: [{ $ref: "#/components/schemas/Picture" }], nullable: true },
+                    call: {
+                      type: "object",
+                      description: "The Call button",
+                      properties: {
+                        phone: { type: "string", nullable: true, example: "+974 4400 1201", description: "The number to dial (main)" },
+                        phones: { type: "array", items: { type: "string" }, example: ["+974 4400 1201", "+974 5500 1202"] },
+                        email: { type: "string", nullable: true },
+                      },
+                    },
+                    menu: { allOf: [{ $ref: "#/components/schemas/MenuFile" }], nullable: true, description: "The Menu button: the partner's menu file; null = no menu" },
+                    info: {
+                      type: "object",
+                      description: "The Info button",
+                      properties: {
+                        address: { type: "string", example: "Al Anood Club House, Al Jazi Gardens, Doha, Qatar" },
+                        latitude: { type: "number", nullable: true },
+                        longitude: { type: "number", nullable: true },
+                        directionsUrl: { type: "string", nullable: true },
+                        distanceKm: { type: "number", nullable: true },
+                        phone: { type: "string", nullable: true },
+                        phones: { type: "array", items: { type: "string" } },
+                        email: { type: "string", nullable: true },
+                        openingHours: { type: "array", nullable: true, items: { type: "object" }, description: "Monday to Sunday, as in Branch" },
+                        isOpenNow: { type: "boolean", nullable: true },
+                      },
+                    },
+                    offers: { type: "array", items: { $ref: "#/components/schemas/Offer" }, description: "Available Offers at this branch" },
+                    description: { type: "string", example: "Fresh, seasonal dishes and bakery favourites in a relaxed setting.", description: "About the place; \"\" when not written" },
+                    partner: {
+                      type: "object",
+                      properties: {
+                        image: { allOf: [{ $ref: "#/components/schemas/Picture" }], nullable: true },
+                        menu: { allOf: [{ $ref: "#/components/schemas/MenuFile" }], nullable: true },
+                        category: { allOf: [{ $ref: "#/components/schemas/CategoryRef" }], nullable: true },
+                        phone: { type: "string", nullable: true },
+                        email: { type: "string", nullable: true },
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/branches/{id}/offers": {
+      get: {
+        tags: ["Branches", "Offers & My List"],
+        summary: "The offers at a branch",
+        description: "Flow step: branch → offers. The offers available at this branch now, 10 a page; each card shows this branch. Open one with `GET /offers/{id}?branchId=`.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }, ...PAGE_PARAMS, ...NEAR_PARAMS],
+        responses: {
+          200: ok(
+            "The branch and a page of its offers",
+            { type: "object", properties: { branch: { $ref: "#/components/schemas/BranchCard" }, items: { type: "array", items: { $ref: "#/components/schemas/Offer" } }, ...PAGE_PROPS } },
+            { branch: { ...OFFER_EXAMPLE.branch, partner: { id: PARTNER_EXAMPLE.id, name: PARTNER_EXAMPLE.name, logo: null }, offerCount: 2, isLocked: false, availableOn: [] }, items: [OFFER_EXAMPLE], total: 1, page: 1, pageSize: 10, hasMore: false },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/offers": {
+      get: {
+        tags: ["Offers & My List"],
+        summary: "Every offer",
+        description: "Every offer available now, 10 a page, in the dashboard's order. `search`: offer title or partner name.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "search", in: "query", required: false, schema: { type: "string" } }, ...PAGE_PARAMS, ...NEAR_PARAMS],
+        responses: {
+          200: ok(
+            "A page of offers",
+            { type: "object", properties: { items: { type: "array", items: { $ref: "#/components/schemas/Offer" } }, ...PAGE_PROPS } },
+            { items: [OFFER_EXAMPLE], total: 1, page: 1, pageSize: 10, hasMore: false },
           ),
           401: errors(401, TOKEN_ERRORS),
         },
