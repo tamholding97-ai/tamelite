@@ -9,6 +9,11 @@ export function usePartners(query) {
   return useQuery({ queryKey: ["partners", locale, query], queryFn: () => partnersService.list(query), placeholderData: keepPreviousData });
 }
 
+export function usePartner(id) {
+  const locale = useLocale();
+  return useQuery({ queryKey: ["partners", "one", id, locale], queryFn: () => partnersService.get(id), enabled: Boolean(id) });
+}
+
 export function usePartnerOptions({ enabled = true } = {}) {
   const locale = useLocale();
   return useQuery({ queryKey: ["partners", "options", locale], queryFn: partnersService.options, enabled });

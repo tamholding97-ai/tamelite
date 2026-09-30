@@ -12,23 +12,22 @@ import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { GalleryPicker } from "@/components/ui/gallery-picker";
 import { ImagePicker } from "@/components/ui/image-picker";
+import { PointsField } from "@/components/ui/points-field";
 import { controlClass, Input, Select } from "@/components/ui/input";
 import { useErrorMessage } from "@/hooks/use-error-message";
 import { cn } from "@/lib/cn";
 import { attachmentsService, savePicture } from "@/services/attachments.service";
-import { useCategories } from "@/features/categories/hooks/use-categories";
 import { usePartnerOptions } from "@/features/partners/hooks/use-partners";
 import { useCreateOffer, useUpdateOffer } from "../hooks/use-offers";
 
 const EMPTY = {
   partnerId: "",
-  categoryId: "",
   titleEn: "",
   titleAr: "",
   descriptionEn: "",
   descriptionAr: "",
-  termsEn: "",
-  termsAr: "",
+  termsEn: [],
+  termsAr: [],
   originalPrice: "",
   offerPrice: "",
   validFrom: "",
@@ -39,12 +38,15 @@ const EMPTY = {
 };
 
 const toPrice = (v) => (v === "" ? null : Number(v));
+const points = (list) => list.map((p) => p.trim()).filter(Boolean);
 
 /**
- * Add (offer = null) or edit an offer: its partner and category, texts in both languages, prices
+ * Add (offer = null) or edit an offer: its partner (the offer is in the categories of the partner's
+ * branches it's valid at), texts in both languages, prices
  * (both or neither; the saving is worked out), dates, a cover picture and more pictures.
  */
-export function OfferDialog({ open, offer, defaults, onClose }) {
+/** `lockPartner`: the partner ({ id, name }) when opened from its (or a branch's) page: fixed and shown read-only. */
+export function OfferDialog({ open, offer, defaults, lockPartner = null, onClose }) {
   const t = useTranslations();
   const format = useFormatter();
   const errorMessage = useErrorMessage();
@@ -53,7 +55,6 @@ export function OfferDialog({ open, offer, defaults, onClose }) {
   const update = useUpdateOffer();
   const mutation = offer ? update : create;
   const { data: partners } = usePartnerOptions({ enabled: open });
-  const { data: categories } = useCategories();
   const [cover, setCover] = useState({});
   const [gallery, setGallery] = useState({ add: [], remove: [] });
   const [savingPictures, setSavingPictures] = useState(false);
@@ -62,16 +63,34 @@ export function OfferDialog({ open, offer, defaults, onClose }) {
     .string()
     .trim()
     .refine((v) => v === "" || (/^\d+(\.\d{1,2})?$/.test(v) && Number(v) <= 99_999_999), t("offers.fields.priceInvalid"));
+  // Terms and conditions: points; empty ones are dropped when saving
+  const terms = z
+    .array(z.string())
+    .refine((list) => list.every((p) => p.trim().length <= 300), t("offers.fields.termTooLong", { max: 300 }))
+    .refine((list) => list.filter((p) => p.trim()).length <= 20, t("offers.fields.termsTooMany", { max: 20 }));
   const schema = z
     .object({
       partnerId: z.string().min(1, t("offers.fields.partnerRequired")),
-      categoryId: z.string().min(1, t("offers.fields.categoryRequired")),
-      titleEn: z.string().trim().min(1, t("validation.required")).max(120, t("validation.maxLength", { max: 120 })),
-      titleAr: z.string().trim().min(1, t("validation.required")).max(120, t("validation.maxLength", { max: 120 })),
-      descriptionEn: z.string().trim().max(2000, t("validation.maxLength", { max: 2000 })),
-      descriptionAr: z.string().trim().max(2000, t("validation.maxLength", { max: 2000 })),
-      termsEn: z.string().trim().max(2000, t("validation.maxLength", { max: 2000 })),
-      termsAr: z.string().trim().max(2000, t("validation.maxLength", { max: 2000 })),
+      titleEn: z
+        .string()
+        .trim()
+        .min(1, t("validation.required"))
+        .max(120, t("validation.maxLength", { max: 120 })),
+      titleAr: z
+        .string()
+        .trim()
+        .min(1, t("validation.required"))
+        .max(120, t("validation.maxLength", { max: 120 })),
+      descriptionEn: z
+        .string()
+        .trim()
+        .max(2000, t("validation.maxLength", { max: 2000 })),
+      descriptionAr: z
+        .string()
+        .trim()
+        .max(2000, t("validation.maxLength", { max: 2000 })),
+      termsEn: terms,
+      termsAr: terms,
       originalPrice: price,
       offerPrice: price,
       validFrom: z.string(),
@@ -81,15 +100,37 @@ export function OfferDialog({ open, offer, defaults, onClose }) {
       branchIds: z.array(z.string()),
     })
     .superRefine((v, ctx) => {
-      if (!v.allBranches && v.branchIds.length === 0) ctx.addIssue({ code: "custom", path: ["branchIds"], message: t("offers.fields.branchesRequired") });
+      if (!v.allBranches && v.branchIds.length === 0)
+        ctx.addIssue({
+          code: "custom",
+          path: ["branchIds"],
+          message: t("offers.fields.branchesRequired"),
+        });
       if ((v.originalPrice === "") !== (v.offerPrice === "")) {
-        ctx.addIssue({ code: "custom", path: [v.originalPrice === "" ? "originalPrice" : "offerPrice"], message: t("offers.fields.pricesBoth") });
+        ctx.addIssue({
+          code: "custom",
+          path: [v.originalPrice === "" ? "originalPrice" : "offerPrice"],
+          message: t("offers.fields.pricesBoth"),
+        });
       } else if (v.originalPrice !== "" && Number(v.originalPrice) <= 0) {
-        ctx.addIssue({ code: "custom", path: ["originalPrice"], message: t("offers.fields.priceInvalid") });
+        ctx.addIssue({
+          code: "custom",
+          path: ["originalPrice"],
+          message: t("offers.fields.priceInvalid"),
+        });
       } else if (v.originalPrice !== "" && Number(v.offerPrice) > Number(v.originalPrice)) {
-        ctx.addIssue({ code: "custom", path: ["offerPrice"], message: t("offers.fields.priceAboveOriginal") });
+        ctx.addIssue({
+          code: "custom",
+          path: ["offerPrice"],
+          message: t("offers.fields.priceAboveOriginal"),
+        });
       }
-      if (v.validFrom && v.validTo && v.validTo < v.validFrom) ctx.addIssue({ code: "custom", path: ["validTo"], message: t("offers.fields.datesInvalid") });
+      if (v.validFrom && v.validTo && v.validTo < v.validFrom)
+        ctx.addIssue({
+          code: "custom",
+          path: ["validTo"],
+          message: t("offers.fields.datesInvalid"),
+        });
     });
   const {
     register,
@@ -107,7 +148,6 @@ export function OfferDialog({ open, offer, defaults, onClose }) {
       offer
         ? {
             partnerId: offer.partner.id,
-            categoryId: offer.category?.id ?? "",
             titleEn: offer.titleEn,
             titleAr: offer.titleAr,
             descriptionEn: offer.descriptionEn,
@@ -128,20 +168,31 @@ export function OfferDialog({ open, offer, defaults, onClose }) {
     setGallery({ add: [], remove: [] });
   }, [open, offer, defaults, reset]);
 
-  const [original, offerPrice, chosenPartner, allBranches, branchIds] = watch(["originalPrice", "offerPrice", "partnerId", "allBranches", "branchIds"]);
+  const [original, offerPrice, chosenPartner, allBranches, branchIds, termsEn, termsAr] = watch([
+    "originalPrice",
+    "offerPrice",
+    "partnerId",
+    "allBranches",
+    "branchIds",
+    "termsEn",
+    "termsAr",
+  ]);
+  const termsProps = {
+    addLabel: t("offers.fields.addTerm"),
+    pointLabel: (n) => t("offers.fields.termPoint", { n }),
+    removeLabel: (n) => t("offers.fields.removeTerm", { n }),
+  };
   const savings = original !== "" && offerPrice !== "" && Number(offerPrice) <= Number(original) ? Number(original) - Number(offerPrice) : null;
 
-  // Partners and categories to choose from: active ones, plus the offer's current ones
+  // Partners to choose from: active ones, plus the offer's current one
   const partnerOptions = [...(partners ?? [])];
   if (offer && !partnerOptions.some((p) => p.id === offer.partner.id)) partnerOptions.unshift({ id: offer.partner.id, name: offer.partner.name });
-  const categoryOptions = (categories?.items ?? []).filter((c) => c.isShown || c.id === offer?.category?.id);
   // The chosen partner's open branches, plus any closed one the offer still has
   const branchOptions = [...(partners?.find((p) => p.id === chosenPartner)?.branches ?? [])];
   if (offer && chosenPartner === offer.partner.id) {
     for (const b of offer.branches) if (!branchOptions.some((o) => o.id === b.id)) branchOptions.push({ ...b, closed: true });
   }
-  const toggleBranch = (id) =>
-    setValue("branchIds", branchIds.includes(id) ? branchIds.filter((b) => b !== id) : [...branchIds, id], { shouldValidate: true });
+  const toggleBranch = (id) => setValue("branchIds", branchIds.includes(id) ? branchIds.filter((b) => b !== id) : [...branchIds, id], { shouldValidate: true });
 
   const close = () => {
     mutation.reset();
@@ -150,6 +201,8 @@ export function OfferDialog({ open, offer, defaults, onClose }) {
   const onSubmit = (values) => {
     const payload = {
       ...values,
+      termsEn: points(values.termsEn),
+      termsAr: points(values.termsAr),
       originalPrice: toPrice(values.originalPrice),
       offerPrice: toPrice(values.offerPrice),
       validFrom: values.validFrom || null,
@@ -160,9 +213,21 @@ export function OfferDialog({ open, offer, defaults, onClose }) {
       onSuccess: async (saved) => {
         setSavingPictures(true);
         try {
-          await savePicture({ ownerType: "offer", ownerId: saved.id, purpose: "cover", current: offer?.cover, choice: cover });
+          await savePicture({
+            ownerType: "offer",
+            ownerId: saved.id,
+            purpose: "cover",
+            current: offer?.cover,
+            choice: cover,
+          });
           for (const id of gallery.remove) await attachmentsService.remove(id);
-          for (const file of gallery.add) await attachmentsService.upload({ ownerType: "offer", ownerId: saved.id, purpose: "gallery", file });
+          for (const file of gallery.add)
+            await attachmentsService.upload({
+              ownerType: "offer",
+              ownerId: saved.id,
+              purpose: "gallery",
+              file,
+            });
           toast.success(t(offer ? "offers.editDialog.saved" : "offers.add.saved", { name: saved.title }));
           close();
         } catch (error) {
@@ -189,32 +254,34 @@ export function OfferDialog({ open, offer, defaults, onClose }) {
     >
       <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex max-h-[72vh] flex-col gap-4 overflow-y-auto pe-1">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={t("offers.fields.partner")} htmlFor="offer-partner" error={errors.partnerId?.message}>
-            <Select
-              id="offer-partner"
-              aria-invalid={!!errors.partnerId}
-              {...register("partnerId", { onChange: () => setValue("branchIds", []) })}
-            >
-              <option value="">{t("offers.fields.choosePartner")}</option>
-              {partnerOptions.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label={t("offers.fields.category")} htmlFor="offer-category" error={errors.categoryId?.message} hint={t("offers.fields.categoryHint")}>
-            <Select id="offer-category" aria-invalid={!!errors.categoryId} {...register("categoryId")}>
-              <option value="">{t("offers.fields.chooseCategory")}</option>
-              {categoryOptions.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {`${"— ".repeat(c.depth)}${c.icon && !c.iconSvg ? `${c.icon} ` : ""}${c.name}`}
-                </option>
-              ))}
-            </Select>
+          <Field
+            label={t("offers.fields.partner")}
+            htmlFor="offer-partner"
+            error={errors.partnerId?.message}
+            hint={t("offers.fields.partnerHint")}
+            className="sm:col-span-2"
+          >
+            {lockPartner ? (
+              <Input id="offer-partner" value={lockPartner.name} readOnly aria-readonly className="bg-paper text-muted cursor-default" />
+            ) : (
+              <Select id="offer-partner" aria-invalid={!!errors.partnerId} {...register("partnerId", { onChange: () => setValue("branchIds", []) })}>
+                <option value="">{t("offers.fields.choosePartner")}</option>
+                {partnerOptions.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </Select>
+            )}
           </Field>
           <Field label={t("offers.fields.titleEn")} htmlFor="offer-title-en" error={errors.titleEn?.message}>
-            <Input id="offer-title-en" dir="ltr" placeholder="Buy 1 All-You-Can-Eat Sushi, Get 1 Free" aria-invalid={!!errors.titleEn} {...register("titleEn")} />
+            <Input
+              id="offer-title-en"
+              dir="ltr"
+              placeholder="Buy 1 All-You-Can-Eat Sushi, Get 1 Free"
+              aria-invalid={!!errors.titleEn}
+              {...register("titleEn")}
+            />
           </Field>
           <Field label={t("offers.fields.titleAr")} htmlFor="offer-title-ar" error={errors.titleAr?.message}>
             <Input id="offer-title-ar" dir="rtl" lang="ar" aria-invalid={!!errors.titleAr} {...register("titleAr")} />
@@ -225,21 +292,44 @@ export function OfferDialog({ open, offer, defaults, onClose }) {
           <Field label={t("offers.fields.descriptionAr")} htmlFor="offer-desc-ar" error={errors.descriptionAr?.message}>
             <textarea id="offer-desc-ar" dir="rtl" lang="ar" rows={3} className={textarea} {...register("descriptionAr")} />
           </Field>
-          <Field label={t("offers.fields.termsEn")} htmlFor="offer-terms-en" error={errors.termsEn?.message}>
-            <textarea id="offer-terms-en" dir="ltr" rows={2} className={textarea} {...register("termsEn")} />
-          </Field>
-          <Field label={t("offers.fields.termsAr")} htmlFor="offer-terms-ar" error={errors.termsAr?.message}>
-            <textarea id="offer-terms-ar" dir="rtl" lang="ar" rows={2} className={textarea} {...register("termsAr")} />
-          </Field>
+          <PointsField
+            label={t("offers.fields.termsEn")}
+            hint={t("offers.fields.termsHint")}
+            value={termsEn}
+            onChange={(v) => setValue("termsEn", v, { shouldValidate: Boolean(errors.termsEn) })}
+            error={errors.termsEn?.message}
+            dir="ltr"
+            placeholder="Dine-in only"
+            {...termsProps}
+          />
+          <PointsField
+            label={t("offers.fields.termsAr")}
+            hint={t("offers.fields.termsHint")}
+            value={termsAr}
+            onChange={(v) => setValue("termsAr", v, { shouldValidate: Boolean(errors.termsAr) })}
+            error={errors.termsAr?.message}
+            dir="rtl"
+            lang="ar"
+            {...termsProps}
+          />
         </div>
 
         {chosenPartner && (
           <fieldset className="flex flex-col gap-2">
             <legend className="text-ink mb-1 text-sm font-medium">{t("offers.fields.where")}</legend>
             <label className="flex items-center gap-2.5 text-sm">
-              <input type="radio" className="size-4 accent-[var(--color-brand)]" checked={allBranches} onChange={() => setValue("allBranches", true, { shouldValidate: true })} />
+              <input
+                type="radio"
+                className="size-4 accent-[var(--color-brand)]"
+                checked={allBranches}
+                onChange={() => setValue("allBranches", true, { shouldValidate: true })}
+              />
               {t("offers.fields.allBranches")}
-              <span className="text-muted text-[13px]">{t("offers.fields.branchCount", { count: branchOptions.filter((b) => !b.closed).length })}</span>
+              <span className="text-muted text-[13px]">
+                {t("offers.fields.branchCount", {
+                  count: branchOptions.filter((b) => !b.closed).length,
+                })}
+              </span>
             </label>
             <label className="flex items-center gap-2.5 text-sm">
               <input
@@ -258,7 +348,10 @@ export function OfferDialog({ open, offer, defaults, onClose }) {
                   return (
                     <label
                       key={b.id}
-                      className={cn("flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-sm", on ? "border-brand bg-brand-soft/50" : "border-line")}
+                      className={cn(
+                        "flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-sm",
+                        on ? "border-brand bg-brand-soft/50" : "border-line",
+                      )}
                     >
                       <input type="checkbox" className="size-4 accent-[var(--color-brand)]" checked={on} onChange={() => toggleBranch(b.id)} />
                       {b.name}
@@ -288,7 +381,15 @@ export function OfferDialog({ open, offer, defaults, onClose }) {
             </Field>
             <div className="flex flex-col justify-end pb-2 text-sm">
               {savings !== null && (
-                <span className="text-success font-semibold">{t("offers.save", { amount: format.number(savings, { style: "currency", currency: "QAR", maximumFractionDigits: 2 }) })}</span>
+                <span className="text-success font-semibold">
+                  {t("offers.save", {
+                    amount: format.number(savings, {
+                      style: "currency",
+                      currency: "QAR",
+                      maximumFractionDigits: 2,
+                    }),
+                  })}
+                </span>
               )}
             </div>
           </div>

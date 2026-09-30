@@ -1,7 +1,8 @@
 import type { Locale } from "@/config/constants";
 import { AppError } from "@/lib/errors";
 import { picturesFor } from "@/lib/media";
-import { accessView } from "@/modules/categories/categories.service";
+import { isOpenNow, presentHours } from "@/lib/opening-hours";
+import { accessView, categoryRef } from "@/modules/categories/categories.service";
 import {
   findOffer,
   likeOffer,
@@ -10,6 +11,7 @@ import {
   listPartnerOffers,
   offerBranches,
   offerExists,
+  openPlaces,
   unlikeOffer,
   type BranchRow,
   type OfferRow,
@@ -28,7 +30,7 @@ const money = (v: string | null) => (v === null ? null : Number(v));
 const notFound = () => new AppError("OFFER_NOT_FOUND", "This offer isn't available anymore");
 
 /** Straight-line distance in km (haversine), to one decimal. */
-function distanceKm(from: { lat: number; lng: number }, lat: number, lng: number) {
+export function distanceKm(from: { lat: number; lng: number }, lat: number, lng: number) {
   const rad = Math.PI / 180;
   const dLat = (lat - from.lat) * rad;
   const dLng = (lng - from.lng) * rad;
@@ -40,8 +42,9 @@ function distanceKm(from: { lat: number; lng: number }, lat: number, lng: number
  * An offer's branches as the app shows them: nearest first when the member's location is known, and
  * the chosen one (`branchId`, e.g. from the card the member tapped) first of all.
  */
-function presentBranches(
+export function presentBranches(
   rows: BranchRow[],
+  access: Access,
   locale: Locale,
   near: Near,
   fallback: { phone: string | null; email: string | null },
@@ -50,6 +53,7 @@ function presentBranches(
   const branches = rows.map((b) => {
     const latitude = b.latitude === null ? null : Number(b.latitude);
     const longitude = b.longitude === null ? null : Number(b.longitude);
+    const phones = b.phones.length ? b.phones : fallback.phone ? [fallback.phone] : [];
     return {
       id: b.id,
       name: pick(b.name_en, b.name_ar, locale),
@@ -57,13 +61,21 @@ function presentBranches(
       /** The exact pin (null until one is set in the dashboard) */
       latitude,
       longitude,
-      /** "Call": the branch's, else the partner's */
-      phone: b.phone ?? fallback.phone,
+      /** "Call": the main number (the branch's first, else the partner's) */
+      phone: phones[0] ?? null,
+      /** Every number, main first (the branch's, else the partner's) */
+      phones,
       email: b.email ?? fallback.email,
+      /** Monday to Sunday: { day, name, isToday, closed, slots: [{ opens, closes }] }; null when not set */
+      openingHours: presentHours(b.opening_hours, locale),
+      /** Open right now (Qatar time, the server's clock); null when the hours aren't set */
+      isOpenNow: isOpenNow(b.opening_hours),
       /** km from the member (only when the app sent lat / lng and the branch has a pin) */
       distanceKm: near && latitude !== null && longitude !== null ? distanceKm(near, latitude, longitude) : null,
       /** Opens directions in Google Maps (or the phone's maps app); null without a pin */
       directionsUrl: latitude !== null && longitude !== null ? `https://www.google.com/maps/search/?api=1&query=${latitude},${longitude}` : null,
+      /** The partner's category or a sub-category of it */
+      category: categoryRef(access, b.category_id),
     };
   });
   if (near) branches.sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
@@ -72,24 +84,34 @@ function presentBranches(
   return branches;
 }
 
+/** Whether the app may show this offer: live, and an open branch (or its partner) in a shown category. */
+async function isVisible(row: OfferRow | null, access: Access): Promise<boolean> {
+  if (!row || !row.is_live) return false;
+  return (await openPlaces([row.id])).some((p) => p.category_id !== null && access.shown.get(p.category_id));
+}
+
 async function present(rows: OfferRow[], access: Access, locale: Locale, near: Near, detail = false, branchId: string | null = null) {
-  const [offerPictures, partnerPictures, branchRows] = await Promise.all([
+  const [offerPictures, partnerPictures, allBranchRows] = await Promise.all([
     picturesFor("offer", rows.map((r) => r.id)),
     picturesFor("partner", [...new Set(rows.map((r) => r.partner_id))]),
     offerBranches(rows.map((r) => r.id)),
   ]);
+  // Only branches in a shown category reach the app
+  const branchRows = allBranchRows.filter((b) => b.category_id !== null && access.shown.get(b.category_id));
   return rows.map((row) => {
-    const category = access.byId.get(row.category_id);
     const original = money(row.original_price);
     const price = money(row.offer_price);
     const pictures = offerPictures.get(row.id)!;
     const branches = presentBranches(
       branchRows.filter((b) => b.offer_id === row.id),
+      access,
       locale,
       near,
       { phone: row.partner_phone, email: row.partner_email },
       branchId,
     );
+    // Its category here: the shown branch's (a sub-category, or the partner's), else the partner's
+    const categoryId = branches[0] ? branchRows.find((b) => b.id === branches[0].id)!.category_id! : row.partner_category_id;
     const card = {
       id: row.id,
       title: pick(row.title_en, row.title_ar, locale),
@@ -104,7 +126,8 @@ async function present(rows: OfferRow[], access: Access, locale: Locale, near: N
       branch: branches[0] ?? null,
       /** How many branches it can be used at ("+2 more branches") */
       branchCount: branches.length,
-      category: category ? { id: category.id, name: access.nameOf(category) } : null,
+      /** The category of the branch shown (or the partner's): { id, name, icon, iconSvg } */
+      category: categoryRef(access, categoryId),
       originalPrice: original,
       offerPrice: price,
       /** "Save QR 139": original − offer price (null without prices) */
@@ -117,8 +140,8 @@ async function present(rows: OfferRow[], access: Access, locale: Locale, near: N
       isLiked: row.is_liked,
       /** Its category isn't in the member's plan (e.g. a Free member, or a plan that doesn't include it):
        * show "Unlock Offer", which leads to the plans in `availableOn` */
-      isLocked: access.isLocked(row.category_id),
-      availableOn: access.availableOn(row.category_id),
+      isLocked: categoryId ? access.isLocked(categoryId) : true,
+      availableOn: categoryId ? access.availableOn(categoryId) : [],
     };
     if (!detail) return card;
     // Details: `branches` holds every branch and its first one is the one shown, so no separate `branch`
@@ -126,16 +149,23 @@ async function present(rows: OfferRow[], access: Access, locale: Locale, near: N
     return {
       ...rest,
       description: pick(row.description_en, row.description_ar, locale),
-      terms: pick(row.terms_en, row.terms_ar, locale),
+      /** "Details & Exclusions": the terms, one point each (show as a bulleted list); [] when none */
+      terms: locale === "ar" && row.terms_ar.length ? row.terms_ar : row.terms_en,
       validFrom: row.valid_from,
-      categoryPath: category ? access.pathOf(category) : [],
-      partner: { ...card.partner, phone: row.partner_phone, email: row.partner_email },
+      categoryPath: categoryId && access.byId.get(categoryId) ? access.pathOf(access.byId.get(categoryId)!) : [],
+      /** menu: the partner's menu file ({ type: "pdf" | "image", url }) or null */
+      partner: { ...card.partner, phone: row.partner_phone, email: row.partner_email, menu: partnerPictures.get(row.partner_id)?.menu ?? null },
       /** Every branch it can be used at. The first is the one the page shows (the chosen one - branchId -,
        * else the nearest when the app sent lat / lng, else the first); the rest follow, nearest first */
       branches,
       gallery: pictures.gallery,
     };
   });
+}
+
+/** Offer cards (as in every list): for other modules, e.g. a partner's offers. */
+export function offerCards(rows: OfferRow[], access: Access, locale: Locale, near: Near) {
+  return present(rows, access, locale, near);
 }
 
 /** GET /categories/{id}/offers: live offers in the category and every category under it. */
@@ -158,8 +188,8 @@ export async function getCategoryOffers(memberId: string, categoryId: string, lo
 export async function getOffer(memberId: string, offerId: string, locale: Locale, near: Near = null, branchId: string | null = null) {
   const row = await findOffer(memberId, offerId);
   const access = await accessView(memberId, locale);
-  if (!row || !row.is_live || !access.shown.get(row.category_id)) throw notFound();
-  return (await present([row], access, locale, near, true, branchId))[0];
+  if (!(await isVisible(row, access))) throw notFound();
+  return (await present([row!], access, locale, near, true, branchId))[0];
 }
 
 /**
@@ -177,15 +207,15 @@ export async function getOfferMenu(
 ) {
   const row = await findOffer(memberId, offerId);
   const access = await accessView(memberId, locale);
-  if (!row || !row.is_live || !access.shown.get(row.category_id)) throw notFound();
-  const [current] = await present([row], access, locale, near, false, branchId);
+  if (!(await isVisible(row, access))) throw notFound();
+  const [current] = await present([row!], access, locale, near, false, branchId);
   // A list card (not details), so it has its single `branch`
   const branch = "branch" in current ? current.branch : null;
   // The whole list is [opened offer, ...others]; this page is a slice of it
   const start = (page - 1) * pageSize;
   const offset = Math.max(0, start - 1);
   const limit = page === 1 ? pageSize - 1 : pageSize;
-  const others = await listPartnerOffers(memberId, row.partner_id, row.id, branch?.id ?? null, access.visible.map((c) => c.id), offset, limit);
+  const others = await listPartnerOffers(memberId, row!.partner_id, row!.id, branch?.id ?? null, access.visible.map((c) => c.id), offset, limit);
   const items = [...(page === 1 ? [{ ...current, isOpened: true }] : []), ...(await present(others.rows, access, locale, near, false, branch?.id ?? null)).map((o) => ({ ...o, isOpened: false }))];
   const total = others.total + 1;
   return { branch, items, total, page, pageSize, hasMore: page * pageSize < total };
@@ -202,7 +232,7 @@ export async function getMyList(memberId: string, locale: Locale, page: number, 
 export async function addToMyList(memberId: string, offerId: string, locale: Locale) {
   const row = await findOffer(memberId, offerId);
   const access = await accessView(memberId, locale);
-  if (!row || !row.is_live || !access.shown.get(row.category_id)) throw notFound();
+  if (!(await isVisible(row, access))) throw notFound();
   await likeOffer(memberId, offerId);
   return { offerId, isLiked: true };
 }

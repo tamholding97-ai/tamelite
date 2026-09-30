@@ -22,6 +22,7 @@
     "db:status": "npm run db:status -w dashboard-api",
     "db:seed": "npm run db:seed -w dashboard-api",
     "db:seed:demo": "npm run db:seed:demo -w dashboard-api",
+    "db:seed:catalog": "npm run db:seed:catalog -w dashboard-api --",
     "db:up": "docker compose up -d postgres",
     "db:down": "docker compose down"
   },

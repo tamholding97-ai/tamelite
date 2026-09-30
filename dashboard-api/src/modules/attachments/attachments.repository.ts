@@ -1,7 +1,7 @@
 import { db, queryOne, queryRows, type Queryable } from "@/lib/db";
 
 export type OwnerType = "category" | "offer" | "partner";
-export type Purpose = "cover" | "gallery" | "logo";
+export type Purpose = "cover" | "gallery" | "logo" | "menu";
 
 export interface AttachmentRow {
   id: string;
@@ -77,8 +77,8 @@ export function insertAttachment(
     originalName: string;
     mimeType: string;
     sizeBytes: number;
-    width: number;
-    height: number;
+    width: number | null;
+    height: number | null;
     storage: string;
     storageKey: string;
     variants: AttachmentRow["variants"];

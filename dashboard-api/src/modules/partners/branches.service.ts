@@ -1,9 +1,12 @@
 import type { Locale } from "@/config/constants";
+import { isOpenNow, qatarNow } from "@/lib/opening-hours";
 import { AppError } from "@/lib/errors";
+import { categoryLookup } from "@/modules/categories/categories.service";
 import { isUuid } from "@/utils/validation";
 import { findBranch, insertBranch, listBranches, updateBranch, type BranchRow, type BranchValues } from "./branches.repository";
 import type { CreateBranchBody, UpdateBranchBody } from "./branches.validation";
 import { findPartner } from "./partners.repository";
+import { checkCategory } from "./partners.service";
 
 // Branches: a partner's places, each with its map pin. Never deleted: a closed branch becomes
 // inactive (offers limited to it stop showing there; an offer left with no active branch is hidden).
@@ -13,7 +16,18 @@ const coordinate = (v: string | null) => (v === null ? null : Number(v));
 // Roughly Qatar, to warn about a pin placed far away (e.g. latitude and longitude swapped)
 const QATAR = { minLat: 24.4, maxLat: 26.3, minLng: 50.6, maxLng: 51.8 };
 
-export function presentBranch(row: BranchRow, locale: Locale) {
+type Lookup = Awaited<ReturnType<typeof categoryLookup>>;
+
+/** A branch is in its partner's category or a sub-category of it (and it must be shown). */
+async function checkBranchCategory(partnerCategoryId: string, categoryId: string, locale: Locale) {
+  const categories = await categoryLookup(locale);
+  checkCategory(categories, categoryId);
+  if (!categories.subtree(partnerCategoryId).includes(categoryId)) {
+    throw new AppError("BRANCH_CATEGORY_OUTSIDE_PARTNER", "A branch can only be in its partner's category or a sub-category of it");
+  }
+}
+
+export function presentBranch(row: BranchRow, locale: Locale, categories: Lookup) {
   const latitude = coordinate(row.latitude);
   const longitude = coordinate(row.longitude);
   return {
@@ -32,8 +46,17 @@ export function presentBranch(row: BranchRow, locale: Locale) {
     /** The pin is outside Qatar: probably a mistake */
     outsideQatar:
       latitude !== null && longitude !== null && (latitude < QATAR.minLat || latitude > QATAR.maxLat || longitude < QATAR.minLng || longitude > QATAR.maxLng),
-    phone: row.phone,
+    /** In order; the first is the main one */
+    phones: row.phones,
     email: row.email,
+    /** 7 days (1 = Monday), each with its time ranges (none = closed); null = not set */
+    openingHours: row.opening_hours,
+    /** Open right now (Qatar time); null when the hours aren't set */
+    isOpenNow: isOpenNow(row.opening_hours),
+    /** Today in Qatar (1 = Monday), to highlight it in the week */
+    today: qatarNow().day,
+    /** The partner's category or a sub-category of it ({ id, name, path, isShown }) */
+    category: categories.present(row.category_id),
     isActive: row.status === "active",
     /** Active offers limited to this branch (offers for all branches aren't counted) */
     offerCount: row.offer_count,
@@ -44,18 +67,24 @@ export type Branch = ReturnType<typeof presentBranch>;
 
 export async function getBranches(partnerId: string, locale: Locale) {
   if (!isUuid(partnerId) || !(await findPartner(partnerId))) throw new AppError("PARTNER_NOT_FOUND", "Partner not found");
-  return (await listBranches([partnerId])).map((row) => presentBranch(row, locale));
+  const [rows, categories] = await Promise.all([listBranches([partnerId]), categoryLookup(locale)]);
+  return rows.map((row) => presentBranch(row, locale, categories));
 }
 
 async function getBranch(id: string, locale: Locale) {
   const row = await findBranch(id);
   if (!row) throw new AppError("BRANCH_NOT_FOUND", "Branch not found");
-  return presentBranch(row, locale);
+  return presentBranch(row, locale, await categoryLookup(locale));
 }
 
 export async function addBranch(partnerId: string, input: CreateBranchBody, userId: string, locale: Locale) {
-  if (!isUuid(partnerId) || !(await findPartner(partnerId))) throw new AppError("PARTNER_NOT_FOUND", "Partner not found");
-  return getBranch(await insertBranch(partnerId, input, userId), locale);
+  const partner = isUuid(partnerId) ? await findPartner(partnerId) : null;
+  if (!partner) throw new AppError("PARTNER_NOT_FOUND", "Partner not found");
+  // The partner's category, or a sub-category of it
+  if (!partner.category_id) throw new AppError("PARTNER_NO_CATEGORY", "Set the partner's category first");
+  const categoryId = input.categoryId ?? partner.category_id;
+  if (input.categoryId) await checkBranchCategory(partner.category_id, input.categoryId, locale);
+  return getBranch(await insertBranch(partnerId, { ...input, categoryId }, userId), locale);
 }
 
 export async function editBranch(partnerId: string, id: string, changes: UpdateBranchBody, userId: string, locale: Locale) {
@@ -68,10 +97,17 @@ export async function editBranch(partnerId: string, id: string, changes: UpdateB
     addressAr: changes.addressAr ?? current.address_ar,
     latitude: changes.latitude !== undefined ? changes.latitude : coordinate(current.latitude),
     longitude: changes.longitude !== undefined ? changes.longitude : coordinate(current.longitude),
-    phone: changes.phone !== undefined ? changes.phone : current.phone,
+    phones: changes.phones ?? current.phones,
+    openingHours: changes.openingHours !== undefined ? changes.openingHours : current.opening_hours,
     email: changes.email !== undefined ? changes.email : current.email,
+    categoryId: changes.categoryId ?? current.category_id,
     isActive: changes.isActive ?? current.status === "active",
   };
+  if (changes.categoryId && changes.categoryId !== current.category_id) {
+    const partner = await findPartner(partnerId);
+    if (!partner?.category_id) throw new AppError("PARTNER_NO_CATEGORY", "Set the partner's category first");
+    await checkBranchCategory(partner.category_id, changes.categoryId, locale);
+  }
   await updateBranch(id, values, userId);
   return getBranch(id, locale);
 }

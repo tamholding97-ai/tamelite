@@ -12,6 +12,7 @@
     "db:status": "node scripts/db.mjs status",
     "db:seed": "node scripts/db.mjs seed",
     "db:seed:demo": "node scripts/db.mjs seed --demo",
+    "db:seed:catalog": "node --experimental-strip-types --no-warnings scripts/seed-catalog.mjs",
     "db:reset": "node scripts/db.mjs reset",
     "test": "node --test \"tests/**/*.test.mjs\""
   },

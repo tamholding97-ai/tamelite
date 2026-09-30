@@ -6,34 +6,69 @@ export interface PartnerRow {
   id: string;
   name_en: string;
   name_ar: string;
+  category_id: string | null;
   phone: string | null;
   email: string | null;
   status: "active" | "inactive";
   offer_count: number;
+  branch_count: number;
   created_at: Date;
   updated_at: Date;
 }
 
-const SELECT = `SELECT p.id, p.name_en, p.name_ar, p.phone, p.email, p.status, p.created_at, p.updated_at,
-                       (SELECT count(*)::int FROM offers o WHERE o.partner_id = p.id AND o.status = 'active') AS offer_count
+const SELECT = `SELECT p.id, p.name_en, p.name_ar, p.category_id, p.phone, p.email, p.status, p.created_at, p.updated_at,
+                       (SELECT count(*)::int FROM offers o WHERE o.partner_id = p.id AND o.status = 'active') AS offer_count,
+                       (SELECT count(*)::int FROM partner_branches b WHERE b.partner_id = p.id AND b.status = 'active') AS branch_count
                 FROM partners p`;
 
-export async function listPartners(filters: ListPartnersQuery) {
+const SORT_SQL: Record<ListPartnersQuery["sortBy"], string> = {
+  name: "lower(p.name_en)",
+  category: "(SELECT lower(c.name_en) FROM categories c WHERE c.id = p.category_id)",
+  branches: "branch_count",
+  offers: "offer_count",
+  createdAt: "p.created_at",
+};
+
+/** `categoryIds`: the chosen category and everything under it (the partner, or one of its branches, in it). */
+export async function listPartners(filters: ListPartnersQuery, categoryIds: string[] | null) {
   const values: unknown[] = [filters.status];
   const where = ["p.status = $1"];
-  if (filters.search) {
-    values.push(likePattern(filters.search));
-    const i = values.length;
-    // By name, or a branch's name or address
-    where.push(`(p.name_en ILIKE $${i} OR p.name_ar ILIKE $${i} OR EXISTS (
-      SELECT 1 FROM partner_branches b WHERE b.partner_id = p.id
-        AND (b.name_en ILIKE $${i} OR b.name_ar ILIKE $${i} OR b.address_en ILIKE $${i} OR b.address_ar ILIKE $${i})))`);
+  const push = (value: unknown) => {
+    values.push(value);
+    return values.length;
+  };
+  if (filters.name) {
+    const i = push(likePattern(filters.name));
+    where.push(`(p.name_en ILIKE $${i} OR p.name_ar ILIKE $${i})`);
+  }
+  if (filters.branch) {
+    const i = push(likePattern(filters.branch));
+    where.push(`EXISTS (SELECT 1 FROM partner_branches b WHERE b.partner_id = p.id
+      AND (b.name_en ILIKE $${i} OR b.name_ar ILIKE $${i} OR b.address_en ILIKE $${i} OR b.address_ar ILIKE $${i}))`);
+  }
+  if (filters.email) {
+    const i = push(likePattern(filters.email));
+    where.push(`(p.email ILIKE $${i} OR EXISTS (SELECT 1 FROM partner_branches b WHERE b.partner_id = p.id AND b.email ILIKE $${i}))`);
+  }
+  // The partner's phone or a branch's, matched on digits ("4444 0000" finds "+974 4444 0000")
+  const digits = filters.phone?.replace(/\D/g, "");
+  if (digits) {
+    const i = push(`%${digits}%`);
+    where.push(`(regexp_replace(COALESCE(p.phone, ''), '\\D', '', 'g') LIKE $${i} OR EXISTS (SELECT 1 FROM partner_branches b, unnest(b.phones) AS ph
+      WHERE b.partner_id = p.id AND regexp_replace(ph, '\\D', '', 'g') LIKE $${i}))`);
+  }
+  if (categoryIds) {
+    const i = push(categoryIds);
+    where.push(`(p.category_id = ANY($${i}::uuid[]) OR EXISTS (SELECT 1 FROM partner_branches b WHERE b.partner_id = p.id AND b.category_id = ANY($${i}::uuid[])))`);
   }
   const whereSql = `WHERE ${where.join(" AND ")}`;
   const total = await queryOne<{ count: number }>(`SELECT count(*)::int AS count FROM partners p ${whereSql}`, values);
   values.push(filters.pageSize, (filters.page - 1) * filters.pageSize);
+  const dir = filters.sortDir === "desc" ? "DESC" : "ASC";
   const rows = await queryRows<PartnerRow>(
-    `${SELECT} ${whereSql} ORDER BY lower(p.name_en), p.id LIMIT $${values.length - 1} OFFSET $${values.length}`,
+    `${SELECT} ${whereSql}
+     ORDER BY ${SORT_SQL[filters.sortBy]} ${dir} NULLS LAST, lower(p.name_en), p.id
+     LIMIT $${values.length - 1} OFFSET $${values.length}`,
     values,
   );
   return { rows, total: total?.count ?? 0 };
@@ -52,19 +87,19 @@ export function findPartner(id: string, q: Queryable = db) {
 
 /** Active partners, for choosing one on an offer. */
 export function partnerOptions() {
-  return queryRows<{ id: string; name_en: string; name_ar: string }>(
-    `SELECT id, name_en, name_ar FROM partners WHERE status = 'active' ORDER BY lower(name_en)`,
+  return queryRows<{ id: string; name_en: string; name_ar: string; category_id: string | null }>(
+    `SELECT id, name_en, name_ar, category_id FROM partners WHERE status = 'active' ORDER BY lower(name_en)`,
   );
 }
 
 export async function insertPartner(
-  values: { nameEn: string; nameAr: string; phone: string | null; email: string | null; isActive: boolean },
+  values: { nameEn: string; nameAr: string; categoryId: string; phone: string | null; email: string | null; isActive: boolean },
   userId: string,
 ) {
   const row = await queryOne<{ id: string }>(
-    `INSERT INTO partners (name_en, name_ar, phone, email, status, created_by, updated_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $6) RETURNING id`,
-    [values.nameEn, values.nameAr, values.phone, values.email, values.isActive ? "active" : "inactive", userId],
+    `INSERT INTO partners (name_en, name_ar, category_id, phone, email, status, created_by, updated_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $7) RETURNING id`,
+    [values.nameEn, values.nameAr, values.categoryId, values.phone, values.email, values.isActive ? "active" : "inactive", userId],
   );
   return row!.id;
 }
@@ -72,10 +107,19 @@ export async function insertPartner(
 const COLUMNS: Record<string, string> = {
   nameEn: "name_en",
   nameAr: "name_ar",
+  categoryId: "category_id",
   phone: "phone",
   email: "email",
   status: "status",
 };
+
+/** Branches whose category isn't inside `categoryIds` (the partner's new category and everything under it) move to `categoryId`. */
+export async function moveBranchesInto(partnerId: string, categoryId: string, categoryIds: string[]) {
+  await db.query(
+    `UPDATE partner_branches SET category_id = $2 WHERE partner_id = $1 AND (category_id IS NULL OR NOT (category_id = ANY($3::uuid[])))`,
+    [partnerId, categoryId, categoryIds],
+  );
+}
 
 export async function updatePartner(id: string, changes: Record<string, unknown>, userId: string) {
   const sets: string[] = [];

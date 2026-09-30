@@ -242,17 +242,9 @@ export function CategoryDialog({ open, mode = "sub", category, parentId, data, o
               {items
                 .filter((main) => main.depth === 0 && (main.isActive || main.id === category?.parentId))
                 .map((main) => (
-                  <optgroup key={main.id} label={`${main.icon ? `${main.icon} ` : ""}${main.name}`}>
-                    <option value={main.id}>{t("categories.fields.directlyUnder", { name: main.name })}</option>
-                    {items
-                      .filter((i) => isUnder(i, main.id, items))
-                      .filter((i) => i.allowsChildren && (i.isActive || i.id === category?.parentId) && !blocked.has(i.id))
-                      .map((i) => (
-                        <option key={i.id} value={i.id}>
-                          {`${"\u2014 ".repeat(i.depth)}${i.icon ? `${i.icon} ` : ""}${i.name}`}
-                        </option>
-                      ))}
-                  </optgroup>
+                  <option key={main.id} value={main.id}>
+                    {main.name}
+                  </option>
                 ))}
             </Select>
           </Field>
@@ -337,15 +329,6 @@ export function CategoryDialog({ open, mode = "sub", category, parentId, data, o
           <p className="text-muted text-[13px]">{t("categories.fields.accessHint")}</p>
         </fieldset>
 
-        {mode === "sub" && (
-          <label className="flex items-start gap-2.5 text-sm">
-            <input type="checkbox" className="mt-0.5 size-4 accent-[var(--color-brand)]" {...register("allowsChildren")} />
-            <span>
-              {t("categories.fields.allowsChildren")}
-              <span className="text-muted block text-[13px]">{t("categories.fields.allowsChildrenHint")}</span>
-            </span>
-          </label>
-        )}
         <label className="flex items-center gap-2.5 text-sm">
           <input type="checkbox" className="size-4 accent-[var(--color-brand)]" {...register("isActive")} />
           {t("categories.fields.isActive")}

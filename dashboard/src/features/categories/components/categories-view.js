@@ -2,39 +2,42 @@
 
 import { useMemo, useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
-import { AlertCircle, ArrowDown, ArrowUp, FolderTree, Pencil, Plus, PowerOff, RotateCcw } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowUp, ChevronRight, FolderTree, Pencil, Plus, PowerOff, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
 import { Panel } from "@/components/ui/panel";
+import { DragHandle, useRowDrag } from "@/components/ui/row-drag";
 import { Spinner } from "@/components/ui/spinner";
 import { StateMessage } from "@/components/ui/state-message";
 import { StatusTabs } from "@/components/ui/status-tabs";
 import { Table, Td, Th } from "@/components/ui/table";
 import { useErrorMessage } from "@/hooks/use-error-message";
-import { Link } from "@/i18n/navigation";
+import { Link, useRouter } from "@/i18n/navigation";
 import { useAuth } from "@/features/auth/auth-provider";
-import { useCategories, useDeactivateCategory, useReorderCategories, useTopScreens, useUpdateCategory } from "../hooks/use-categories";
+import { useCategories, useReorderCategories, useTopScreens, useUpdateCategory } from "../hooks/use-categories";
 import { CategoryDialog } from "./category-dialog";
 import { CategoryTile, descendants, PlansCell, UsageCell } from "./category-cells";
+import { DeactivateCategoryDialog } from "./deactivate-category-dialog";
+
+/** A click on the row opens the category, except on its buttons and links. */
+const isControl = (e) => Boolean(e.target.closest("button, a, [role=img]"));
 
 /**
- * Categories: the main (top-level) categories. Sub-categories are managed in the Sub-categories
- * menu. Each one is open to every plan or fewer; members' most-opened ones come first in the app.
- * "Delete" makes a category inactive (with everything under it); nothing is removed.
+ * Categories: the main categories. Click one to open it (its sub-categories, details and actions).
+ * Drag rows (or use the arrows) to set the order. "Delete" makes a category inactive; nothing is removed.
  */
 export function CategoriesView() {
   const t = useTranslations();
   const format = useFormatter();
   const errorMessage = useErrorMessage();
+  const router = useRouter();
   const { can } = useAuth();
   const canManage = can("categories.manage");
   const { data, isPending, isError, error, refetch } = useCategories();
   const { data: screens } = useTopScreens();
   const update = useUpdateCategory();
-  const deactivate = useDeactivateCategory();
   const reorder = useReorderCategories();
 
   const [tab, setTab] = useState("active");
@@ -48,32 +51,32 @@ export function CategoriesView() {
   const inactive = mains.filter((c) => !c.isActive);
   const subCount = (c) => descendants(c.id, items).filter((d) => d.isActive).length;
 
-  // Swap with the next active main category above / below
+  // New order of the active main categories (inactive ones keep their place after them)
+  const saveOrder = (activeIds) =>
+    reorder.mutate(
+      { parentId: null, ids: [...activeIds, ...inactive.map((c) => c.id)] },
+      { onError: (err) => toast.error(errorMessage(err)) },
+    );
+  const drag = useRowDrag(
+    active.map((c) => c.id),
+    saveOrder,
+    { disabled: !canManage || tab !== "active" || reorder.isPending },
+  );
   const move = (c, step) => {
-    const shownIds = active.map((s) => s.id);
-    const target = shownIds[shownIds.indexOf(c.id) + step];
-    if (!target) return;
-    const ids = mains.map((s) => s.id);
+    const ids = active.map((s) => s.id);
     const i = ids.indexOf(c.id);
-    const j = ids.indexOf(target);
-    [ids[i], ids[j]] = [ids[j], ids[i]];
-    reorder.mutate({ parentId: null, ids }, { onError: (err) => toast.error(errorMessage(err)) });
+    if (!ids[i + step]) return;
+    [ids[i], ids[i + step]] = [ids[i + step], ids[i]];
+    saveOrder(ids);
   };
   const activate = (c) =>
     update.mutate(
       { id: c.id, isActive: true },
       { onSuccess: () => toast.success(t("categories.activated", { name: c.name })), onError: (err) => toast.error(errorMessage(err)) },
     );
-  const runDeactivate = () =>
-    deactivate.mutate(confirm.id, {
-      onSuccess: () => {
-        toast.success(t("categories.deactivateDialog.done", { name: confirm.name }));
-        setConfirm(null);
-      },
-      onError: (err) => toast.error(errorMessage(err)),
-    });
 
   const list = tab === "active" ? active : inactive;
+  const canDrag = canManage && tab === "active";
 
   return (
     <>
@@ -146,31 +149,47 @@ export function CategoriesView() {
             <StateMessage icon={FolderTree} title={t("categories.emptyInactive")} description={t("categories.emptyInactiveHint")} />
           )
         ) : (
-          <Table className="min-w-[820px]">
+          <Table className="min-w-[860px]">
             <thead>
               <tr>
+                {canDrag && (
+                  <Th className="w-px">
+                    <span className="sr-only">{t("common.dragToReorder")}</span>
+                  </Th>
+                )}
                 <Th>{t("categories.columns.category")}</Th>
                 <Th>{t("categories.columns.plans")}</Th>
                 <Th className="text-end">{t("categories.columns.subCategories")}</Th>
                 <Th className="text-end">{t("categories.columns.opens")}</Th>
-                {canManage && (
-                  <Th className="w-px">
-                    <span className="sr-only">{t("common.actions")}</span>
-                  </Th>
-                )}
+                <Th className="w-px">
+                  <span className="sr-only">{t("common.actions")}</span>
+                </Th>
               </tr>
             </thead>
             <tbody>
               {list.map((c) => {
                 const index = active.findIndex((s) => s.id === c.id);
+                const { className: dragClass, ...dragRow } = canDrag ? drag.rowProps(c.id) : { className: "" };
                 return (
-                  <tr key={c.id} className="hover:bg-paper/50">
+                  <tr
+                    key={c.id}
+                    {...dragRow}
+                    onClick={(e) => !isControl(e) && router.push(`/categories/${c.id}`)}
+                    className={`hover:bg-brand-soft/25 cursor-pointer transition-colors ${dragClass}`}
+                  >
+                    {canDrag && (
+                      <Td className="pe-0">
+                        <DragHandle {...drag.handleProps(c.id)} label={t("categories.dragLabel", { name: c.name })} disabled={reorder.isPending} />
+                      </Td>
+                    )}
                     <Td>
                       <div className="flex items-center gap-2.5">
                         <CategoryTile category={c} />
                         <div className="min-w-0">
                           <p className="flex items-center gap-2 font-medium">
-                            {c.name}
+                            <Link href={`/categories/${c.id}`} className="hover:text-brand hover:underline">
+                              {c.name}
+                            </Link>
                             {!c.isActive && (
                               <Badge tone="neutral" dot>
                                 {t("categories.inactive")}
@@ -185,17 +204,17 @@ export function CategoriesView() {
                       <PlansCell category={c} planCount={planCount} />
                     </Td>
                     <Td className="text-end tabular-nums">
-                      <Link href={`/sub-categories?main=${c.id}`} className="text-brand hover:underline">
+                      <span className="bg-brand-soft/60 text-brand-strong inline-grid min-w-7 place-items-center rounded-full px-2 py-0.5 text-xs font-semibold">
                         {format.number(subCount(c))}
-                      </Link>
+                      </span>
                     </Td>
                     <Td className="text-end whitespace-nowrap tabular-nums">
                       <UsageCell category={c} />
                     </Td>
-                    {canManage && (
-                      <Td>
-                        <div className="flex justify-end gap-0.5">
-                          {c.isActive ? (
+                    <Td>
+                      <div className="flex items-center justify-end gap-0.5">
+                        {canManage &&
+                          (c.isActive ? (
                             <>
                               <Button
                                 variant="ghost"
@@ -234,10 +253,10 @@ export function CategoriesView() {
                                 <RotateCcw className="size-4" />
                               </Button>
                             </>
-                          )}
-                        </div>
-                      </Td>
-                    )}
+                          ))}
+                        <ChevronRight className="text-muted ms-1 size-4 rtl:rotate-180" aria-hidden />
+                      </div>
+                    </Td>
                   </tr>
                 );
               })}
@@ -256,25 +275,7 @@ export function CategoriesView() {
           onClose={() => setDialog(null)}
         />
       )}
-
-      {confirm && (
-        <Dialog
-          open
-          onClose={() => setConfirm(null)}
-          title={t("categories.deactivateDialog.title", { name: confirm.name })}
-          description={t("categories.deactivateDialog.body", { count: descendants(confirm.id, items).filter((d) => d.isActive).length })}
-          closeLabel={t("common.close")}
-        >
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setConfirm(null)} disabled={deactivate.isPending}>
-              {t("common.cancel")}
-            </Button>
-            <Button variant="danger" onClick={runDeactivate} loading={deactivate.isPending}>
-              {t("categories.deactivateDialog.submit")}
-            </Button>
-          </div>
-        </Dialog>
-      )}
+      <DeactivateCategoryDialog category={confirm} items={items} onClose={() => setConfirm(null)} />
     </>
   );
 }

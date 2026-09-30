@@ -3,12 +3,14 @@
 import { useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { AlertCircle, Heart, ImageOff, Pencil, Percent, Plus, PowerOff, RotateCcw, Search } from "lucide-react";
+import { AlertCircle, Heart, ImageOff, Pencil, Percent, Plus, PowerOff, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
+import { CategorySelect } from "@/components/ui/category-select";
+import { Field } from "@/components/ui/field";
+import { FilterPanel, FiltersButton, useFilters } from "@/components/ui/filter-panel";
 import { Input, Select } from "@/components/ui/input";
 import { Pagination, usePagination } from "@/components/ui/pagination";
 import { Panel } from "@/components/ui/panel";
@@ -17,23 +19,25 @@ import { Spinner } from "@/components/ui/spinner";
 import { StateMessage } from "@/components/ui/state-message";
 import { StatusTabs } from "@/components/ui/status-tabs";
 import { Table, Td, Th } from "@/components/ui/table";
-import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useErrorMessage } from "@/hooks/use-error-message";
 import { useCategories } from "@/features/categories/hooks/use-categories";
 import { usePartnerOptions } from "@/features/partners/hooks/use-partners";
-import { useDeactivateOffer, useOffers, useUpdateOffer } from "../hooks/use-offers";
+import { useOffers, useUpdateOffer } from "../hooks/use-offers";
+import { DeactivateOfferDialog } from "./deactivate-offer-dialog";
 import { OfferDialog } from "./offer-dialog";
 
 /** Live in the app, or why not (ended, starts later, partner / category off). */
-function OfferState({ offer }) {
+export function OfferState({ offer }) {
   const t = useTranslations("offers.state");
   if (offer.isExpired) return <Badge tone="neutral" dot>{t("ended")}</Badge>;
   if (!offer.isActive) return <Badge tone="neutral" dot>{t("inactive")}</Badge>;
   if (offer.isUpcoming) return <Badge tone="brand" dot>{t("upcoming")}</Badge>;
   if (!offer.partner.isActive) return <Badge tone="warning" dot>{t("partnerOff")}</Badge>;
-  if (!offer.category?.isShown) return <Badge tone="warning" dot>{t("categoryOff")}</Badge>;
+  if (!offer.categories.some((c) => c.isShown)) return <Badge tone="warning" dot>{t("categoryOff")}</Badge>;
   return <Badge tone="success" dot>{t("live")}</Badge>;
 }
+
+const NO_FILTERS = { search: "", partnerId: "", categoryId: "" };
 
 /**
  * Offers & Discounts: every offer with its partner, category, prices and dates. Active / inactive
@@ -45,15 +49,15 @@ export function OffersView() {
   const errorMessage = useErrorMessage();
   const params = useSearchParams();
   const [tab, setTab] = useState("active");
-  const [search, setSearch] = useState("");
-  const [categoryId, setCategoryId] = useState(params.get("category") ?? "");
-  const [partnerId, setPartnerId] = useState(params.get("partner") ?? "");
   const [sort, setSort] = useState({ by: "createdAt", dir: "desc" });
-  const debounced = useDebouncedValue(search);
   const { page, setPage, pageSize, setPageSize, resetPage } = usePagination("offers", 20);
+  // Opened from a partner or a category: start filtered by it
+  const filters = useFilters({ ...NO_FILTERS, categoryId: params.get("category") ?? "", partnerId: params.get("partner") ?? "" }, { onChange: resetPage });
+  const f = filters.filters;
+  const { search, categoryId, partnerId } = filters.applied;
   const { data, isPending, isError, error, isFetching, refetch } = useOffers({
     status: tab,
-    search: debounced || undefined,
+    search: search || undefined,
     categoryId: categoryId || undefined,
     partnerId: partnerId || undefined,
     page,
@@ -64,22 +68,17 @@ export function OffersView() {
   const { data: categories } = useCategories();
   const { data: partners } = usePartnerOptions();
   const update = useUpdateOffer();
-  const deactivate = useDeactivateOffer();
   const [editing, setEditing] = useState(undefined); // undefined = closed, null = new, object = edit
   const [confirm, setConfirm] = useState(null);
-  // A new offer starts in the category / partner being looked at (one object, so the form isn't reset while typing)
-  const defaults = useMemo(() => ({ categoryId, partnerId }), [categoryId, partnerId]);
+  // A new offer starts with the partner being looked at (one object, so the form isn't reset while typing)
+  const defaults = useMemo(() => ({ partnerId: partnerId ?? "" }), [partnerId]);
 
   const money = (amount, currency) => format.number(amount, { style: "currency", currency, maximumFractionDigits: 2 });
   const onSort = (column) => {
     setSort((current) => ({ by: column, dir: current.by === column && current.dir === "desc" ? "asc" : "desc" }));
     resetPage();
   };
-  const filter = (set) => (e) => {
-    set(e.target.value);
-    resetPage();
-  };
-  const filtered = Boolean(debounced || categoryId || partnerId);
+  const filtered = filters.activeCount > 0;
 
   const activate = (offer) => {
     // An ended offer needs a new end date first
@@ -92,14 +91,6 @@ export function OffersView() {
       { onSuccess: () => toast.success(t("offers.activated", { name: offer.title })), onError: (err) => toast.error(errorMessage(err)) },
     );
   };
-  const runDeactivate = () =>
-    deactivate.mutate(confirm.id, {
-      onSuccess: () => {
-        toast.success(t("offers.deactivateDialog.done", { name: confirm.title }));
-        setConfirm(null);
-      },
-      onError: (err) => toast.error(errorMessage(err)),
-    });
 
   return (
     <>
@@ -127,51 +118,44 @@ export function OffersView() {
               label: data ? `${t(`offers.${value}`)} (${format.number(data.counts[value])})` : t(`offers.${value}`),
             }))}
           />
-          {isFetching && !isPending && <Spinner />}
-        </div>
-        <div className="border-line flex flex-wrap items-center gap-3 border-b px-5 py-3">
-          <div className="relative min-w-56 flex-1">
-            <Search className="text-muted pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2" aria-hidden />
-            <Input
-              type="search"
-              value={search}
-              onChange={filter(setSearch)}
-              placeholder={t("offers.search")}
-              aria-label={t("offers.search")}
-              className="ps-9"
-            />
+          <div className="ms-auto flex items-center gap-3">
+            {isFetching && !isPending && <Spinner />}
+            <FiltersButton open={filters.open} onToggle={filters.toggle} count={filters.activeCount} controls="offer-filters" />
           </div>
-          <Select value={categoryId} onChange={filter(setCategoryId)} aria-label={t("offers.columns.category")} className="w-auto min-w-48">
-            <option value="">{t("offers.allCategories")}</option>
-            {(categories?.items ?? []).map((c) => (
-              <option key={c.id} value={c.id}>
-                {`${"— ".repeat(c.depth)}${c.name}`}
-              </option>
-            ))}
-          </Select>
-          <Select value={partnerId} onChange={filter(setPartnerId)} aria-label={t("offers.columns.partner")} className="w-auto min-w-44">
-            <option value="">{t("offers.allPartners")}</option>
-            {(partners ?? []).map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </Select>
-          {filtered && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setSearch("");
-                setCategoryId("");
-                setPartnerId("");
-                resetPage();
-              }}
-            >
-              {t("offers.clearFilters")}
-            </Button>
-          )}
         </div>
+        <FilterPanel
+          id="offer-filters"
+          open={filters.open}
+          onClear={() => {
+            filters.clear();
+            filters.set("categoryId")({ target: { value: "" } });
+            filters.set("partnerId")({ target: { value: "" } });
+          }}
+          canClear={filtered}
+        >
+          <Field label={t("offers.filters.title")} htmlFor="of-search">
+            <Input id="of-search" type="search" value={f.search} onChange={filters.set("search")} placeholder={t("offers.search")} />
+          </Field>
+          <Field label={t("offers.columns.partner")} htmlFor="of-partner">
+            <Select id="of-partner" value={f.partnerId} onChange={filters.set("partnerId")}>
+              <option value="">{t("offers.allPartners")}</option>
+              {(partners ?? []).map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label={t("offers.columns.category")} htmlFor="of-category">
+            <CategorySelect
+              id="of-category"
+              items={categories?.items ?? []}
+              value={f.categoryId}
+              onChange={(value) => filters.set("categoryId")({ target: { value } })}
+              anyLabel={t("offers.allCategories")}
+            />
+          </Field>
+        </FilterPanel>
         {isPending ? (
           <div className="grid h-48 place-items-center">
             <Spinner label={t("common.loading")} />
@@ -242,7 +226,15 @@ export function OffersView() {
                         </div>
                       </div>
                     </Td>
-                    <Td className="text-[13px]">{offer.category ? offer.category.path.join(" › ") : "—"}</Td>
+                    <Td className="text-[13px]">
+                      {offer.categories.length === 0
+                        ? "—"
+                        : offer.categories.map((c) => (
+                            <p key={c.id} className={c.isShown ? undefined : "text-muted line-through"}>
+                              {c.path.join(" › ")}
+                            </p>
+                          ))}
+                    </Td>
                     <Td className="text-end whitespace-nowrap tabular-nums">
                       {offer.offerPrice === null ? (
                         <span className="text-muted">—</span>
@@ -320,24 +312,7 @@ export function OffersView() {
         onClose={() => setEditing(undefined)}
       />
 
-      {confirm && (
-        <Dialog
-          open
-          onClose={() => setConfirm(null)}
-          title={t("offers.deactivateDialog.title", { name: confirm.title })}
-          description={t("offers.deactivateDialog.body", { count: confirm.likes })}
-          closeLabel={t("common.close")}
-        >
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setConfirm(null)}>
-              {t("common.cancel")}
-            </Button>
-            <Button variant="danger" loading={deactivate.isPending} onClick={runDeactivate}>
-              {t("offers.deactivateDialog.confirm")}
-            </Button>
-          </div>
-        </Dialog>
-      )}
+      <DeactivateOfferDialog offer={confirm} onClose={() => setConfirm(null)} />
     </>
   );
 }

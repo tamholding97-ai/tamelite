@@ -1090,7 +1090,6 @@ describe("categories and what members open", { skip: !DATABASE_URL && "set TEST_
     const a = await insert([null, `A ${stamp}`, `أ ${stamp}`, "🍽️", 100000, false]);
     const b = await insert([null, `B ${stamp}`, `ب ${stamp}`, "💆", 100010, false]);
     const vip = await insert([a, `VIP ${stamp}`, `ف ${stamp}`, "👑", 10, true]);
-    const deep = await insert([vip, `Deep ${stamp}`, `ع ${stamp}`, "🍷", 10, false]);
     await sql(`INSERT INTO category_card_types (category_id, card_type_key) VALUES ($1, 'vip')`, [vip]);
 
     const get = async (path, lang) => (await call("GET", `/api/v1/categories${path}`, { token, lang })).body;
@@ -1107,15 +1106,18 @@ describe("categories and what members open", { skip: !DATABASE_URL && "set TEST_
     // Main categories only: no children in the list, but they say whether there are sub-categories
     let list = await mains();
     assert.ok(list.every((c) => c.parentId === null && !("children" in c)), "only main categories");
-    assert.ok(!list.some((c) => c.id === vip || c.id === deep));
+    assert.ok(!list.some((c) => c.id === vip));
     const mainA = list.find((c) => c.id === a);
     assert.equal(mainA.hasSubCategories, true);
     assert.equal(mainA.subCategoryCount, 1);
+    // ...and come with their sub-categories and details
+    assert.deepEqual(mainA.subCategories.map((c) => [c.id, c.name, c.parentId, c.isLocked]), [[vip, `VIP ${stamp}`, a, true]]);
+    assert.deepEqual(list.find((c) => c.id === b).subCategories, []);
     assert.equal(list.find((c) => c.id === b).hasSubCategories, false);
     const order = () => list.map((c) => c.id).filter((id) => id === a || id === b);
     assert.deepEqual(order(), [a, b], "dashboard order before any use");
 
-    // Opening A: its sub-categories, one level (VIP, not Deep under it); locked for a Free member
+    // Opening A: its sub-categories (VIP); locked for a Free member
     let sub = (await get(`/${a}`)).data;
     assert.equal(sub.category.id, a);
     assert.deepEqual(sub.category.path, [`A ${stamp}`]);
@@ -1123,14 +1125,10 @@ describe("categories and what members open", { skip: !DATABASE_URL && "set TEST_
     const locked = sub.subCategories[0];
     assert.equal(locked.isLocked, true, "Free member: VIP-only is locked but shown");
     assert.deepEqual(locked.availableOn.map((p) => p.key), ["vip"]);
-    assert.equal(locked.hasSubCategories, true);
+    assert.equal(locked.hasSubCategories, false, "two levels: a sub-category has none of its own");
     assert.equal(locked.parentId, a);
-    // ...and a level deeper, the same way
     sub = (await get(`/${vip}`)).data;
-    assert.deepEqual(sub.category.path, [`A ${stamp}`, `VIP ${stamp}`]);
-    assert.deepEqual(sub.subCategories.map((c) => c.id), [deep]);
-    assert.equal(sub.subCategories[0].isLocked, true, "under a VIP-only category it stays VIP-only");
-    assert.equal(sub.subCategories[0].hasSubCategories, false);
+    assert.deepEqual([sub.category.path, sub.subCategories], [[`A ${stamp}`, `VIP ${stamp}`], []]);
     // A category with nothing under it: an empty list
     assert.deepEqual((await get(`/${b}`)).data.subCategories, []);
 
@@ -1139,15 +1137,15 @@ describe("categories and what members open", { skip: !DATABASE_URL && "set TEST_
     assert.equal((await call("POST", "/api/v1/app/activity", { token, body: { type: "category", categoryId: b } })).body.data.recorded, false);
     list = await mains();
     assert.deepEqual(order(), [b, a], "most opened first");
-    let forYou = (await get("/for-you")).data.forYou;
+    let forYou = (await get("/for-you")).data.items;
     assert.equal(forYou[0].id, b);
     assert.deepEqual(forYou[0].path, [`B ${stamp}`]);
     // Locked categories never appear in "for you"
-    await sql(`INSERT INTO member_usage_events (member_id, kind, category_id) SELECT $1, 'category', $2 FROM generate_series(1, 5)`, [m.auth.member.id, deep]);
-    forYou = (await get("/for-you")).data.forYou;
-    assert.ok(!forYou.some((c) => c.id === deep));
+    await sql(`INSERT INTO member_usage_events (member_id, kind, category_id) SELECT $1, 'category', $2 FROM generate_series(1, 5)`, [m.auth.member.id, vip]);
+    forYou = (await get("/for-you")).data.items;
+    assert.ok(!forYou.some((c) => c.id === vip));
     list = await mains();
-    assert.deepEqual(order(), [a, b], "a parent counts what's opened under it, at any depth (5 in Deep > 1 in B)");
+    assert.deepEqual(order(), [a, b], "a main category counts what's opened in its sub-categories (5 in VIP > 1 in B)");
     // Arabic names
     const ar = await mains("ar");
     assert.ok(ar.some((c) => c.name === `ب ${stamp}`));
@@ -1173,7 +1171,7 @@ describe("categories and what members open", { skip: !DATABASE_URL && "set TEST_
     list = await mains();
     assert.ok(!list.some((c) => [a, b].includes(c.id)));
     assert.equal((await get(`/${vip}`)).code, "CATEGORY_NOT_FOUND", "its parent is off, so it's off too");
-    assert.ok(!(await get("/for-you")).data.forYou.some((c) => [a, b, vip, deep].includes(c.id)));
+    assert.ok(!(await get("/for-you")).data.items.some((c) => [a, b, vip].includes(c.id)));
   });
 });
 
@@ -1191,29 +1189,33 @@ describe("category pages, offers and My List", { skip: !DATABASE_URL && "set TES
     const sub = await one(`INSERT INTO categories (parent_id, name_en, name_ar) VALUES ($1, $2, $3) RETURNING id`, [main, `Sushi ${stamp}`, `سوشي ${stamp}`]);
     const vipSub = await one(`INSERT INTO categories (parent_id, name_en, name_ar, restricted) VALUES ($1, $2, $3, true) RETURNING id`, [main, `VIP ${stamp}`, `ف ${stamp}`]);
     await sql(`INSERT INTO category_card_types (category_id, card_type_key) VALUES ($1, 'vip')`, [vipSub]);
-    const partner = await one(`INSERT INTO partners (name_en, name_ar, phone) VALUES ($1, $2, '+974 4444 0000') RETURNING id`, [
+    // The partner is in Food; its branches in sub-categories: Sushi (two) and VIP. An offer is in the
+    // categories of the branches it's valid at.
+    const partner = await one(`INSERT INTO partners (name_en, name_ar, phone, category_id) VALUES ($1, $2, '+974 4444 0000', $3) RETURNING id`, [
       `Sushiminto ${stamp}`,
       `سوشيمينتو ${stamp}`,
+      main,
     ]);
-    const branch = (name, lat, lng, order) =>
-      one(`INSERT INTO partner_branches (partner_id, name_en, name_ar, latitude, longitude, sort_order) VALUES ($1, $2, $2, $3, $4, $5) RETURNING id`, [
-        partner,
-        name,
-        lat,
-        lng,
-        order,
-      ]);
-    const pearl = await branch("Porto Arabia", 25.3705, 51.5512, 10);
-    const souq = await branch("Souq Waqif", 25.2867, 51.5333, 20);
-    const offer = async (categoryId, title, extra = "") =>
+    const branch = (name, lat, lng, order, categoryId) =>
       one(
-        `INSERT INTO offers (partner_id, category_id, title_en, title_ar, description_en, original_price, offer_price ${extra ? ", valid_to" : ""})
-         VALUES ($1, $2, $3, $3, 'All you can eat', 199, 60 ${extra ? `, ${extra}` : ""}) RETURNING id`,
-        [partner, categoryId, title],
+        `INSERT INTO partner_branches (partner_id, name_en, name_ar, latitude, longitude, sort_order, category_id) VALUES ($1, $2, $2, $3, $4, $5, $6) RETURNING id`,
+        [partner, name, lat, lng, order, categoryId],
       );
-    const live = await offer(sub, `Buy 1 get 1 ${stamp}`);
-    const ended = await offer(main, `Ended ${stamp}`, "CURRENT_DATE - 1");
-    const locked = await offer(vipSub, `VIP only ${stamp}`);
+    const pearl = await branch("Porto Arabia", 25.3705, 51.5512, 10, sub);
+    const souq = await branch("Souq Waqif", 25.2867, 51.5333, 20, sub);
+    const vipLounge = await branch("VIP Lounge", 25.32, 51.52, 30, vipSub);
+    const offer = async (branchIds, title, extra = "") => {
+      const id = await one(
+        `INSERT INTO offers (partner_id, title_en, title_ar, description_en, original_price, offer_price, all_branches ${extra ? ", valid_to" : ""})
+         VALUES ($1, $2, $2, 'All you can eat', 199, 60, false ${extra ? `, ${extra}` : ""}) RETURNING id`,
+        [partner, title],
+      );
+      await sql(`INSERT INTO offer_branches (offer_id, branch_id) SELECT $1, unnest($2::uuid[])`, [id, branchIds]);
+      return id;
+    };
+    const live = await offer([pearl, souq], `Buy 1 get 1 ${stamp}`);
+    const ended = await offer([pearl], `Ended ${stamp}`, "CURRENT_DATE - 1");
+    const locked = await offer([vipLounge], `VIP only ${stamp}`);
     const key = `offers/2026/09/${live}`;
     await sql(
       `INSERT INTO attachments (owner_type, owner_id, purpose, mime_type, size_bytes, width, height, storage_key, variants)
@@ -1272,6 +1274,10 @@ describe("category pages, offers and My List", { skip: !DATABASE_URL && "set TES
     assert.equal(detail.description, "All you can eat");
     assert.deepEqual(detail.categoryPath, [`Food ${stamp}`, `Sushi ${stamp}`]);
     assert.deepEqual(detail.gallery, []);
+    assert.deepEqual([detail.terms, detail.partner.menu], [[], null], "no terms, no menu");
+    await sql(`UPDATE offers SET terms_en = ARRAY['Dine-in only', 'Not on holidays'], terms_ar = ARRAY['داخل المطعم فقط'] WHERE id = $1`, [live]);
+    assert.deepEqual((await call("GET", `/api/v1/offers/${live}`, { token, lang: "en" })).body.data.terms, ["Dine-in only", "Not on holidays"]);
+    assert.deepEqual((await call("GET", `/api/v1/offers/${live}`, { token, lang: "ar" })).body.data.terms, ["داخل المطعم فقط"]);
     assert.deepEqual(detail.branches.map((b) => b.name), ["Porto Arabia", "Souq Waqif"]);
     const nearDetail = (await call("GET", `/api/v1/offers/${live}?lat=25.2870&lng=51.5330`, { token })).body.data;
     assert.deepEqual(nearDetail.branches.map((b) => b.name), ["Souq Waqif", "Porto Arabia"], "nearest first");
@@ -1279,9 +1285,7 @@ describe("category pages, offers and My List", { skip: !DATABASE_URL && "set TES
 
     // Only at some branches: the others aren't listed; a closed branch disappears, and an offer
     // left with no open branch isn't shown at all
-    const onlySouq = await offer(sub, `Souq only ${stamp}`);
-    await sql(`UPDATE offers SET all_branches = false WHERE id = $1`, [onlySouq]);
-    await sql(`INSERT INTO offer_branches (offer_id, branch_id) VALUES ($1, $2)`, [onlySouq, souq]);
+    const onlySouq = await offer([souq], `Souq only ${stamp}`);
     let limited = (await call("GET", `/api/v1/offers/${onlySouq}`, { token })).body.data;
     assert.deepEqual([limited.branches.map((b) => b.id), limited.branchCount], [[souq], 1]);
     await sql(`UPDATE partner_branches SET status = 'inactive' WHERE id = $1`, [souq]);
@@ -1295,28 +1299,42 @@ describe("category pages, offers and My List", { skip: !DATABASE_URL && "set TES
     // The offer page: "Call" (branch phone / email, else the partner's), "Info" (pin + directions),
     // the chosen branch first (branchId), and "Menu" (this offer first, then the place's others)
     await sql(`UPDATE partners SET email = 'hello@sushiminto.qa' WHERE id = $1`, [partner]);
-    await sql(`UPDATE partner_branches SET email = 'souq@sushiminto.qa', phone = '+974 5555 0000' WHERE id = $1`, [souq]);
+    await sql(`UPDATE partner_branches SET email = 'souq@sushiminto.qa', phones = ARRAY['+974 5555 0000', '+974 3333 1111'] WHERE id = $1`, [souq]);
     let page = (await call("GET", `/api/v1/offers/${live}?branchId=${souq}`, { token })).body.data;
     assert.equal("branch" in page, false, "details: the shown branch is branches[0]");
     assert.deepEqual([page.branches[0].id, page.branches[0].phone, page.branches[0].email], [souq, "+974 5555 0000", "souq@sushiminto.qa"]);
+    assert.deepEqual(page.branches[0].phones, ["+974 5555 0000", "+974 3333 1111"], "every number, main first");
+    assert.deepEqual(page.branches[1].phones, ["+974 4444 0000"], "none of its own: the partner's");
+    // Opening hours (Monday first) and open now, from the server's clock
+    assert.deepEqual([page.branches[0].openingHours, page.branches[0].isOpenNow], [null, null], "not set");
+    const week = (slots) => JSON.stringify([1, 2, 3, 4, 5, 6, 7].map((day) => ({ day, slots })));
+    await sql(`UPDATE partner_branches SET opening_hours = $2 WHERE id = $1`, [souq, week([{ opens: "00:00", closes: "24:00" }])]);
+    let souqHours = (await call("GET", `/api/v1/offers/${live}?branchId=${souq}`, { token })).body.data.branches[0];
+    assert.equal(souqHours.isOpenNow, true);
+    assert.deepEqual(souqHours.openingHours.map((d) => d.name), ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]);
+    assert.equal(souqHours.openingHours.filter((d) => d.isToday).length, 1);
+    await sql(`UPDATE partner_branches SET opening_hours = $2 WHERE id = $1`, [souq, week([])]);
+    souqHours = (await call("GET", `/api/v1/offers/${live}?branchId=${souq}`, { token, lang: "ar" })).body.data.branches[0];
+    assert.deepEqual([souqHours.isOpenNow, souqHours.openingHours[0].closed, souqHours.openingHours[0].name], [false, true, "الاثنين"]);
+    await sql(`UPDATE partner_branches SET opening_hours = NULL WHERE id = $1`, [souq]);
     assert.equal(page.branches[0].directionsUrl, "https://www.google.com/maps/search/?api=1&query=25.2867,51.5333");
     assert.deepEqual(page.branches.map((b) => b.id), [souq, pearl], "the chosen branch first");
     assert.deepEqual([page.branches[1].email, page.partner.email], ["hello@sushiminto.qa", "hello@sushiminto.qa"], "the partner's email when the branch has none");
-    const pearlOnly = await offer(sub, `Pearl only ${stamp}`);
-    await sql(`UPDATE offers SET all_branches = false WHERE id = $1`, [pearlOnly]);
-    await sql(`INSERT INTO offer_branches (offer_id, branch_id) VALUES ($1, $2)`, [pearlOnly, pearl]);
+    const pearlOnly = await offer([pearl], `Pearl only ${stamp}`);
     let menu = (await call("GET", `/api/v1/offers/${live}/menu?branchId=${souq}`, { token })).body.data;
     assert.equal(menu.branch.id, souq);
-    assert.deepEqual(menu.items.map((o) => [o.id, o.isOpened]), [[live, true], [locked, false]], "at Souq Waqif: not the Pearl-only offer");
+    assert.deepEqual(menu.items.map((o) => [o.id, o.isOpened]), [[live, true]], "at Souq Waqif: not the Pearl-only or VIP Lounge offers");
+    const pearlOnly2 = await offer([pearl], `Pearl only 2 ${stamp}`);
     menu = (await call("GET", `/api/v1/offers/${live}/menu?branchId=${pearl}`, { token })).body.data;
     assert.equal(menu.items[0].id, live);
-    assert.deepEqual(menu.items.slice(1).map((o) => o.id).sort(), [locked, pearlOnly].sort());
+    assert.deepEqual(menu.items.slice(1).map((o) => o.id).sort(), [pearlOnly, pearlOnly2].sort());
     assert.equal(menu.total, 3);
     // Pages: the opened offer counts as the first item
     const menu1 = (await call("GET", `/api/v1/offers/${live}/menu?branchId=${pearl}&pageSize=2`, { token })).body.data;
     const menu2 = (await call("GET", `/api/v1/offers/${live}/menu?branchId=${pearl}&pageSize=2&page=2`, { token })).body.data;
     assert.deepEqual([menu1.items.length, menu1.hasMore, menu2.items.length, menu2.hasMore], [2, true, 1, false]);
     assert.equal(new Set([...menu1.items, ...menu2.items].map((o) => o.id)).size, 3);
+    await sql(`UPDATE offers SET status = 'inactive' WHERE id = $1`, [pearlOnly2]);
     const endedMenu = (await call("GET", `/api/v1/offers/${ended}/menu`, { token })).body;
     assert.deepEqual([endedMenu.success, endedMenu.code], [false, "OFFER_NOT_FOUND"]);
     await sql(`UPDATE offers SET status = 'inactive' WHERE id = $1`, [pearlOnly]);
@@ -1358,6 +1376,26 @@ describe("category pages, offers and My List", { skip: !DATABASE_URL && "set TES
     assert.ok(kept.removed_at, "removed from the list, never deleted");
     expectError(await call("DELETE", "/api/v1/my-list/00000000-0000-0000-0000-000000000000", { token }), 400, "OFFER_NOT_FOUND");
     expectError(await call("GET", "/api/v1/my-list"), 401, "AUTH_REQUIRED");
+
+    // Partners: the list (in a category, nearest first) and one partner with its branches and offers
+    const found2 = (await call("GET", `/api/v1/partners?categoryId=${main}&lat=25.2870&lng=51.5330`, { token })).body.data;
+    const card2 = found2.items.find((p) => p.id === partner);
+    assert.ok(card2, JSON.stringify(found2));
+    assert.deepEqual([card2.category.id, card2.category.iconSvg, card2.isLocked, card2.branchCount, card2.branch.id], [main, svg, false, 3, souq]);
+    assert.equal("branches" in card2, false, "the list has the nearest branch only");
+    assert.equal((await call("GET", `/api/v1/partners?categoryId=${vipSub}`, { token })).body.data.items.some((p) => p.id === partner), true, "a branch in the sub-category");
+    assert.equal((await call("GET", `/api/v1/partners?search=${encodeURIComponent(`Sushiminto ${stamp}`)}`, { token })).body.data.total, 1);
+    const place = (await call("GET", `/api/v1/partners/${partner}`, { token })).body.data;
+    assert.deepEqual([place.name, place.phone, place.email], [`Sushiminto ${stamp}`, "+974 4444 0000", "hello@sushiminto.qa"]);
+    assert.deepEqual(place.branches.map((b) => [b.name, b.category.id]), [["Porto Arabia", sub], ["Souq Waqif", sub], ["VIP Lounge", vipSub]]);
+    assert.deepEqual(place.offers.map((o) => o.id), [locked], "only offers available now");
+    // Only active: a closed branch goes, an inactive partner goes
+    await sql(`UPDATE partner_branches SET status = 'inactive' WHERE id = $1`, [pearl]);
+    assert.deepEqual((await call("GET", `/api/v1/partners/${partner}`, { token })).body.data.branches.map((b) => b.name), ["Souq Waqif", "VIP Lounge"]);
+    await sql(`UPDATE partners SET status = 'inactive' WHERE id = $1`, [partner]);
+    const gonePartner = (await call("GET", `/api/v1/partners/${partner}`, { token })).body;
+    assert.deepEqual([gonePartner.success, gonePartner.code], [false, "PARTNER_NOT_FOUND"]);
+    assert.equal((await call("GET", `/api/v1/partners?categoryId=${main}`, { token })).body.data.items.some((p) => p.id === partner), false);
 
     await sql(`UPDATE categories SET is_active = false WHERE id = $1`, [main]);
   });

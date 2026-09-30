@@ -52,15 +52,20 @@ export function ImagePicker({ label, hint, current, value, onChange, aspect = "a
             choose(e.dataTransfer.files?.[0]);
           }}
           className={cn(
-            "border-line bg-paper/60 hover:border-brand relative cursor-pointer overflow-hidden rounded-xl border border-dashed",
+            "border-line bg-paper/60 hover:border-brand group relative cursor-pointer overflow-hidden rounded-xl border border-dashed",
             width,
             aspect,
           )}
           aria-label={shown ? t("change") : t("choose")}
         >
           {shown ? (
-            // eslint-disable-next-line @next/next/no-img-element -- uploaded pictures come from the API's media address
-            <img src={shown} alt="" className="absolute inset-0 size-full object-cover" />
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element -- uploaded pictures come from the API's media address */}
+              <img src={shown} alt="" className="absolute inset-0 size-full object-cover" />
+              <span className="absolute inset-x-0 bottom-0 bg-black/50 py-1 text-center text-xs font-medium text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+                {t("change")}
+              </span>
+            </>
           ) : (
             <span className="text-muted absolute inset-0 flex flex-col items-center justify-center gap-1 text-xs">
               <ImagePlus className="size-5" aria-hidden />
@@ -68,11 +73,8 @@ export function ImagePicker({ label, hint, current, value, onChange, aspect = "a
             </span>
           )}
         </button>
+        {/* The picture box itself chooses / changes the picture */}
         <div className="flex flex-col gap-2">
-          <Button type="button" variant="secondary" size="sm" onClick={() => inputRef.current?.click()}>
-            <ImagePlus className="size-4" aria-hidden />
-            {shown ? t("change") : t("choose")}
-          </Button>
           {value?.file || value?.remove ? (
             <Button type="button" variant="ghost" size="sm" onClick={() => onChange({})}>
               <Undo2 className="size-4" aria-hidden />

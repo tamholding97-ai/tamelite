@@ -204,9 +204,10 @@ const OFFER_EXAMPLE = {
     email: "hello@sushiminto.qa" as string | null,
     distanceKm: 1.2 as number | null,
     directionsUrl: "https://www.google.com/maps/search/?api=1&query=25.370512,51.5512" as string | null,
+    category: { id: "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f", name: "Restaurants", icon: "🍽️", iconSvg: null as string | null },
   },
   branchCount: 2,
-  category: { id: "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f", name: "Restaurants" },
+  category: { id: "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f", name: "Restaurants", icon: "🍽️", iconSvg: null as string | null },
   originalPrice: 199,
   offerPrice: 60,
   savings: 139,
@@ -219,6 +220,24 @@ const OFFER_EXAMPLE = {
     { key: "free", name: "Free" },
     { key: "premium", name: "Premium" },
   ],
+};
+
+const PARTNER_EXAMPLE = {
+  id: "49890625-9be9-490d-a8e3-7e16137ee908",
+  name: "Sushiminto",
+  logo: null,
+  image: null,
+  category: { id: "3f2c1a9e-7b1d-4c2e-9a4b-1c2d3e4f5a6b", name: "Food & Beverages", icon: "", iconSvg: "<svg …>" },
+  isLocked: false,
+  availableOn: [
+    { key: "free", name: "Free" },
+    { key: "premium", name: "Premium" },
+  ],
+  phone: "+974 4444 0000",
+  email: "hello@sushiminto.qa",
+  offerCount: 2,
+  branchCount: 2,
+  branch: OFFER_EXAMPLE.branch as unknown,
 };
 
 const NEAR_PARAMS = [
@@ -323,7 +342,20 @@ export const openApiSpec = {
     { name: "Notifications", description: "The member's in-app inbox (every push is also saved here)" },
     { name: "App", description: "Version check and error reports from the app" },
     { name: "Offers & My List", description: "A category's offers, one offer, and the member's liked offers (the heart)" },
-    { name: "Categories", description: "Main categories, then sub-categories level by level; locks by plan; each member's most-used categories first, and For you" },
+    {
+      name: "Partners",
+      description: "The places that give the offers: a list (by category, nearest first) and one partner with its branches and offers",
+    },
+    {
+      name: "Categories",
+      description:
+        "**Reading the catalog (only active data is ever sent).** Every list answers `{ items, total, page, pageSize, hasMore }` " +
+        "(10 a page; `page` / `pageSize` to change). The same shapes are used everywhere: **Category** (a card), **CategoryRef** " +
+        "`{ id, name, icon, iconSvg }` inside partners, branches and offers, **Picture** `{ small, medium, large, width, height }`, " +
+        "**Branch** (with its pin and `directionsUrl`), **Partner** and **Offer**. Send `lat` / `lng` (optional) to get distances and " +
+        "the nearest branch first. Flow: `GET /categories` (main categories with their `subCategories`) → `GET /categories/{id}/offers` " +
+        "→ `GET /offers/{id}`; places: `GET /partners` → `GET /partners/{id}`.",
+    },
   ],
   components: {
     securitySchemes: {
@@ -369,6 +401,11 @@ export const openApiSpec = {
             description: "Main categories: the icon as SVG (24×24, lines in currentColor — tint it). Draw with flutter_svg `SvgPicture.string`.",
           },
           image: { allOf: [{ $ref: "#/components/schemas/Picture" }], nullable: true, description: "The category's picture (card background)" },
+          subCategories: {
+            type: "array",
+            items: { type: "object", description: "The same Category shape (without subCategories)" },
+            description: "GET /categories only: its active sub-categories, most used first ([] when it has none)",
+          },
         },
       },
       Picture: {
@@ -382,19 +419,83 @@ export const openApiSpec = {
           height: { type: "integer", nullable: true },
         },
       },
+      CategoryRef: {
+        type: "object",
+        description: "A category inside a partner, branch or offer. Main categories have `iconSvg`, sub-categories an emoji `icon`.",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          name: { type: "string", example: "Food & Beverages" },
+          icon: { type: "string", example: "🍽️" },
+          iconSvg: { type: "string", nullable: true },
+        },
+      },
       Branch: {
         type: "object",
-        description: "A place of the partner where the offer can be used, with its exact pin",
+        description: "A place of the partner (and where an offer can be used), with its exact pin",
         properties: {
           id: { type: "string", format: "uuid" },
           name: { type: "string", example: "Porto Arabia" },
           address: { type: "string", example: "Tower 12, La Croisette, The Pearl" },
           latitude: { type: "number", nullable: true, example: 25.370512, description: "null until the pin is set in the dashboard" },
           longitude: { type: "number", nullable: true, example: 51.5512 },
-          phone: { type: "string", nullable: true, description: "\"Call\": the branch's, else the partner's" },
+          phone: { type: "string", nullable: true, description: "The main number: the first of `phones`" },
+          phones: {
+            type: "array",
+            items: { type: "string" },
+            example: ["+974 4400 1201", "+974 5500 1202"],
+            description: "\"Call\": the branch's numbers (up to 5, main first), else the partner's phone; empty if neither has one",
+          },
           email: { type: "string", nullable: true, description: "\"Call\": the branch's, else the partner's (null if neither has one)" },
+          isOpenNow: { type: "boolean", nullable: true, description: "Open right now, by the server's clock in Qatar time (null when the hours aren't set)" },
+          openingHours: {
+            type: "array",
+            nullable: true,
+            description:
+              "\"Info\": the week, Monday first (null when not set). A time range that closes before it opens runs past midnight (18:00-02:00); 00:00-24:00 is open all day.",
+            items: {
+              type: "object",
+              properties: {
+                day: { type: "integer", minimum: 1, maximum: 7, description: "1 = Monday ... 7 = Sunday" },
+                name: { type: "string", example: "Monday", description: "In the member's language" },
+                isToday: { type: "boolean", description: "Today in Qatar: highlight it" },
+                closed: { type: "boolean", description: "Closed all day (no time ranges)" },
+                slots: {
+                  type: "array",
+                  items: { type: "object", properties: { opens: { type: "string", example: "12:00" }, closes: { type: "string", example: "15:30" } } },
+                },
+              },
+            },
+          },
           directionsUrl: { type: "string", nullable: true, description: "\"Info\": opens directions to the pin in Google Maps / the phone's maps app (null without a pin)" },
           distanceKm: { type: "number", nullable: true, example: 1.2, description: "From the member, when `lat` / `lng` were sent and the branch has a pin" },
+          category: { allOf: [{ $ref: "#/components/schemas/CategoryRef" }], nullable: true, description: "The partner's category or a sub-category of it" },
+        },
+      },
+      MenuFile: {
+        type: "object",
+        description: "A partner's menu file",
+        properties: {
+          type: { type: "string", enum: ["pdf", "image"], description: "pdf: open `url` in a PDF viewer; image: show `url` (zoomable)" },
+          url: { type: "string", example: "https://media.tamelite.com/partners/2026/10/0b1c2d3e.pdf" },
+        },
+      },
+      Partner: {
+        type: "object",
+        description: "A partner in a list: its nearest (or first) branch only. GET /partners/{id} adds `branches` and `offers`.",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          name: { type: "string", example: "Al Bidda Café" },
+          logo: { allOf: [{ $ref: "#/components/schemas/Picture" }], nullable: true },
+          image: { allOf: [{ $ref: "#/components/schemas/Picture" }], nullable: true, description: "Its cover picture" },
+          menu: { allOf: [{ $ref: "#/components/schemas/MenuFile" }], nullable: true, description: "Its menu, when one was uploaded" },
+          category: { allOf: [{ $ref: "#/components/schemas/CategoryRef" }], nullable: true, description: "Its main category" },
+          isLocked: { type: "boolean", description: "The member's plan doesn't include its category: show a lock and `availableOn`" },
+          availableOn: { type: "array", items: { type: "object", properties: { key: { type: "string" }, name: { type: "string" } } } },
+          phone: { type: "string", nullable: true },
+          email: { type: "string", nullable: true },
+          offerCount: { type: "integer", description: "Offers available now" },
+          branchCount: { type: "integer", description: "Open branches" },
+          branch: { allOf: [{ $ref: "#/components/schemas/Branch" }], nullable: true, description: "Nearest with lat / lng, else the first" },
         },
       },
       Offer: {
@@ -417,7 +518,11 @@ export const openApiSpec = {
             description: "Where to use it: the nearest branch when `lat` / `lng` were sent, else the first. Directions: open https://www.google.com/maps/search/?api=1&query={latitude},{longitude}",
           },
           branchCount: { type: "integer", description: "How many branches it can be used at (all the partner's open ones, or the chosen ones)" },
-          category: { type: "object", nullable: true, properties: { id: { type: "string", format: "uuid" }, name: { type: "string" } } },
+          category: {
+            allOf: [{ $ref: "#/components/schemas/CategoryRef" }],
+            nullable: true,
+            description: "The category of the branch shown (the partner's category or a sub-category of it). An offer is listed in the categories of the branches it's valid at.",
+          },
           originalPrice: { type: "number", nullable: true, example: 199 },
           offerPrice: { type: "number", nullable: true, example: 60 },
           savings: { type: "number", nullable: true, example: 139, description: "\"Save QR 139\" (null when the offer has no prices)" },
@@ -1073,7 +1178,7 @@ export const openApiSpec = {
         tags: ["Categories"],
         summary: "Main categories (a page at a time)",
         description:
-          "The active **main** categories only, in the member's language — no sub-categories. **Home screen:** ask for the first " +
+          "The active **main** categories, each with its active `subCategories` (most used first; [] when none), in the member's language (sub-categories alone: `GET /categories/{id}`). **Home screen:** ask for the first " +
           "few (`?pageSize=5`) and show \"View all\" when `hasMore`. **View all:** 10 a page by default; let the member choose " +
           "10 / 20 / 50 / 100 (`pageSize`) and page through with `page`. Each has its `iconSvg`, `image` and `offerCount`. When the member taps one with " +
           "`hasSubCategories: true`, call `GET /categories/{id}` for what's under it. Every category is included; the ones the " +
@@ -1092,7 +1197,12 @@ export const openApiSpec = {
               pageSize: 10,
               hasMore: false,
               items: [
-                { ...CATEGORY_EXAMPLE },
+                {
+                  ...CATEGORY_EXAMPLE,
+                  subCategories: [
+                    { ...CATEGORY_EXAMPLE, id: "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f", parentId: CATEGORY_EXAMPLE.id, name: "Restaurants", icon: "🍽️", iconKey: null, iconSvg: null, image: null, opens: 8, offerCount: 3, hasSubCategories: false, subCategoryCount: 0 },
+                  ],
+                },
                 {
                   ...CATEGORY_EXAMPLE,
                   id: "5b1e2c3d-4f5a-4b6c-8d7e-9f0a1b2c3d4e",
@@ -1103,6 +1213,7 @@ export const openApiSpec = {
                   subCategoryCount: 0,
                   hasSubCategories: false,
                   image: null,
+                  subCategories: [],
                 },
               ],
             },
@@ -1187,14 +1298,14 @@ export const openApiSpec = {
             {
               type: "object",
               properties: {
-                forYou: {
+                items: {
                   type: "array",
                   items: { allOf: [{ $ref: "#/components/schemas/AppCategory" }, { type: "object", properties: { path: { type: "array", items: { type: "string" } } } }] },
                 },
               },
             },
             {
-              forYou: [
+              items: [
                 {
                   ...CATEGORY_EXAMPLE,
                   id: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -1254,7 +1365,7 @@ export const openApiSpec = {
           "**Call:** `branches[0].phone` / `branches[0].email` (the branch's, else the partner's). " +
           "**Menu:** `GET /offers/{id}/menu`. **Info:** every pin in `branches` on a map (google_maps_flutter), `directionsUrl`. " +
           "**Card:** \"Save approx. QR `savings`\", \"at `partner.name` — `branches[0].name`\", \"Valid until `validTo`\", Saved = `isLiked`. " +
-          "**Details & Exclusions:** `terms`. **Unlock Offer:** when `isLocked` (the member's card doesn't include it). " +
+          "**Details & Exclusions:** `terms` (a list of points). The partner's menu file: `partner.menu`. **Unlock Offer:** when `isLocked` (the member's card doesn't include it). " +
           "Send `branchId` to keep the branch the member tapped. An offer that ended or was paused: `success: false` with `OFFER_NOT_FOUND`.",
         security: [{ bearerAuth: [] }],
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }, BRANCH_PARAM, ...NEAR_PARAMS],
@@ -1268,7 +1379,12 @@ export const openApiSpec = {
                   type: "object",
                   properties: {
                     description: { type: "string" },
-                    terms: { type: "string" },
+                    terms: { type: "array", items: { type: "string" }, description: "Details & Exclusions: one point each (a bulleted list); [] when none" },
+                    partner: {
+                      type: "object",
+                      description: "The card's partner plus `phone`, `email` and `menu` (its menu file, or null)",
+                      properties: { menu: { allOf: [{ $ref: "#/components/schemas/MenuFile" }], nullable: true } },
+                    },
                     validFrom: { type: "string", format: "date", nullable: true },
                     categoryPath: { type: "array", items: { type: "string" } },
                     branches: { type: "array", items: { $ref: "#/components/schemas/Branch" }, description: "Every branch; the first is the one shown" },
@@ -1280,9 +1396,14 @@ export const openApiSpec = {
             {
               ...OFFER_EXAMPLE,
               branch: undefined,
-              partner: { ...OFFER_EXAMPLE.partner, phone: "+974 4444 0000", email: "hello@sushiminto.qa" },
+              partner: {
+                ...OFFER_EXAMPLE.partner,
+                phone: "+974 4444 0000",
+                email: "hello@sushiminto.qa",
+                menu: { type: "pdf", url: "https://media.tamelite.com/partners/2026/10/0b1c2d3e.pdf" },
+              },
               description: "Unlimited sushi for two: buy one and the second is free.",
-              terms: "Dine-in only. Not valid on public holidays.",
+              terms: ["Dine-in only.", "Not valid on public holidays."],
               validFrom: "2026-10-01",
               categoryPath: ["Food & Beverages", "Restaurants"],
               branches: [
@@ -1341,6 +1462,61 @@ export const openApiSpec = {
               pageSize: 10,
               hasMore: false,
             },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/partners": {
+      get: {
+        tags: ["Partners"],
+        summary: "Partners (places)",
+        description:
+          "Active partners, 10 a page. `categoryId`: the ones in that category or one of its sub-categories (the partner's " +
+          "category, or one of its branches'). `search`: by name. With `lat` / `lng` the nearest come first (by their nearest " +
+          "branch, with `distanceKm`), else by name. Each has only its nearest (or first) `branch`; open one for everything.",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "categoryId", in: "query", required: false, schema: { type: "string", format: "uuid" } },
+          { name: "search", in: "query", required: false, schema: { type: "string" } },
+          ...PAGE_PARAMS,
+          ...NEAR_PARAMS,
+        ],
+        responses: {
+          200: ok(
+            "A page of partners",
+            { type: "object", properties: { items: { type: "array", items: { $ref: "#/components/schemas/Partner" } }, ...PAGE_PROPS } },
+            { items: [PARTNER_EXAMPLE], total: 1, page: 1, pageSize: 10, hasMore: false },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/partners/{id}": {
+      get: {
+        tags: ["Partners"],
+        summary: "One partner: branches and offers",
+        description:
+          "Everything about a place: the Partner fields, every open `branches` (pins, contact, category; nearest first with " +
+          "`lat` / `lng`) and its `offers` available now (Offer cards). An inactive partner: `success: false` with `PARTNER_NOT_FOUND`.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }, ...NEAR_PARAMS],
+        responses: {
+          200: ok(
+            "The partner",
+            {
+              allOf: [
+                { $ref: "#/components/schemas/Partner" },
+                {
+                  type: "object",
+                  properties: {
+                    branches: { type: "array", items: { $ref: "#/components/schemas/Branch" } },
+                    offers: { type: "array", items: { $ref: "#/components/schemas/Offer" } },
+                  },
+                },
+              ],
+            },
+            { ...PARTNER_EXAMPLE, branch: undefined, branches: [OFFER_EXAMPLE.branch], offers: [OFFER_EXAMPLE] },
           ),
           401: errors(401, TOKEN_ERRORS),
         },

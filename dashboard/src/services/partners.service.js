@@ -3,6 +3,8 @@ import { apiFetch } from "@/lib/api-client";
 export const partnersService = {
   // { status, search, page, pageSize } -> { items, total, page, pageSize, counts: { active, inactive } }
   list: (query) => apiFetch("/api/v1/partners", { query }),
+  // One partner with its branches (active and inactive), logo, cover and counts
+  get: (id) => apiFetch(`/api/v1/partners/${id}`),
   // Active partners with their active branches, to choose on an offer: [{ id, name, branches: [{ id, name }] }]
   options: () => apiFetch("/api/v1/partners/options"),
   // { nameEn, nameAr, phone?, isActive? }  (places are branches)

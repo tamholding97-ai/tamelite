@@ -18,7 +18,7 @@ export const createCategoryBody = z.object({
   isActive: z.boolean().default(true),
   restricted: z.boolean().default(false),
   cardTypes: cardTypes.default([]),
-  // A sub-category that has its own sub-categories (main categories always can)
+  // Kept for older clients and ignored: only main categories have sub-categories
   allowsChildren: z.boolean().default(false),
   // Main categories: an icon from GET /categories/icons; left out or null = chosen from the name
   iconKey: iconKey.default(null),

@@ -5,7 +5,8 @@ import { getObject } from "@/lib/storage";
 import { route } from "@/middleware/route";
 import { removeAttachment, uploadAttachment } from "./attachments.service";
 
-// POST /api/v1/attachments  (multipart: file, ownerType = category|offer|partner, ownerId, purpose = cover|gallery|logo)
+// POST /api/v1/attachments  (multipart: file, ownerType = category|offer|partner, ownerId, purpose = cover|gallery|logo|menu)
+// A partner's menu (purpose = menu) can be a PDF or a picture.
 // A new cover / logo replaces the current one. The permission is the owner's (categories / offers / partners.manage).
 export const upload = route(async ({ req, user }) => {
   let form: FormData;
@@ -28,7 +29,7 @@ export async function serve(_req: NextRequest, context: { params: Promise<{ path
   if (!body) return new NextResponse("Not found", { status: 404 });
   return new NextResponse(new Uint8Array(body), {
     headers: {
-      "Content-Type": key.endsWith(".webp") ? "image/webp" : "application/octet-stream",
+      "Content-Type": key.endsWith(".webp") ? "image/webp" : key.endsWith(".pdf") ? "application/pdf" : "application/octet-stream",
       // Every upload gets a new name, so a file never changes
       "Cache-Control": "public, max-age=31536000, immutable",
       "X-Content-Type-Options": "nosniff",

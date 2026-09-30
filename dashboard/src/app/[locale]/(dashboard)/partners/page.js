@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { RequirePermission } from "@/features/auth/components/require-permission";
 import { PartnersView } from "@/features/partners/components/partners-view";
@@ -13,7 +14,10 @@ export default async function Page({ params }) {
   setRequestLocale(locale);
   return (
     <RequirePermission permission="partners.manage">
-      <PartnersView />
+      {/* Reads ?category= from the address */}
+      <Suspense>
+        <PartnersView />
+      </Suspense>
     </RequirePermission>
   );
 }

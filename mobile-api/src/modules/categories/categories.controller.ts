@@ -22,8 +22,8 @@ export const subCategories = route<{ id: string }>(
   { empty: { category: null, subCategories: [] } },
 );
 
-// GET /api/v1/categories/for-you  (signed in) -> { forYou }
+// GET /api/v1/categories/for-you  (signed in) -> { items }
 // The member's most-used unlocked categories at any level (up to 6), each with its path.
 export const forYou = route(async ({ member, locale }) => ok(await getForYou(member.id, locale)), {
-  empty: { forYou: [] },
+  empty: { items: [] },
 });

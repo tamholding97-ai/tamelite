@@ -17,6 +17,8 @@ export interface CategoryRow {
   icon_svg: string | null;
   card_types: string[];
   offer_count: number;
+  /** Active partners using it: as their category, or an active branch's */
+  partner_ids: string[];
   opens_30d: number;
   members_30d: number;
 }
@@ -26,7 +28,10 @@ export function listCategoryRows(q: Queryable = db) {
   return queryRows<CategoryRow>(
     `SELECT c.id, c.parent_id, c.name_en, c.name_ar, c.description_en, c.description_ar, c.icon, c.sort_order,
             c.is_active, c.restricted, c.allows_children, c.icon_key, c.icon_auto, c.icon_svg,
-            (SELECT count(*)::int FROM offers o WHERE o.category_id = c.id AND o.status = 'active') AS offer_count,
+            (SELECT count(DISTINCT pl.offer_id)::int FROM offer_places pl JOIN offers o ON o.id = pl.offer_id
+             WHERE pl.category_id = c.id AND o.status = 'active') AS offer_count,
+            ARRAY(SELECT p.id FROM partners p WHERE p.status = 'active' AND (p.category_id = c.id OR EXISTS (
+              SELECT 1 FROM partner_branches b WHERE b.partner_id = p.id AND b.status = 'active' AND b.category_id = c.id))) AS partner_ids,
             COALESCE(ARRAY(SELECT cct.card_type_key FROM category_card_types cct WHERE cct.category_id = c.id ORDER BY 1), '{}') AS card_types,
             COALESCE(u.opens, 0)::int AS opens_30d, COALESCE(u.members, 0)::int AS members_30d
      FROM categories c

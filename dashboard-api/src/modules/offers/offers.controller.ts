@@ -5,11 +5,11 @@ import { createOfferBody, listOffersQuery, updateOfferBody } from "./offers.vali
 
 const manage = { permission: "offers.manage" };
 
-// GET /api/v1/offers?status=active|inactive&search=&categoryId=&partnerId=&page=&pageSize=&sortBy=&sortDir=
+// GET /api/v1/offers?status=active|inactive&search=&categoryId=&partnerId=&branchId=&page=&pageSize=&sortBy=&sortDir=
 //   -> { items, total, page, pageSize, counts: { active, inactive } }
 export const list = route(async ({ req, locale }) => ok(await getOffers(parseQuery(req, listOffersQuery), locale)), manage);
 
-// POST /api/v1/offers  { partnerId, categoryId, titleEn, titleAr, descriptionEn?, descriptionAr?, termsEn?, termsAr?,
+// POST /api/v1/offers  { partnerId, titleEn, titleAr, descriptionEn?, descriptionAr?, termsEn?: [points], termsAr?: [points],
 //                        originalPrice?, offerPrice?, currency?, validFrom?, validTo?, isActive?,
 //                        allBranches? (default true), branchIds? (when not all branches) }
 export const create = route(async ({ req, user, locale }) => created(await addOffer(await parseBody(req, createOfferBody), user.id, locale)), manage);

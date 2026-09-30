@@ -19,40 +19,47 @@ import {
   type Purpose,
 } from "./attachments.repository";
 
-// Pictures of categories (cover), offers (cover + gallery) and partners (logo + cover). Files go to
-// storage (lib/storage), one row per file in `attachments`. Nothing is deleted: a replaced or
-// removed picture is marked removed.
+// Pictures of categories (cover), offers (cover + gallery) and partners (logo + cover), and a
+// partner's menu (a PDF or a picture). Files go to storage (lib/storage), one row per file in
+// `attachments`. Nothing is deleted: a replaced or removed file is marked removed.
 
 const ALLOWED: Record<OwnerType, Purpose[]> = {
   category: ["cover"],
   offer: ["cover", "gallery"],
-  partner: ["logo", "cover"],
+  partner: ["logo", "cover", "menu"],
 };
 const PERMISSION: Record<OwnerType, string> = { category: "categories.manage", offer: "offers.manage", partner: "partners.manage" };
 const MAX_GALLERY = 10;
+const PDF = "application/pdf";
 const FOLDER: Record<OwnerType, string> = { category: "categories", offer: "offers", partner: "partners" };
 
 export function presentAttachment(row: AttachmentRow) {
   const url = (name: string) => (row.variants[name] ? mediaUrl(row.variants[name].key) : null);
+  const isPdf = row.mime_type === PDF;
   return {
     id: row.id,
     purpose: row.purpose,
+    /** "image/webp", or "application/pdf" for a menu uploaded as a PDF */
+    mimeType: row.mime_type,
+    sizeBytes: row.size_bytes,
     width: row.width,
     height: row.height,
     originalName: row.original_name,
-    /** WebP: small (400 px wide), medium (900), large (1600); never larger than the upload */
-    urls: { small: url("small"), medium: url("medium"), large: url("large") },
+    /** The file to open: the PDF, or the largest picture */
+    url: isPdf ? mediaUrl(row.storage_key) : url("large") ?? url("medium") ?? url("small"),
+    /** WebP: small (400 px wide), medium (900), large (1600); never larger than the upload. null for a PDF */
+    urls: isPdf ? null : { small: url("small"), medium: url("medium"), large: url("large") },
   };
 }
 
 export type Picture = ReturnType<typeof presentAttachment>;
-export type Pictures = { cover: Picture | null; logo: Picture | null; gallery: Picture[] };
+export type Pictures = { cover: Picture | null; logo: Picture | null; menu: Picture | null; gallery: Picture[] };
 
 /** Pictures of many owners at once: ownerId -> { cover, logo, gallery }. */
 export async function picturesFor(ownerType: OwnerType, ownerIds: string[]) {
   const rows = await listActiveFor(ownerType, ownerIds);
   const out = new Map<string, Pictures>();
-  for (const id of ownerIds) out.set(id, { cover: null, logo: null, gallery: [] });
+  for (const id of ownerIds) out.set(id, { cover: null, logo: null, menu: null, gallery: [] });
   for (const row of rows) {
     const entry = out.get(row.owner_id);
     if (!entry) continue;
@@ -73,18 +80,34 @@ export async function uploadAttachment(form: FormData, user: AuthUser) {
   if (!isUuid(ownerId) || !(await ownerExists(ownerType, ownerId))) {
     throw new AppError("ATTACHMENT_OWNER_NOT_FOUND", "What this picture is for doesn't exist anymore");
   }
-  if (!(file instanceof File) || file.size === 0) throw new AppError("FILE_REQUIRED", "Choose a picture");
-  if (file.size > MAX_UPLOAD_BYTES) throw new AppError("FILE_TOO_LARGE", "The picture is too big. The limit is 10 MB.");
+  if (!(file instanceof File) || file.size === 0) throw new AppError("FILE_REQUIRED", purpose === "menu" ? "Choose the menu file" : "Choose a picture");
+  if (file.size > MAX_UPLOAD_BYTES) {
+    throw new AppError("FILE_TOO_LARGE", purpose === "menu" ? "The file is too big. The limit is 10 MB." : "The picture is too big. The limit is 10 MB.");
+  }
   if (purpose === "gallery" && (await countActive(ownerType, ownerId, purpose)) >= MAX_GALLERY) {
     throw new AppError("GALLERY_FULL", `Up to ${MAX_GALLERY} pictures. Remove one first.`);
   }
 
-  const image = await processImage(Buffer.from(await file.arrayBuffer()));
+  const body = Buffer.from(await file.arrayBuffer());
   const id = randomUUID();
   const now = new Date();
-  const storageKey = `${FOLDER[ownerType]}/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${id}`;
+  let storageKey = `${FOLDER[ownerType]}/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${id}`;
   const variants: AttachmentRow["variants"] = {};
-  for (const v of image.variants) {
+  // A menu can be a PDF (checked by its content, kept as it is); everything else is a picture
+  const pdf = purpose === "menu" && body.subarray(0, 5).toString("latin1") === "%PDF-";
+  const image = pdf
+    ? null
+    : await processImage(body).catch((error) => {
+        if (purpose === "menu" && error instanceof AppError && error.code === "FILE_NOT_IMAGE") {
+          throw new AppError("FILE_NOT_MENU", "Upload the menu as a PDF or a picture (JPG, PNG or WebP).");
+        }
+        throw error;
+      });
+  if (pdf) {
+    storageKey = `${storageKey}.pdf`;
+    await putObject(storageKey, body);
+  }
+  for (const v of image?.variants ?? []) {
     const key = `${storageKey}-${v.name}.webp`;
     await putObject(key, v.body);
     variants[v.name] = { key, width: v.width, height: v.height };
@@ -98,10 +121,10 @@ export async function uploadAttachment(form: FormData, user: AuthUser) {
         ownerId,
         purpose,
         originalName: file.name.slice(0, 255),
-        mimeType: "image/webp",
+        mimeType: pdf ? PDF : "image/webp",
         sizeBytes: file.size,
-        width: image.width,
-        height: image.height,
+        width: image?.width ?? null,
+        height: image?.height ?? null,
         storage: storageDriver(),
         storageKey,
         variants,

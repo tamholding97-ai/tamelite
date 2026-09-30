@@ -9,7 +9,9 @@ const manage = { permission: "partners.manage" };
 // GET /api/v1/partners/:id/branches  -> every branch (active and inactive), in order
 export const list = route<{ id: string }>(async ({ params, locale }) => ok(await getBranches(params.id, locale)), manage);
 
-// POST /api/v1/partners/:id/branches  { nameEn, nameAr, addressEn?, addressAr?, latitude?, longitude?, phone?, email?, isActive? }
+// POST /api/v1/partners/:id/branches  { nameEn, nameAr, addressEn?, addressAr?, latitude?, longitude?, phones?: [..up to 5],
+//   email?, openingHours?: [{ day: 1-7 (Monday first), slots: [{ opens: "HH:MM", closes: "HH:MM" }] }] x7 | null, categoryId?, isActive? }
+// categoryId: the partner's category (default) or a sub-category of it
 export const create = route<{ id: string }>(
   async ({ req, params, user, locale }) => created(await addBranch(params.id, await parseBody(req, createBranchBody), user.id, locale)),
   manage,

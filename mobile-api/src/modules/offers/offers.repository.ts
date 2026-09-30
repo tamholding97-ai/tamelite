@@ -3,14 +3,17 @@ import { queryOne, queryRows } from "@/lib/db";
 // An offer is live (shown in the app) while it's active, its partner is active, today (server
 // date) is inside its dates, and - when it's limited to some branches - one of them is open. Its
 // category must also be shown: that's checked in the service.
-const LIVE = `o.status = 'active' AND p.status = 'active'
+/** In one of these categories through an open branch it's valid at (or its partner): the offer_places view */
+export const IN_CATEGORIES = (param: string) => `o.id IN (SELECT offer_id FROM offer_places WHERE is_open AND category_id = ANY(${param}::uuid[]))`;
+
+export const LIVE = `o.status = 'active' AND p.status = 'active'
               AND (o.valid_from IS NULL OR o.valid_from <= CURRENT_DATE) AND (o.valid_to IS NULL OR o.valid_to >= CURRENT_DATE)
               AND (o.all_branches OR EXISTS (SELECT 1 FROM offer_branches ob JOIN partner_branches b ON b.id = ob.branch_id
                                              WHERE ob.offer_id = o.id AND b.status = 'active'))`;
 
 export interface OfferRow {
   id: string;
-  category_id: string;
+  partner_category_id: string | null;
   partner_id: string;
   partner_name_en: string;
   partner_name_ar: string;
@@ -20,8 +23,8 @@ export interface OfferRow {
   title_ar: string;
   description_en: string;
   description_ar: string;
-  terms_en: string;
-  terms_ar: string;
+  terms_en: string[];
+  terms_ar: string[];
   original_price: string | null;
   offer_price: string | null;
   currency: string;
@@ -33,7 +36,7 @@ export interface OfferRow {
 }
 
 const SELECT = (memberParam: string) => `
-  SELECT o.id, o.category_id, o.partner_id, p.name_en AS partner_name_en, p.name_ar AS partner_name_ar,
+  SELECT o.id, p.category_id AS partner_category_id, o.partner_id, p.name_en AS partner_name_en, p.name_ar AS partner_name_ar,
          p.phone AS partner_phone, p.email AS partner_email,
          o.title_en, o.title_ar, o.description_en, o.description_ar, o.terms_en, o.terms_ar,
          o.original_price::text, o.offer_price::text, o.currency, o.valid_from::text, o.valid_to::text,
@@ -42,21 +45,32 @@ const SELECT = (memberParam: string) => `
   JOIN partners p ON p.id = o.partner_id
   LEFT JOIN member_favorite_offers f ON f.offer_id = o.id AND f.member_id = ${memberParam} AND f.removed_at IS NULL`;
 
-/** Live offers per category (each category's own, not counting those under it). */
-export function liveOfferCounts() {
-  return queryRows<{ category_id: string; n: number }>(
-    `SELECT o.category_id, count(*)::int AS n FROM offers o JOIN partners p ON p.id = o.partner_id WHERE ${LIVE} GROUP BY o.category_id`,
+/** Which categories each live offer is in (through its open branches, or its partner). */
+export function livePlaces() {
+  return queryRows<{ offer_id: string; category_id: string }>(
+    `SELECT DISTINCT pl.offer_id, pl.category_id FROM offer_places pl
+     JOIN offers o ON o.id = pl.offer_id JOIN partners p ON p.id = o.partner_id
+     WHERE pl.is_open AND pl.category_id IS NOT NULL AND ${LIVE}`,
+  );
+}
+
+/** The categories some offers are in, through their open branches (or partner). */
+export function openPlaces(offerIds: string[]) {
+  if (offerIds.length === 0) return Promise.resolve([] as { offer_id: string; category_id: string | null }[]);
+  return queryRows<{ offer_id: string; category_id: string | null }>(
+    `SELECT DISTINCT offer_id, category_id FROM offer_places WHERE is_open AND offer_id = ANY($1::uuid[])`,
+    [offerIds],
   );
 }
 
 /** Live offers in these categories, in the dashboard's order then newest first. */
 export async function listLiveOffers(memberId: string, categoryIds: string[], page: number, pageSize: number) {
   const total = await queryOne<{ n: number }>(
-    `SELECT count(*)::int AS n FROM offers o JOIN partners p ON p.id = o.partner_id WHERE ${LIVE} AND o.category_id = ANY($1::uuid[])`,
+    `SELECT count(*)::int AS n FROM offers o JOIN partners p ON p.id = o.partner_id WHERE ${LIVE} AND ${IN_CATEGORIES("$1")}`,
     [categoryIds],
   );
   const rows = await queryRows<OfferRow>(
-    `${SELECT("$1")} WHERE ${LIVE} AND o.category_id = ANY($2::uuid[])
+    `${SELECT("$1")} WHERE ${LIVE} AND ${IN_CATEGORIES("$2")}
      ORDER BY o.sort_order, o.created_at DESC, o.id LIMIT $3 OFFSET $4`,
     [memberId, categoryIds, pageSize, (page - 1) * pageSize],
   );
@@ -75,11 +89,11 @@ export async function listFavorites(memberId: string, categoryIds: string[], pag
   const total = await queryOne<{ n: number }>(
     `SELECT count(*)::int AS n FROM member_favorite_offers f
      JOIN offers o ON o.id = f.offer_id JOIN partners p ON p.id = o.partner_id
-     WHERE f.member_id = $1 AND f.removed_at IS NULL AND ${LIVE} AND o.category_id = ANY($2::uuid[])`,
+     WHERE f.member_id = $1 AND f.removed_at IS NULL AND ${LIVE} AND ${IN_CATEGORIES("$2")}`,
     [memberId, categoryIds],
   );
   const rows = await queryRows<OfferRow>(
-    `${SELECT("$1")} WHERE f.member_id IS NOT NULL AND ${LIVE} AND o.category_id = ANY($2::uuid[])
+    `${SELECT("$1")} WHERE f.member_id IS NOT NULL AND ${LIVE} AND ${IN_CATEGORIES("$2")}
      ORDER BY f.liked_at DESC, o.id LIMIT $3 OFFSET $4`,
     [memberId, categoryIds, pageSize, (page - 1) * pageSize],
   );
@@ -121,16 +135,21 @@ export interface BranchRow {
   address_ar: string;
   latitude: string | null;
   longitude: string | null;
-  phone: string | null;
+  phones: string[];
   email: string | null;
+  opening_hours: { day: number; slots: { opens: string; closes: string }[] }[] | null;
+  /** The branch's category, else the partner's */
+  category_id: string | null;
 }
 
 /** The open branches where each offer can be used: all the partner's, or only the chosen ones. */
 export function offerBranches(offerIds: string[]) {
   if (offerIds.length === 0) return Promise.resolve([] as BranchRow[]);
   return queryRows<BranchRow>(
-    `SELECT o.id AS offer_id, b.id, b.name_en, b.name_ar, b.address_en, b.address_ar, b.latitude::text, b.longitude::text, b.phone, b.email
+    `SELECT o.id AS offer_id, b.id, b.name_en, b.name_ar, b.address_en, b.address_ar, b.latitude::text, b.longitude::text, b.phones, b.email, b.opening_hours,
+            COALESCE(b.category_id, p.category_id) AS category_id
      FROM offers o
+     JOIN partners p ON p.id = o.partner_id
      JOIN partner_branches b ON b.partner_id = o.partner_id AND b.status = 'active'
      WHERE o.id = ANY($1::uuid[])
        AND (o.all_branches OR EXISTS (SELECT 1 FROM offer_branches ob WHERE ob.offer_id = o.id AND ob.branch_id = b.id))
@@ -146,14 +165,14 @@ export function offerBranches(offerIds: string[]) {
 export async function listPartnerOffers(
   memberId: string,
   partnerId: string,
-  excludeId: string,
+  excludeId: string | null,
   branchId: string | null,
   categoryIds: string[],
   offset: number,
   limit: number,
 ) {
   const atBranch = `($4::uuid IS NULL OR o.all_branches OR EXISTS (SELECT 1 FROM offer_branches ob WHERE ob.offer_id = o.id AND ob.branch_id = $4::uuid))`;
-  const where = `o.partner_id = $2 AND o.id <> $3 AND ${LIVE} AND ${atBranch} AND o.category_id = ANY($5::uuid[])`;
+  const where = `o.partner_id = $2 AND ($3::uuid IS NULL OR o.id <> $3::uuid) AND ${LIVE} AND ${atBranch} AND ${IN_CATEGORIES("$5")}`;
   const total = await queryOne<{ n: number }>(
     `SELECT count(*)::int AS n FROM offers o JOIN partners p ON p.id = o.partner_id WHERE $1::uuid IS NOT NULL AND ${where}`,
     [memberId, partnerId, excludeId, branchId, categoryIds],

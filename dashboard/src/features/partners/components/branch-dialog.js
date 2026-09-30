@@ -9,14 +9,17 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { Input, Select } from "@/components/ui/input";
 import { useErrorMessage } from "@/hooks/use-error-message";
+import { useCategories } from "@/features/categories/hooks/use-categories";
 import { useCreateBranch, useUpdateBranch } from "../hooks/use-partners";
+import { checkHours, HoursField, PhonesField } from "./branch-contact-fields";
 import { MapPicker } from "./map-picker";
 
-const EMPTY = { nameEn: "", nameAr: "", addressEn: "", addressAr: "", phone: "", email: "", isActive: true };
+const EMPTY = { nameEn: "", nameAr: "", addressEn: "", addressAr: "", email: "", isActive: true };
+const PHONE = /^\+?[\d\s()-]{5,}$/;
 
-/** Add (branch = null) or edit a branch: its name, address, phone and exact pin on the map. */
+/** Add (branch = null) or edit a branch: name, address, phone numbers, email, opening hours and its exact pin on the map. */
 export function BranchDialog({ open, partner, branch, onClose }) {
   const t = useTranslations();
   const errorMessage = useErrorMessage();
@@ -25,17 +28,29 @@ export function BranchDialog({ open, partner, branch, onClose }) {
   const mutation = branch ? update : create;
   const [pin, setPin] = useState(null);
   const [pinError, setPinError] = useState(null);
+  const [phones, setPhones] = useState([""]);
+  const [phonesError, setPhonesError] = useState(null);
+  const [hours, setHours] = useState(null);
+  const [hoursError, setHoursError] = useState(null);
+  // The branch's category: always the partner's (read-only here), or a sub-category of it
+  const [categoryId, setCategoryId] = useState("");
+  const { data: categories } = useCategories();
+  const items = categories?.items ?? [];
+  const byId = new Map(items.map((c) => [c.id, c]));
+  const baseId = partner?.category?.id ?? "";
+  const isUnder = (id) => {
+    for (let at = byId.get(id); at?.parentId; at = byId.get(at.parentId)) if (at.parentId === baseId) return true;
+    return false;
+  };
+  const subId = categoryId && categoryId !== baseId ? categoryId : "";
+  // Everything under the partner's category, in tree order (active ones, and the branch's current one)
+  const subOptions = items.filter((c) => isUnder(c.id) && (c.isActive || c.id === branch?.category?.id));
 
   const schema = z.object({
     nameEn: z.string().trim().min(1, t("validation.required")).max(120, t("validation.maxLength", { max: 120 })),
     nameAr: z.string().trim().min(1, t("validation.required")).max(120, t("validation.maxLength", { max: 120 })),
     addressEn: z.string().trim().max(300, t("validation.maxLength", { max: 300 })),
     addressAr: z.string().trim().max(300, t("validation.maxLength", { max: 300 })),
-    phone: z
-      .string()
-      .trim()
-      .max(20, t("validation.maxLength", { max: 20 }))
-      .refine((v) => v === "" || /^\+?[\d\s()-]{5,}$/.test(v), t("validation.phone")),
     email: z
       .string()
       .trim()
@@ -55,12 +70,17 @@ export function BranchDialog({ open, partner, branch, onClose }) {
     if (!open) return;
     reset(
       branch
-        ? { nameEn: branch.nameEn, nameAr: branch.nameAr, addressEn: branch.addressEn, addressAr: branch.addressAr, phone: branch.phone ?? "", email: branch.email ?? "", isActive: branch.isActive }
+        ? { nameEn: branch.nameEn, nameAr: branch.nameAr, addressEn: branch.addressEn, addressAr: branch.addressAr, email: branch.email ?? "", isActive: branch.isActive }
         : EMPTY,
     );
     setPin(branch?.hasPin ? { latitude: branch.latitude, longitude: branch.longitude } : null);
     setPinError(null);
-  }, [open, branch, reset]);
+    setPhones(branch?.phones?.length ? branch.phones : [""]);
+    setPhonesError(null);
+    setHours(branch?.openingHours ?? null);
+    setHoursError(null);
+    setCategoryId(branch?.category?.id ?? partner?.category?.id ?? "");
+  }, [open, branch, partner, reset]);
 
   const close = () => {
     mutation.reset();
@@ -69,7 +89,19 @@ export function BranchDialog({ open, partner, branch, onClose }) {
   const onSubmit = (values) => {
     // The exact pin is the point of a branch
     if (!pin) return setPinError(t("partners.branches.pinRequired"));
-    const payload = { ...values, phone: values.phone || null, email: values.email || null, latitude: pin.latitude, longitude: pin.longitude };
+    const numbers = phones.map((p) => p.trim()).filter(Boolean);
+    if (numbers.some((p) => !PHONE.test(p) || p.length > 20)) return setPhonesError(t("validation.phone"));
+    const hoursProblem = checkHours(hours, t);
+    if (hoursProblem) return setHoursError(hoursProblem);
+    const payload = {
+      ...values,
+      phones: numbers,
+      openingHours: hours,
+      email: values.email || null,
+      latitude: pin.latitude,
+      longitude: pin.longitude,
+      ...(categoryId ? { categoryId } : {}),
+    };
     mutation.mutate(branch ? { partnerId: partner.id, id: branch.id, ...payload } : { partnerId: partner.id, ...payload }, {
       onSuccess: (saved) => {
         toast.success(t(branch ? "partners.branches.saved" : "partners.branches.added", { name: saved.name }));
@@ -102,13 +134,42 @@ export function BranchDialog({ open, partner, branch, onClose }) {
           <Field label={t("partners.branches.addressAr")} htmlFor="branch-address-ar" error={errors.addressAr?.message}>
             <Input id="branch-address-ar" dir="rtl" lang="ar" {...register("addressAr")} />
           </Field>
-          <Field label={t("partners.branches.phone")} htmlFor="branch-phone" error={errors.phone?.message} hint={t("partners.branches.phoneHint")}>
-            <Input id="branch-phone" dir="ltr" inputMode="tel" placeholder="+974 4444 0000" aria-invalid={!!errors.phone} {...register("phone")} />
+          <Field label={t("partners.branches.category")} htmlFor="branch-category" hint={t("partners.branches.categoryHint")}>
+            <Input id="branch-category" value={partner.category?.path.join(" › ") ?? "—"} readOnly aria-readonly className="bg-paper text-muted cursor-default" />
           </Field>
+          {subOptions.length > 0 && (
+            <Field label={t("partners.branches.subCategory")} htmlFor="branch-sub-category" hint={t("partners.branches.subCategoryHint")}>
+              <Select id="branch-sub-category" value={subId} onChange={(e) => setCategoryId(e.target.value || baseId)}>
+                <option value="">{t("partners.branches.noSubCategory")}</option>
+                {subOptions.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {`${"\u2014 ".repeat(c.depth - 1)}${c.icon ? `${c.icon} ` : ""}${c.name}`}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
           <Field label={t("partners.branches.email")} htmlFor="branch-email" error={errors.email?.message} hint={t("partners.branches.emailHint")}>
             <Input id="branch-email" type="email" dir="ltr" placeholder="pearl@restaurant.qa" aria-invalid={!!errors.email} {...register("email")} />
           </Field>
         </div>
+
+        <PhonesField
+          value={phones}
+          onChange={(next) => {
+            setPhones(next);
+            setPhonesError(null);
+          }}
+          error={phonesError}
+        />
+        <HoursField
+          value={hours}
+          onChange={(next) => {
+            setHours(next);
+            setHoursError(null);
+          }}
+          error={hoursError}
+        />
 
         <fieldset className="flex flex-col gap-1.5">
           <legend className="text-ink mb-1 text-sm font-medium">{t("partners.branches.pin")}</legend>

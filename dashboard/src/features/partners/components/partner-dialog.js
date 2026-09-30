@@ -11,15 +11,17 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { ImagePicker } from "@/components/ui/image-picker";
-import { Input } from "@/components/ui/input";
+import { Input, Select } from "@/components/ui/input";
 import { useErrorMessage } from "@/hooks/use-error-message";
 import { savePicture } from "@/services/attachments.service";
+import { useCategories } from "@/features/categories/hooks/use-categories";
 import { useCreatePartner, useUpdatePartner } from "../hooks/use-partners";
+import { MenuPicker } from "./menu-picker";
 
-const EMPTY = { nameEn: "", nameAr: "", phone: "", email: "", isActive: true };
+const EMPTY = { nameEn: "", nameAr: "", categoryId: "", phone: "", email: "", isActive: true };
 
 /**
- * Add (partner = null) or edit a partner: names, phone, logo and cover picture. Its places are
+ * Add (partner = null) or edit a partner: names, phone, logo, cover picture and menu (optional). Its places are
  * branches (with map pins): `onAdded` opens them for a new partner.
  */
 export function PartnerDialog({ open, partner, onClose, onAdded }) {
@@ -31,11 +33,24 @@ export function PartnerDialog({ open, partner, onClose, onAdded }) {
   const mutation = partner ? update : create;
   const [logo, setLogo] = useState({});
   const [cover, setCover] = useState({});
+  const [menu, setMenu] = useState({});
   const [savingPictures, setSavingPictures] = useState(false);
+  const { data: categories } = useCategories();
+  // Main categories: the active ones, and the partner's current one
+  const mainCategories = (categories?.items ?? []).filter((c) => c.depth === 0 && (c.isActive || c.id === partner?.category?.id));
 
   const schema = z.object({
-    nameEn: z.string().trim().min(1, t("validation.required")).max(120, t("validation.maxLength", { max: 120 })),
-    nameAr: z.string().trim().min(1, t("validation.required")).max(120, t("validation.maxLength", { max: 120 })),
+    nameEn: z
+      .string()
+      .trim()
+      .min(1, t("validation.required"))
+      .max(120, t("validation.maxLength", { max: 120 })),
+    nameAr: z
+      .string()
+      .trim()
+      .min(1, t("validation.required"))
+      .max(120, t("validation.maxLength", { max: 120 })),
+    categoryId: z.string().min(1, t("partners.fields.categoryRequired")),
     phone: z
       .string()
       .trim()
@@ -63,6 +78,7 @@ export function PartnerDialog({ open, partner, onClose, onAdded }) {
         ? {
             nameEn: partner.nameEn,
             nameAr: partner.nameAr,
+            categoryId: partner.category?.id ?? "",
             phone: partner.phone ?? "",
             email: partner.email ?? "",
             isActive: partner.isActive,
@@ -71,6 +87,7 @@ export function PartnerDialog({ open, partner, onClose, onAdded }) {
     );
     setLogo({});
     setCover({});
+    setMenu({});
   }, [open, partner, reset]);
 
   const close = () => {
@@ -83,8 +100,27 @@ export function PartnerDialog({ open, partner, onClose, onAdded }) {
       onSuccess: async (saved) => {
         setSavingPictures(true);
         try {
-          await savePicture({ ownerType: "partner", ownerId: saved.id, purpose: "logo", current: partner?.logo, choice: logo });
-          await savePicture({ ownerType: "partner", ownerId: saved.id, purpose: "cover", current: partner?.cover, choice: cover });
+          await savePicture({
+            ownerType: "partner",
+            ownerId: saved.id,
+            purpose: "logo",
+            current: partner?.logo,
+            choice: logo,
+          });
+          await savePicture({
+            ownerType: "partner",
+            ownerId: saved.id,
+            purpose: "cover",
+            current: partner?.cover,
+            choice: cover,
+          });
+          await savePicture({
+            ownerType: "partner",
+            ownerId: saved.id,
+            purpose: "menu",
+            current: partner?.menu,
+            choice: menu,
+          });
           toast.success(t(partner ? "partners.editDialog.saved" : "partners.add.saved", { name: saved.name }));
           close();
           if (!partner) onAdded?.(saved);
@@ -116,6 +152,22 @@ export function PartnerDialog({ open, partner, onClose, onAdded }) {
           <Field label={t("partners.fields.nameAr")} htmlFor="partner-name-ar" error={errors.nameAr?.message}>
             <Input id="partner-name-ar" dir="rtl" lang="ar" aria-invalid={!!errors.nameAr} {...register("nameAr")} />
           </Field>
+          <Field
+            label={t("partners.fields.category")}
+            htmlFor="partner-category"
+            error={errors.categoryId?.message}
+            hint={t("partners.fields.categoryHint")}
+            className="sm:col-span-2"
+          >
+            <Select id="partner-category" aria-invalid={!!errors.categoryId} {...register("categoryId")}>
+              <option value="">{t("partners.fields.chooseCategory")}</option>
+              {mainCategories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
           <Field label={t("partners.fields.phone")} htmlFor="partner-phone" error={errors.phone?.message} hint={t("partners.fields.phoneHint")}>
             <Input id="partner-phone" dir="ltr" inputMode="tel" placeholder="+974 4444 0000" aria-invalid={!!errors.phone} {...register("phone")} />
           </Field>
@@ -125,9 +177,18 @@ export function PartnerDialog({ open, partner, onClose, onAdded }) {
         </div>
         {!partner && <p className="text-muted text-[13px]">{t("partners.add.branchesNext")}</p>}
         <div className="grid gap-4 sm:grid-cols-2">
-          <ImagePicker label={t("partners.fields.logo")} hint={t("partners.fields.logoHint")} current={partner?.logo} value={logo} onChange={setLogo} aspect="aspect-square" width="w-32" />
+          <ImagePicker
+            label={t("partners.fields.logo")}
+            hint={t("partners.fields.logoHint")}
+            current={partner?.logo}
+            value={logo}
+            onChange={setLogo}
+            aspect="aspect-square"
+            width="w-32"
+          />
           <ImagePicker label={t("partners.fields.cover")} hint={t("partners.fields.coverHint")} current={partner?.cover} value={cover} onChange={setCover} />
         </div>
+        <MenuPicker current={partner?.menu} value={menu} onChange={setMenu} />
         <label className="flex items-center gap-2.5 text-sm">
           <input type="checkbox" className="size-4 accent-[var(--color-brand)]" {...register("isActive")} />
           {t("partners.fields.isActive")}

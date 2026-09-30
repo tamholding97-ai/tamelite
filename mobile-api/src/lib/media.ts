@@ -2,7 +2,7 @@ import { env } from "@/config/env";
 import { queryRows } from "@/lib/db";
 
 // Pictures uploaded in the dashboard (the `attachments` table). The files are served at
-// MEDIA_BASE_URL; each picture comes in three WebP widths.
+// MEDIA_BASE_URL; each picture comes in three WebP widths. A partner's menu is a PDF or a picture.
 
 export interface Picture {
   /** WebP, about 400 / 900 / 1600 pixels wide (never larger than the upload): lists use small or medium */
@@ -13,23 +13,31 @@ export interface Picture {
   height: number | null;
 }
 
+export interface MenuFile {
+  /** "pdf": open `url` in a PDF viewer / the browser; "image": show `url` (zoomable) */
+  type: "pdf" | "image";
+  url: string;
+}
+
 type OwnerType = "category" | "offer" | "partner";
 
 const mediaUrl = (key: string) => `${env().MEDIA_BASE_URL.replace(/\/$/, "")}/${key}`;
 
-/** ownerId -> { cover, logo, gallery } for the active pictures of these owners. */
+/** ownerId -> { cover, logo, menu, gallery } for the active files of these owners. */
 export async function picturesFor(ownerType: OwnerType, ownerIds: string[]) {
-  const out = new Map<string, { cover: Picture | null; logo: Picture | null; gallery: Picture[] }>();
-  for (const id of ownerIds) out.set(id, { cover: null, logo: null, gallery: [] });
+  const out = new Map<string, { cover: Picture | null; logo: Picture | null; menu: MenuFile | null; gallery: Picture[] }>();
+  for (const id of ownerIds) out.set(id, { cover: null, logo: null, menu: null, gallery: [] });
   if (ownerIds.length === 0) return out;
   const rows = await queryRows<{
     owner_id: string;
-    purpose: "cover" | "logo" | "gallery";
+    purpose: "cover" | "logo" | "gallery" | "menu";
+    mime_type: string;
+    storage_key: string;
     width: number | null;
     height: number | null;
     variants: Record<string, { key: string }>;
   }>(
-    `SELECT owner_id, purpose, width, height, variants FROM attachments
+    `SELECT owner_id, purpose, mime_type, storage_key, width, height, variants FROM attachments
      WHERE owner_type = $1 AND owner_id = ANY($2::uuid[]) AND status = 'active'
      ORDER BY sort_order, created_at`,
     [ownerType, ownerIds],
@@ -38,7 +46,10 @@ export async function picturesFor(ownerType: OwnerType, ownerIds: string[]) {
     const url = (name: string) => (row.variants[name] ? mediaUrl(row.variants[name].key) : null);
     const picture = { small: url("small"), medium: url("medium"), large: url("large"), width: row.width, height: row.height };
     const entry = out.get(row.owner_id)!;
-    if (row.purpose === "gallery") entry.gallery.push(picture);
+    if (row.purpose === "menu") {
+      const file = row.mime_type === "application/pdf" ? mediaUrl(row.storage_key) : (picture.large ?? picture.medium ?? picture.small);
+      entry.menu = file ? { type: row.mime_type === "application/pdf" ? "pdf" : "image", url: file } : null;
+    } else if (row.purpose === "gallery") entry.gallery.push(picture);
     else entry[row.purpose] = picture;
   }
   return out;

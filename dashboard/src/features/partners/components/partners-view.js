@@ -1,22 +1,27 @@
 "use client";
 
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { AlertCircle, Building2, MapPin, MapPinOff, Pencil, Plus, PowerOff, RotateCcw, Search } from "lucide-react";
+import { AlertCircle, Building2, ChevronRight, MapPin, MapPinOff, Pencil, Plus, PowerOff, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
+import { CategorySelect } from "@/components/ui/category-select";
 import { Dialog } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
+import { FilterPanel, FiltersButton, useFilters } from "@/components/ui/filter-panel";
 import { Input } from "@/components/ui/input";
 import { Pagination, usePagination } from "@/components/ui/pagination";
 import { Panel } from "@/components/ui/panel";
+import { SortableTh } from "@/components/ui/sortable-th";
 import { Spinner } from "@/components/ui/spinner";
 import { StateMessage } from "@/components/ui/state-message";
 import { StatusTabs } from "@/components/ui/status-tabs";
 import { Table, Td, Th } from "@/components/ui/table";
-import { Link } from "@/i18n/navigation";
-import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { Link, useRouter } from "@/i18n/navigation";
 import { useErrorMessage } from "@/hooks/use-error-message";
+import { useCategories } from "@/features/categories/hooks/use-categories";
 import { useDeactivatePartner, usePartners, useUpdatePartner } from "../hooks/use-partners";
 import { BranchesDialog } from "./branches-dialog";
 import { PartnerDialog } from "./partner-dialog";
@@ -68,24 +73,46 @@ function BranchesCell({ partner, onOpen }) {
   );
 }
 
+const NO_FILTERS = { name: "", categoryId: "", branch: "", phone: "", email: "" };
+
 /**
- * Partners: the shops, restaurants and venues that give the offers. Active / inactive tabs; never
- * deleted (inactive hides their offers in the app).
+ * Partners: the shops, restaurants and venues that give the offers. Active / inactive tabs, filters
+ * and sortable columns; never deleted (inactive hides their offers in the app).
  */
 export function PartnersView() {
   const t = useTranslations();
   const format = useFormatter();
   const errorMessage = useErrorMessage();
   const [tab, setTab] = useState("active");
-  const [search, setSearch] = useState("");
-  const debounced = useDebouncedValue(search);
   const { page, setPage, pageSize, setPageSize, resetPage } = usePagination("partners", 20);
-  const { data, isPending, isError, error, isFetching, refetch } = usePartners({ status: tab, search: debounced || undefined, page, pageSize });
+  const params = useSearchParams();
+  // Opened from a category ("partners using it"): start filtered by it
+  const filters = useFilters({ ...NO_FILTERS, categoryId: params.get("category") ?? "" }, { onChange: resetPage });
+  const f = filters.filters;
+  const [sort, setSort] = useState({ by: "name", dir: "asc" });
+  const onSort = (column) => {
+    setSort((current) => ({ by: column, dir: current.by === column && current.dir === "asc" ? "desc" : "asc" }));
+    resetPage();
+  };
+  const sortProps = { sort, onSort };
+  const applied = Object.fromEntries(Object.entries(filters.applied).filter(([, v]) => v));
+  const { data, isPending, isError, error, isFetching, refetch } = usePartners({
+    status: tab,
+    ...applied,
+    page,
+    pageSize,
+    sortBy: sort.by,
+    sortDir: sort.dir,
+  });
+  const { data: categories } = useCategories();
+  const filtered = filters.activeCount > 0;
   const update = useUpdatePartner();
   const deactivate = useDeactivatePartner();
   const [editing, setEditing] = useState(undefined); // undefined = closed, null = new, object = edit
   const [confirm, setConfirm] = useState(null);
   const [branchesOf, setBranchesOf] = useState(null);
+  const router = useRouter();
+  const open = (partner) => router.push(`/partners/${partner.id}`);
 
   const activate = (partner) =>
     update.mutate(
@@ -127,22 +154,42 @@ export function PartnersView() {
               label: data ? `${t(`partners.${value}`)} (${format.number(data.counts[value])})` : t(`partners.${value}`),
             }))}
           />
-          <div className="relative ms-auto min-w-56 flex-1 sm:max-w-xs">
-            <Search className="text-muted pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2" aria-hidden />
-            <Input
-              type="search"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                resetPage();
-              }}
-              placeholder={t("partners.search")}
-              aria-label={t("partners.search")}
-              className="ps-9"
-            />
+          <div className="ms-auto flex items-center gap-3">
+            {isFetching && !isPending && <Spinner />}
+            <FiltersButton open={filters.open} onToggle={filters.toggle} count={filters.activeCount} controls="partner-filters" />
           </div>
-          {isFetching && !isPending && <Spinner />}
         </div>
+        <FilterPanel
+          id="partner-filters"
+          open={filters.open}
+          onClear={() => {
+            filters.clear();
+            filters.set("categoryId")({ target: { value: "" } });
+          }}
+          canClear={filtered}
+        >
+          <Field label={t("partners.filters.name")} htmlFor="pf-name">
+            <Input id="pf-name" type="search" value={f.name} onChange={filters.set("name")} />
+          </Field>
+          <Field label={t("partners.columns.category")} htmlFor="pf-category">
+            <CategorySelect
+              id="pf-category"
+              items={categories?.items ?? []}
+              value={f.categoryId}
+              onChange={(value) => filters.set("categoryId")({ target: { value } })}
+              anyLabel={t("partners.filters.any")}
+            />
+          </Field>
+          <Field label={t("partners.filters.branch")} htmlFor="pf-branch">
+            <Input id="pf-branch" type="search" value={f.branch} onChange={filters.set("branch")} placeholder="Porto Arabia" />
+          </Field>
+          <Field label={t("partners.columns.phone")} htmlFor="pf-phone">
+            <Input id="pf-phone" type="search" dir="ltr" inputMode="tel" value={f.phone} onChange={filters.set("phone")} />
+          </Field>
+          <Field label={t("partners.fields.email")} htmlFor="pf-email">
+            <Input id="pf-email" type="search" dir="ltr" value={f.email} onChange={filters.set("email")} />
+          </Field>
+        </FilterPanel>
         {isPending ? (
           <div className="grid h-48 place-items-center">
             <Spinner label={t("common.loading")} />
@@ -161,18 +208,28 @@ export function PartnersView() {
         ) : data.items.length === 0 ? (
           <StateMessage
             icon={Building2}
-            title={t(debounced ? "partners.noMatch" : tab === "active" ? "partners.empty" : "partners.emptyInactive")}
-            description={debounced ? undefined : t(tab === "active" ? "partners.emptyHint" : "partners.emptyInactiveHint")}
+            title={t(filtered ? "partners.noMatch" : tab === "active" ? "partners.empty" : "partners.emptyInactive")}
+            description={filtered ? undefined : t(tab === "active" ? "partners.emptyHint" : "partners.emptyInactiveHint")}
           />
         ) : (
           <>
-            <Table className="min-w-[720px]">
+            <Table className="min-w-[900px]">
               <thead>
                 <tr>
-                  <Th>{t("partners.columns.partner")}</Th>
+                  <SortableTh column="name" {...sortProps}>
+                    {t("partners.columns.partner")}
+                  </SortableTh>
+                  <SortableTh column="category" {...sortProps}>
+                    {t("partners.columns.category")}
+                  </SortableTh>
                   <Th>{t("partners.columns.branches")}</Th>
-                  <Th>{t("partners.columns.phone")}</Th>
-                  <Th className="text-end">{t("partners.columns.offers")}</Th>
+                  <SortableTh column="branches" {...sortProps} className="text-end">
+                    {t("partners.columns.branchCount")}
+                  </SortableTh>
+                  <Th>{t("partners.columns.contact")}</Th>
+                  <SortableTh column="offers" {...sortProps} className="text-end">
+                    {t("partners.columns.offers")}
+                  </SortableTh>
                   <Th className="w-px">
                     <span className="sr-only">{t("common.actions")}</span>
                   </Th>
@@ -180,18 +237,50 @@ export function PartnersView() {
               </thead>
               <tbody>
                 {data.items.map((partner) => (
-                  <tr key={partner.id} className="hover:bg-paper/50">
+                  <tr
+                    key={partner.id}
+                    onClick={(e) => !e.target.closest("button, a") && open(partner)}
+                    className="hover:bg-brand-soft/25 cursor-pointer transition-colors"
+                  >
                     <Td>
                       <div className="flex items-center gap-3">
                         <PartnerLogo partner={partner} />
-                        <p className="font-medium">{partner.name}</p>
+                        <Link href={`/partners/${partner.id}`} className="hover:text-brand font-medium hover:underline">
+                          {partner.name}
+                        </Link>
                       </div>
+                    </Td>
+                    <Td className="text-[13px]">
+                      {partner.category ? (
+                        <span className={partner.category.isShown ? undefined : "text-muted line-through"}>{partner.category.name}</span>
+                      ) : (
+                        <button type="button" onClick={() => setEditing(partner)} className="text-warning cursor-pointer hover:underline">
+                          {t("partners.setCategory")}
+                        </button>
+                      )}
                     </Td>
                     <Td>
                       <BranchesCell partner={partner} onOpen={() => setBranchesOf(partner)} />
                     </Td>
-                    <Td className="text-[13px]">
-                      <span dir="ltr">{partner.phone ?? "—"}</span>
+                    <Td className="text-end">
+                      <button
+                        type="button"
+                        onClick={() => setBranchesOf(partner)}
+                        className="bg-brand-soft/60 text-brand-strong hover:bg-brand-soft inline-grid min-w-7 cursor-pointer place-items-center rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums"
+                        aria-label={t("partners.branches.manageLabel", { name: partner.name })}
+                      >
+                        {format.number(partner.branchCount)}
+                      </button>
+                    </Td>
+                    <Td className="text-[13px]" dir="ltr">
+                      {partner.phone || partner.email ? (
+                        <>
+                          {partner.phone && <p>{partner.phone}</p>}
+                          {partner.email && <p className="text-muted">{partner.email}</p>}
+                        </>
+                      ) : (
+                        "—"
+                      )}
                     </Td>
                     <Td className="text-end tabular-nums">
                       <Link href={`/offers?partner=${partner.id}`} className="text-brand hover:underline">
@@ -227,6 +316,7 @@ export function PartnersView() {
                             <RotateCcw className="size-4" />
                           </Button>
                         )}
+                        <ChevronRight className="text-muted ms-1 size-4 self-center rtl:rotate-180" aria-hidden />
                       </div>
                     </Td>
                   </tr>
@@ -238,7 +328,7 @@ export function PartnersView() {
         )}
       </Panel>
 
-      <PartnerDialog open={editing !== undefined} partner={editing ?? null} onClose={() => setEditing(undefined)} onAdded={setBranchesOf} />
+      <PartnerDialog open={editing !== undefined} partner={editing ?? null} onClose={() => setEditing(undefined)} onAdded={open} />
       <BranchesDialog partner={branchesOf} onClose={() => setBranchesOf(null)} />
 
       {confirm && (

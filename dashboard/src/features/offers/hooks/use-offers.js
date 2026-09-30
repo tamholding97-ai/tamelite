@@ -13,10 +13,11 @@ function useOfferMutation(mutationFn) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn,
+    // Waits for the offers to reload, so editing again right away shows what was just saved
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["offers"] });
       queryClient.invalidateQueries({ queryKey: ["partners"] });
       queryClient.invalidateQueries({ queryKey: ["categories"] });
+      return queryClient.invalidateQueries({ queryKey: ["offers"] });
     },
   });
 }

@@ -1,17 +1,17 @@
 import type { Locale } from "@/config/constants";
 import { AppError } from "@/lib/errors";
 import { picturesFor } from "@/modules/attachments/attachments.service";
-import { listActiveCardTypes, listCategoryRows, type CategoryRow } from "@/modules/categories/categories.repository";
-import { resolveTree } from "@/modules/categories/categories.service";
+import { categoryLookup } from "@/modules/categories/categories.service";
 import { listBranches, listOfferBranches, setOfferBranches } from "@/modules/partners/branches.repository";
 import { isUuid } from "@/utils/validation";
 import {
   deactivateEndedOffers,
   findOffer,
+  findPartnerState,
   insertOffer,
+  listOfferPlaces,
   listOffers,
   offerCounts,
-  partnerIsActive,
   serverToday,
   updateOffer,
   type OfferRow,
@@ -19,8 +19,9 @@ import {
 } from "./offers.repository";
 import type { CreateOfferBody, ListOffersQuery, UpdateOfferBody } from "./offers.validation";
 
-// Offers: one partner, one category; the app lists an offer under its category and every category
-// above it, to members whose plan opens that category. Never deleted: "delete" makes it inactive.
+// Offers: one partner; valid at all its branches or the chosen ones. An offer is in the categories of
+// those branches (each branch has the partner's category or a sub-category of it; the partner's when
+// it has no branches), and the app lists it there and in every category above. Never deleted: "delete" makes it inactive.
 // Dates are the server's: an offer is live from valid_from to valid_to (both days included), and
 // once its last day has passed it becomes inactive by itself (endOffers, run by the hourly job).
 
@@ -28,24 +29,21 @@ const notFound = () => new AppError("OFFER_NOT_FOUND", "Offer not found");
 const pick = (en: string, ar: string, locale: Locale) => (locale === "ar" ? ar || en : en);
 const money = (v: string | null) => (v === null ? null : Number(v));
 
-async function categoryTree() {
-  const [rows, plans] = await Promise.all([listCategoryRows(), listActiveCardTypes()]);
-  const { byId, shown } = resolveTree(rows, plans);
-  const children = new Map<string, CategoryRow[]>();
-  for (const row of rows) if (row.parent_id) children.set(row.parent_id, [...(children.get(row.parent_id) ?? []), row]);
-  const subtree = (id: string): string[] => [id, ...(children.get(id) ?? []).flatMap((c) => subtree(c.id))];
-  const pathOf = (row: CategoryRow, locale: Locale): string[] => {
-    const parent = row.parent_id ? byId.get(row.parent_id) : undefined;
-    return [...(parent ? pathOf(parent, locale) : []), pick(row.name_en, row.name_ar, locale)];
-  };
-  return { byId, shown, subtree, pathOf };
-}
-
 async function present(rows: OfferRow[], locale: Locale) {
   const ids = rows.map((r) => r.id);
-  const [tree, pictures, chosen] = await Promise.all([categoryTree(), picturesFor("offer", ids), listOfferBranches(ids)]);
+  const [categories, pictures, chosen, places] = await Promise.all([
+    categoryLookup(locale),
+    picturesFor("offer", ids),
+    listOfferBranches(ids),
+    listOfferPlaces(ids),
+  ]);
   return rows.map((row) => {
-    const category = tree.byId.get(row.category_id);
+    const own = places.filter((p) => p.offer_id === row.id);
+    const offerCategories = [...new Set(own.map((p) => p.category_id).filter((id): id is string => Boolean(id)))]
+      .map((id) => categories.present(id)!)
+      .filter(Boolean);
+    // Shown in the app where an open branch (or the partner) is in a shown category
+    const shownSomewhere = own.some((p) => p.is_open && p.category_id && categories.shown.get(p.category_id));
     const original = money(row.original_price);
     const price = money(row.offer_price);
     const pics = pictures.get(row.id)!;
@@ -59,9 +57,8 @@ async function present(rows: OfferRow[], locale: Locale) {
       termsEn: row.terms_en,
       termsAr: row.terms_ar,
       partner: { id: row.partner_id, name: pick(row.partner_name_en, row.partner_name_ar, locale), isActive: row.partner_active },
-      category: category
-        ? { id: category.id, name: pick(category.name_en, category.name_ar, locale), path: tree.pathOf(category, locale), isShown: tree.shown.get(category.id)! }
-        : null,
+      /** The categories it's in (from its branches, or the partner): [{ id, name, path, isShown }] */
+      categories: offerCategories,
       originalPrice: original,
       offerPrice: price,
       /** original − offer price ("Save QR 139") */
@@ -77,8 +74,8 @@ async function present(rows: OfferRow[], locale: Locale) {
       isActive: row.status === "active",
       isExpired: row.expired,
       isUpcoming: row.upcoming,
-      /** Shown in the app now: active, in its dates, partner active and category shown */
-      isLive: row.status === "active" && !row.expired && !row.upcoming && row.partner_active && Boolean(category && tree.shown.get(category.id)),
+      /** Shown in the app now: active, in its dates, partner active, and an open branch in a shown category */
+      isLive: row.status === "active" && !row.expired && !row.upcoming && row.partner_active && shownSomewhere,
       /** Members who have it in My List */
       likes: row.likes,
       cover: pics.cover,
@@ -98,8 +95,8 @@ export async function getOffers(filters: ListOffersQuery, locale: Locale) {
   await deactivateEndedOffers();
   let categoryIds: string[] | null = null;
   if (filters.categoryId) {
-    const tree = await categoryTree();
-    categoryIds = tree.byId.has(filters.categoryId) ? tree.subtree(filters.categoryId) : [];
+    const categories = await categoryLookup(locale);
+    categoryIds = categories.byId.has(filters.categoryId) ? categories.subtree(filters.categoryId) : [];
   }
   const [{ rows, total }, counts] = await Promise.all([listOffers(filters, categoryIds), offerCounts()]);
   return { items: await present(rows, locale), total, page: filters.page, pageSize: filters.pageSize, counts };
@@ -142,16 +139,12 @@ async function check(values: OfferValues, current?: OfferRow) {
   if (values.isActive && values.validTo && values.validTo < (await serverToday())) {
     throw new AppError("OFFER_ENDED", "This offer's end date has passed. Change the end date to make it active.");
   }
-  // A new partner / category must be usable; the current ones may stay even if turned off since
+  // A new partner must be usable (active, with a category); the current one may stay even if turned off since
   if (!current || current.partner_id !== values.partnerId) {
-    const active = await partnerIsActive(values.partnerId);
-    if (active === null) throw new AppError("PARTNER_NOT_FOUND", "Partner not found");
-    if (!active) throw new AppError("PARTNER_INACTIVE", "This partner is inactive. Activate it first.");
-  }
-  if (!current || current.category_id !== values.categoryId) {
-    const tree = await categoryTree();
-    if (!tree.byId.has(values.categoryId)) throw new AppError("CATEGORY_NOT_FOUND", "Category not found");
-    if (!tree.shown.get(values.categoryId)) throw new AppError("CATEGORY_INACTIVE", "This category (or one above it) is inactive");
+    const partner = await findPartnerState(values.partnerId);
+    if (!partner) throw new AppError("PARTNER_NOT_FOUND", "Partner not found");
+    if (!partner.active) throw new AppError("PARTNER_INACTIVE", "This partner is inactive. Activate it first.");
+    if (!partner.category_id) throw new AppError("PARTNER_NO_CATEGORY", "Set the partner's category first");
   }
 }
 
@@ -168,7 +161,6 @@ export async function editOffer(id: string, changes: UpdateOfferBody, userId: st
   if (!current) throw notFound();
   const values: OfferValues = {
     partnerId: changes.partnerId ?? current.partner_id,
-    categoryId: changes.categoryId ?? current.category_id,
     titleEn: changes.titleEn ?? current.title_en,
     titleAr: changes.titleAr ?? current.title_ar,
     descriptionEn: changes.descriptionEn ?? current.description_en,

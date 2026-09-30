@@ -2,10 +2,26 @@ import { z } from "zod";
 
 const name = z.string().trim().min(1, "Name is required").max(120);
 const address = z.string().trim().max(300);
-const phone = z.preprocess(
-  (v) => (typeof v === "string" && v.trim() === "" ? null : v),
-  z.string().trim().max(20).regex(/^\+?[\d\s()-]{5,}$/, "Invalid phone number").nullable(),
-);
+// Up to 5 numbers, in order (the first is the main one); empty ones and repeats are dropped
+const phones = z
+  .array(z.string().trim().max(20))
+  .max(5, "Up to 5 phone numbers")
+  .transform((list) => [...new Set(list.filter(Boolean))])
+  .refine((list) => list.every((p) => /^\+?[\d\s()-]{5,}$/.test(p)), "Invalid phone number");
+
+// Opening hours: 7 days (1 = Monday ... 7 = Sunday), each with its time ranges; none = closed that
+// day. "HH:MM" (24:00 allowed as a closing time); a range that closes before it opens runs past
+// midnight. null = not set.
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const slot = z
+  .object({ opens: z.string().regex(TIME, "Use HH:MM"), closes: z.string().regex(/^(([01]\d|2[0-3]):[0-5]\d|24:00)$/, "Use HH:MM") })
+  .refine((s) => s.opens !== s.closes, "Opening and closing time are the same");
+const openingHours = z
+  .array(z.object({ day: z.number().int().min(1).max(7), slots: z.array(slot).max(4, "Up to 4 time ranges a day") }))
+  .length(7, "Give all 7 days")
+  .refine((days) => new Set(days.map((d) => d.day)).size === 7, "Each day once")
+  .transform((days) => [...days].sort((a, b) => a.day - b.day).map((d) => ({ day: d.day, slots: [...d.slots].sort((a, b) => a.opens.localeCompare(b.opens)) })))
+  .nullable();
 const contactEmail = z.preprocess(
   (v) => (typeof v === "string" && v.trim() === "" ? null : v),
   z.string().trim().toLowerCase().max(254).email("Invalid email address").nullable(),
@@ -21,8 +37,11 @@ const fields = {
   addressAr: address,
   latitude: coordinate(-90, 90),
   longitude: coordinate(-180, 180),
-  phone,
+  phones,
   email: contactEmail,
+  openingHours,
+  // The partner's category (default) or a sub-category of it
+  categoryId: z.string().uuid(),
   isActive: z.boolean(),
 };
 
@@ -34,8 +53,10 @@ export const createBranchBody = z
     ...fields,
     addressEn: address.default(""),
     addressAr: address.default(""),
-    phone: phone.default(null),
+    phones: phones.default([]),
     email: contactEmail.default(null),
+    openingHours: openingHours.default(null),
+    categoryId: z.string().uuid().optional(),
     isActive: z.boolean().default(true),
   })
   .refine(bothOrNeither, PIN_MESSAGE);

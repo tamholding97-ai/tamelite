@@ -2,7 +2,7 @@ import type { Locale } from "@/config/constants";
 import { AppError } from "@/lib/errors";
 import { localized } from "@/lib/locale";
 import { picturesFor, type Picture } from "@/lib/media";
-import { liveOfferCounts } from "@/modules/offers/offers.repository";
+import { livePlaces } from "@/modules/offers/offers.repository";
 import { listActivePlans, listCategoryRows, memberCategoryUsage, memberPlan, type CategoryRow } from "./categories.repository";
 
 // Categories in the app, one level at a time: the main categories (a page at a time; the home screen
@@ -78,33 +78,48 @@ export async function accessView(memberId: string, locale: Locale) {
   return { byId, shown, visible, childrenOf, subtree, isLocked, availableOn, nameOf, pathOf };
 }
 
+type Access = Awaited<ReturnType<typeof accessView>>;
+
+/**
+ * A category as it appears inside a partner, a branch or an offer: { id, name, icon, iconSvg }
+ * (main categories have `iconSvg`, sub-categories an emoji `icon`). Null if it isn't shown.
+ */
+export function categoryRef(access: Access, id: string | null) {
+  const row = id ? access.byId.get(id) : undefined;
+  if (!row || !access.shown.get(row.id)) return null;
+  return { id: row.id, name: access.nameOf(row), icon: row.icon, iconSvg: row.icon_svg };
+}
+
 /** Everything needed to show categories to one member, in their order. */
 async function memberView(memberId: string, locale: Locale) {
-  const [access, usage, offerRows] = await Promise.all([accessView(memberId, locale), memberCategoryUsage(memberId), liveOfferCounts()]);
+  const [access, usage, placeRows] = await Promise.all([accessView(memberId, locale), memberCategoryUsage(memberId), livePlaces()]);
   const { visible, childrenOf } = access;
   const opens = new Map(usage.map((u) => [u.category_id, u.opens]));
   const lastOpened = new Map(usage.map((u) => [u.category_id, u.last_opened.getTime()]));
-  const ownOffers = new Map(offerRows.map((r) => [r.category_id, r.n]));
+  // The offers in each category itself (an offer at branches in several categories is in each)
+  const ownOffers = new Map<string, Set<string>>();
+  for (const r of placeRows) ownOffers.set(r.category_id, (ownOffers.get(r.category_id) ?? new Set()).add(r.offer_id));
 
   // A category's weight = its own opens + everything under it, so the parent of what a member
   // uses most also comes first (and the last time anything in it was opened). Offers add up the same way.
   const total = new Map<string, number>();
   const latest = new Map<string, number>();
-  const offers = new Map<string, number>();
+  // Offers in it and everything under it, each counted once
+  const offers = new Map<string, Set<string>>();
   const weigh = (row: CategoryRow): void => {
     if (total.has(row.id)) return;
     let sum = opens.get(row.id) ?? 0;
     let last = lastOpened.get(row.id) ?? 0;
-    let offerSum = ownOffers.get(row.id) ?? 0;
+    const offerSet = new Set(ownOffers.get(row.id) ?? []);
     for (const child of childrenOf.get(row.id) ?? []) {
       weigh(child);
       sum += total.get(child.id)!;
       last = Math.max(last, latest.get(child.id)!);
-      offerSum += offers.get(child.id)!;
+      for (const id of offers.get(child.id)!) offerSet.add(id);
     }
     total.set(row.id, sum);
     latest.set(row.id, last);
-    offers.set(row.id, offerSum);
+    offers.set(row.id, offerSet);
   };
   visible.forEach(weigh);
 
@@ -133,7 +148,7 @@ async function memberView(memberId: string, locale: Locale) {
         isLocked: access.isLocked(row.id),
         availableOn: access.availableOn(row.id),
         opens: opens.get(row.id) ?? 0,
-        offerCount: offers.get(row.id) ?? 0,
+        offerCount: offers.get(row.id)?.size ?? 0,
         hasSubCategories: subCategoryCount > 0,
         subCategoryCount,
       };
@@ -144,11 +159,17 @@ async function memberView(memberId: string, locale: Locale) {
   return { ...access, opens, lastOpened, present, sortedUnder };
 }
 
-/** GET /categories: the main categories only (no sub-categories), most used first, a page at a time. */
+/**
+ * GET /categories: the main categories, most used first, a page at a time, each with its active
+ * sub-categories (most used first) in `subCategories`.
+ */
 export async function getMainCategories(memberId: string, locale: Locale, page: number, pageSize: number) {
   const view = await memberView(memberId, locale);
   const all = view.sortedUnder(null);
-  const items = await view.present(all.slice((page - 1) * pageSize, page * pageSize));
+  const mains = all.slice((page - 1) * pageSize, page * pageSize);
+  const subRows = mains.flatMap((m) => view.sortedUnder(m.id));
+  const [mainCards, subCards] = await Promise.all([view.present(mains), view.present(subRows)]);
+  const items = mainCards.map((main) => ({ ...main, subCategories: subCards.filter((s) => s.parentId === main.id) }));
   return { items, total: all.length, page, pageSize, hasMore: page * pageSize < all.length };
 }
 
@@ -161,7 +182,7 @@ export async function getSubCategories(memberId: string, categoryId: string, loc
   return { category: { ...category, path: view.pathOf(row) }, subCategories: await view.present(view.sortedUnder(categoryId)) };
 }
 
-/** GET /categories/for-you: the categories this member opens most, at any level, that they can use. */
+/** GET /categories/for-you: the categories this member opens most, at any level, that they can use ({ items }). */
 export async function getForYou(memberId: string, locale: Locale) {
   const view = await memberView(memberId, locale);
   const { visible, opens, lastOpened } = view;
@@ -172,7 +193,7 @@ export async function getForYou(memberId: string, locale: Locale) {
     .sort(byOwnUse)
     .slice(0, FOR_YOU);
   const items = await view.present(rows);
-  return { forYou: items.map((item, i) => ({ ...item, path: view.pathOf(rows[i]) })) };
+  return { items: items.map((item, i) => ({ ...item, path: view.pathOf(rows[i]) })) };
 }
 
 /** An active category (for recording an open). */

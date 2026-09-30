@@ -77,7 +77,9 @@
     "sort": {
       "ascending": "Sort by {column}, ascending",
       "descending": "Sort by {column}, descending"
-    }
+    },
+    "breadcrumb": "Breadcrumb",
+    "dragToReorder": "Drag to reorder"
   },
   "auth": {
     "title": "Sign in",
@@ -215,11 +217,11 @@
     "CATEGORY_NOT_FOUND": "This category wasn't found.",
     "CATEGORY_PARENT_NOT_FOUND": "The parent category wasn't found.",
     "CATEGORY_MOVE_INVALID": "A category can't go under itself or one of its sub-categories.",
-    "CATEGORY_TOO_DEEP": "Categories can be at most 10 levels deep.",
+    "CATEGORY_TOO_DEEP": "Categories have two levels: a sub-category can't have its own sub-categories, and a main category with sub-categories can't go under another.",
     "CATEGORY_PLANS_REQUIRED": "Choose at least one plan, or use the parent's plans.",
     "CATEGORY_PLANS_OUTSIDE_PARENT": "A category can only be open to plans its parent is open to.",
     "CATEGORY_REORDER_INVALID": "The order couldn't be saved. Refresh and try again.",
-    "CATEGORY_NO_SUBCATEGORIES": "This sub-category doesn't have sub-categories. Turn on \"Has its own sub-categories\" first.",
+    "CATEGORY_NO_SUBCATEGORIES": "Categories have two levels: a sub-category can't have its own sub-categories, and a main category with sub-categories can't go under another.",
     "CATEGORY_HAS_CHILDREN": "It still has active sub-categories. Move or deactivate them first.",
     "OFFER_NOT_FOUND": "This offer doesn't exist anymore.",
     "OFFER_PRICES_BOTH": "Give both prices, or neither.",
@@ -241,7 +243,11 @@
     "BRANCH_NOT_FOUND": "This branch doesn't exist, or isn't this partner's.",
     "BRANCH_INACTIVE": "A chosen branch is closed.",
     "OFFER_BRANCHES_REQUIRED": "Choose at least one branch, or all branches.",
-    "MAP_LINK_NO_PIN": "No location found in this link. Open the place in Google Maps and copy its link, or paste the coordinates."
+    "MAP_LINK_NO_PIN": "No location found in this link. Open the place in Google Maps and copy its link, or paste the coordinates.",
+    "PARTNER_NO_CATEGORY": "Set the partner's category first (Partners page).",
+    "BRANCH_CATEGORY_OUTSIDE_PARTNER": "A branch can only be in its partner's category or a sub-category of it.",
+    "CATEGORY_IN_USE": "This category is assigned to active partners. Move them to another category first, then make it inactive.",
+    "FILE_NOT_MENU": "Upload the menu as a PDF or a picture (JPG, PNG or WebP)."
   },
   "overview": {
     "loadFailed": "Overview didn't load",
@@ -1176,12 +1182,9 @@
       "plansRequired": "Choose at least one plan",
       "accessHint": "A sub-category can never be open to a plan its parent isn't. Members without the plan still see it with a lock and an upgrade prompt.",
       "isActive": "Active: shown in the app",
-      "parentSubHint": "A main category, or a sub-category that has its own sub-categories.",
+      "parentSubHint": "The main category it belongs to.",
       "chooseParent": "Choose where it goes",
-      "directlyUnder": "Directly under {name}",
       "parentRequired": "Choose where it goes",
-      "allowsChildren": "Has its own sub-categories",
-      "allowsChildrenHint": "Turn on to add sub-sub-categories under it. Leave off if members use it directly.",
       "iconAuto": "Automatic",
       "appIcon": "Icon in the app",
       "appIconHint": "Automatic picks the icon that fits the name (English or Arabic) and follows it when the name changes. Or pick one.",
@@ -1206,12 +1209,6 @@
       "done": "{name} deactivated"
     },
     "goToSub": "Sub-categories",
-    "addSubSub": "Add a sub-sub-category",
-    "levels": {
-      "sub": "Sub-category",
-      "subSub": "Sub-sub-category",
-      "deeper": "Level {level}"
-    },
     "addSub": {
       "button": "Add sub-category",
       "title": "Add sub-category",
@@ -1220,7 +1217,7 @@
     },
     "sub": {
       "title": "Sub-categories",
-      "description": "Sub-categories of each main category, and their sub-sub-categories. Turn on \"Has its own sub-categories\" on a sub-category to add sub-sub-categories under it.",
+      "description": "The sub-categories of each main category. Categories have two levels: main categories and their sub-categories.",
       "goToMain": "Main categories",
       "filterMain": "Main category",
       "allMain": "All main categories",
@@ -1229,13 +1226,36 @@
       "emptyInactive": "No inactive sub-categories",
       "noMain": "Add a main category first",
       "noMainHint": "Sub-categories go under a main category.",
-      "yesChildren": "Yes ({count})",
-      "noChildren": "No",
       "columns": {
-        "name": "Sub-category",
-        "level": "Level",
-        "hasChildren": "Has sub-categories"
-      }
+        "name": "Sub-category"
+      },
+      "countLabel": "{count, plural, one {sub-category} other {sub-categories}}",
+      "openAll": "Open all",
+      "closeAll": "Close all"
+    },
+    "dragLabel": "Drag {name} to reorder",
+    "inUse": {
+      "title": "{count, plural, one {# active partner uses this category} other {# active partners use this category}}",
+      "body": "Move them (or their branches) to another category first, then make it inactive.",
+      "link": "See the partners"
+    },
+    "detail": {
+      "notFound": "This category doesn't exist",
+      "back": "Back to categories",
+      "main": "Main category",
+      "sub": "Sub-category",
+      "edit": "Edit",
+      "deactivate": "Make inactive",
+      "activate": "Make active",
+      "subCount": "Sub-categories",
+      "partners": "Active partners",
+      "offers": "Active offers",
+      "opens": "Opens (30 days)",
+      "subTitle": "Sub-categories",
+      "subHint": "Drag rows (or use the arrows) to change the order the app shows them in.",
+      "noSubs": "No sub-categories yet",
+      "noSubsHint": "Offers can be directly in this category, or you can add sub-categories to it.",
+      "offersColumn": "Offers"
     }
   },
   "reports": {
@@ -1304,7 +1324,6 @@
     "description": "The restaurants, shops and venues that give offers to TAM Elite members.",
     "active": "Active",
     "inactive": "Inactive",
-    "search": "Search by name, branch or address",
     "loadFailed": "Partners didn't load",
     "empty": "No partners yet",
     "emptyHint": "Add the first partner, then add their offers.",
@@ -1320,7 +1339,10 @@
       "phone": "Phone",
       "offers": "Active offers",
       "status": "Status",
-      "branches": "Branches"
+      "branches": "Branches",
+      "category": "Category",
+      "contact": "Contact",
+      "branchCount": "No. of branches"
     },
     "add": {
       "button": "Add partner",
@@ -1352,7 +1374,11 @@
       "coverHint": "Used for offers that have no picture of their own.",
       "isActive": "Active",
       "email": "Email",
-      "emailHint": "Optional. Shown in the app's Call section."
+      "emailHint": "Optional. Shown in the app's Call section.",
+      "category": "Category",
+      "chooseCategory": "Choose a category",
+      "categoryRequired": "Choose a category",
+      "categoryHint": "Its offers show in this category. Each branch can be in a sub-category of it."
     },
     "branches": {
       "title": "Branches of {name}",
@@ -1377,13 +1403,41 @@
       "nameAr": "Branch name (Arabic)",
       "addressEn": "Address (English)",
       "addressAr": "Address (Arabic)",
-      "phone": "Phone",
-      "phoneHint": "Optional. Empty: the partner's phone.",
       "pin": "Exact location",
       "pinRequired": "Set the branch's location on the map",
       "isActive": "Open (shown in the app)",
       "email": "Email",
-      "emailHint": "Optional. Empty: the partner's email."
+      "emailHint": "Optional. Empty: the partner's email.",
+      "category": "Category",
+      "categoryHint": "The partner's category. To change it, edit the partner.",
+      "subCategory": "Sub-category",
+      "subCategoryHint": "Optional: where this branch belongs inside the category.",
+      "noSubCategory": "None (directly in the category)",
+      "phones": "Phone numbers",
+      "phoneNumber": "Phone number {n}",
+      "mainPhone": "Main",
+      "removePhone": "Remove phone number {n}",
+      "addPhone": "Add another number",
+      "phonesHint": "Optional, up to 5. The first is the main one. None: the partner's phone.",
+      "hours": {
+        "title": "Opening hours",
+        "set": "Set opening hours for this branch",
+        "notSet": "Not set: the app won't show hours or whether it's open now.",
+        "open": "Open",
+        "closed": "Closed",
+        "allDay": "24 hours",
+        "opens": "{day} opens at",
+        "closes": "{day} closes at",
+        "nextDay": "next day",
+        "removeRange": "Remove this time range",
+        "addRange": "Add time range",
+        "copyToAll": "Copy Monday to all days",
+        "missingTime": "Fill in every opening and closing time",
+        "sameTime": "A time range can't open and close at the same time",
+        "openNow": "Open now",
+        "closedNow": "Closed now",
+        "today": "Today"
+      }
     },
     "map": {
       "search": "Search",
@@ -1399,6 +1453,57 @@
       "longitude": "Longitude",
       "check": "Check on Google Maps",
       "outsideQatar": "This pin is outside Qatar. Check it isn't a mistake."
+    },
+    "filters": {
+      "name": "Name",
+      "branch": "Branch or address",
+      "any": "Any"
+    },
+    "setCategory": "Set a category",
+    "detail": {
+      "notFound": "This partner doesn't exist",
+      "back": "Back to partners",
+      "branches": "Open branches",
+      "offers": "Active offers",
+      "likes": "In members' My List",
+      "branchesTitle": "Branches",
+      "branchesHint": "Each branch with its exact location. They're in {category} or one of its sub-categories.",
+      "noBranches": "No branches yet",
+      "mapLabel": "Map of the branches",
+      "branch": "Branch",
+      "pin": "Location",
+      "closed": "Closed",
+      "partnerContact": "The partner's",
+      "offersTitle": "Active offers",
+      "allOffers": "See all its offers",
+      "noOffers": "No active offers yet",
+      "where": "Where",
+      "menu": "Menu"
+    },
+    "branchDetail": {
+      "notFound": "This branch doesn't exist",
+      "back": "Back to the partner",
+      "open": "Open",
+      "close": "Close branch",
+      "reopen": "Open again",
+      "offersTitle": "Offers at this branch"
+    },
+    "menu": {
+      "label": "Menu",
+      "optional": "optional",
+      "hint": "A PDF or a picture, up to 10 MB. Members open it from the partner's page in the app.",
+      "none": "No menu uploaded",
+      "upload": "Upload menu",
+      "replace": "Replace",
+      "remove": "Remove",
+      "undo": "Undo",
+      "open": "Open",
+      "file": "Menu",
+      "picture": "Picture",
+      "notSavedYet": "uploads when you save",
+      "willRemove": "The menu will be removed when you save",
+      "wrongType": "Choose a PDF or a picture (JPG, PNG or WebP).",
+      "tooLarge": "The file is too big. The limit is 10 MB."
     }
   },
   "offers": {
@@ -1459,22 +1564,24 @@
       "title": "Deactivate {name}?",
       "body": "It's hidden from the app until you activate it again. {count, plural, =0 {} one {# member has it in My List and will see it as no longer available.} other {# members have it in My List and will see it as no longer available.}} Nothing is deleted.",
       "confirm": "Deactivate",
-      "done": "{name} deactivated"
+      "done": "{name} deactivated",
+      "where": "Where should it stop?",
+      "everywhere": "Everywhere (the whole offer, at all {count} branches)",
+      "someBranches": "Only at some branches",
+      "keepsRunning": "It keeps running at: {branches}",
+      "noneLeft": "No branch left: the whole offer becomes inactive.",
+      "doneAt": "{name} stopped at {branches}"
     },
     "fields": {
       "partner": "Partner",
       "choosePartner": "Choose a partner",
       "partnerRequired": "Choose a partner",
-      "category": "Category",
-      "chooseCategory": "Choose a category",
-      "categoryRequired": "Choose a category",
-      "categoryHint": "Also shown in every category above it.",
       "titleEn": "Title (English)",
       "titleAr": "Title (Arabic)",
       "descriptionEn": "Description (English)",
       "descriptionAr": "Description (Arabic)",
-      "termsEn": "Terms (English)",
-      "termsAr": "Terms (Arabic)",
+      "termsEn": "Terms and conditions (English)",
+      "termsAr": "Terms and conditions (Arabic)",
       "prices": "Prices (QAR)",
       "originalPrice": "Original price",
       "offerPrice": "Offer price",
@@ -1482,10 +1589,10 @@
       "priceInvalid": "Enter an amount, e.g. 199 or 49.50",
       "pricesBoth": "Give both prices, or neither",
       "priceAboveOriginal": "The offer price can't be more than the original price",
-      "validFrom": "Starts",
-      "validFromHint": "Empty: from now.",
-      "validTo": "Ends",
-      "validToHint": "Empty: no end date. The last day is included; after it the offer turns inactive by itself.",
+      "validFrom": "Start date",
+      "validFromHint": "Shown in the app from this day (Qatar time). Empty: from now.",
+      "validTo": "End date",
+      "validToHint": "Last day it's shown (Qatar time); the next day it's hidden and made inactive by itself. Empty: no end.",
       "datesInvalid": "The end date can't be before the start date",
       "cover": "Picture",
       "coverHint": "The main picture in the app. Landscape works best. Without one, the partner's cover is used.",
@@ -1497,8 +1604,18 @@
       "branchCount": "({count, plural, =0 {no branches yet} one {# branch} other {# branches}})",
       "branchesRequired": "Choose at least one branch",
       "closedBranch": "(closed)",
-      "noBranches": "This partner has no branches yet. Add them on the Partners page."
+      "noBranches": "This partner has no branches yet. Add them on the Partners page.",
+      "partnerHint": "The offer shows in the categories of the partner's branches it's valid at.",
+      "termsHint": "One point per box, up to 20. Press Enter for the next point.",
+      "addTerm": "Add point",
+      "termPoint": "Point {n}",
+      "removeTerm": "Remove point {n}",
+      "termTooLong": "Each point can be up to {max} characters",
+      "termsTooMany": "Up to {max} points"
     },
-    "endedChangeDate": "This offer has ended. Set a new end date and tick Active to show it again."
+    "endedChangeDate": "This offer has ended. Set a new end date and tick Active to show it again.",
+    "filters": {
+      "title": "Offer or partner"
+    }
   }
 }

@@ -22,7 +22,8 @@ import type { CreateCategoryBody, UpdateCategoryBody } from "./categories.valida
 // Categories: a tree of any depth. Access follows the parent ("inherit"), or a narrower list
 // ("restricted"), never wider than the parent. Nothing is deleted: "delete" = inactive.
 
-const MAX_DEPTH = 10;
+// Two levels: main categories and their sub-categories (a sub-category has none of its own)
+const MAX_DEPTH = 2;
 const notFound = () => new AppError("CATEGORY_NOT_FOUND", "Category not found");
 
 type Plan = { key: string; name_en: string; name_ar: string };
@@ -45,6 +46,29 @@ export function resolveTree(rows: CategoryRow[], plans: Plan[]) {
   };
   rows.forEach(resolve);
   return { byId, effective, shown, depth };
+}
+
+/**
+ * For other modules (partners, branches, offers): every category with its path in the language,
+ * whether the app shows it, and its subtree (itself and everything under it).
+ */
+export async function categoryLookup(locale: Locale) {
+  const [rows, plans] = await Promise.all([listCategoryRows(), listActiveCardTypes()]);
+  const { byId, shown } = resolveTree(rows, plans);
+  const children = new Map<string, CategoryRow[]>();
+  for (const row of rows) if (row.parent_id) children.set(row.parent_id, [...(children.get(row.parent_id) ?? []), row]);
+  const subtree = (id: string): string[] => [id, ...(children.get(id) ?? []).flatMap((c) => subtree(c.id))];
+  const name = (row: CategoryRow) => (locale === "ar" ? row.name_ar : row.name_en) || row.name_en;
+  const pathOf = (row: CategoryRow): string[] => {
+    const parent = row.parent_id ? byId.get(row.parent_id) : undefined;
+    return [...(parent ? pathOf(parent) : []), name(row)];
+  };
+  /** { id, name, path, isShown } or null */
+  const present = (id: string | null) => {
+    const row = id ? byId.get(id) : undefined;
+    return row ? { id: row.id, name: name(row), path: pathOf(row), isShown: shown.get(row.id)! } : null;
+  };
+  return { byId, shown, subtree, present };
 }
 
 /** Depth-first order: parent, then its children in their order. */
@@ -102,6 +126,8 @@ export async function getCategories(locale: Locale) {
   const { byId, effective, shown, depth } = resolveTree(rows, plans);
   const { ordered, children } = depthFirst(rows);
   const planName = new Map(plans.map((p) => [p.key, pickName(p, locale)]));
+  const partnersUsing = (id: string): Set<string> =>
+    new Set([...(byId.get(id)?.partner_ids ?? []), ...(children.get(id) ?? []).flatMap((c) => [...partnersUsing(c.id)])]);
   const pathOf = (row: CategoryRow): string[] => {
     const parent = row.parent_id ? byId.get(row.parent_id) : undefined;
     return [...(parent ? pathOf(parent) : []), pickName(row, locale)];
@@ -125,6 +151,8 @@ export async function getCategories(locale: Locale) {
       cover: pictures.get(row.id)?.cover ?? null,
       /** Active offers directly in this category */
       offerCount: row.offer_count,
+      /** Active partners using it or a sub-category of it (it can't be made inactive while any do) */
+      activePartners: partnersUsing(row.id).size,
       sortOrder: row.sort_order,
       depth: depth.get(row.id)!,
       path: pathOf(row),
@@ -162,10 +190,13 @@ async function checkPlacement(input: { id?: string; parentId: string | null; res
     for (let at: CategoryRow | undefined = parent; at; at = at.parent_id ? byId.get(at.parent_id) : undefined) {
       if (at.id === input.id) throw new AppError("CATEGORY_MOVE_INVALID", "A category can't go under itself or one of its children");
     }
-    if (parent.parent_id !== null && !parent.allows_children) {
-      throw new AppError("CATEGORY_NO_SUBCATEGORIES", "This sub-category doesn't have sub-categories. Turn that option on first.");
+    if (depth.get(parent.id)! + 1 >= MAX_DEPTH) {
+      throw new AppError("CATEGORY_TOO_DEEP", "A sub-category can't have its own sub-categories: choose a main category");
     }
-    if (depth.get(parent.id)! + 1 >= MAX_DEPTH) throw new AppError("CATEGORY_TOO_DEEP", `Categories can be at most ${MAX_DEPTH} levels deep`);
+    // A main category with sub-categories can't itself become a sub-category (that would make a third level)
+    if (input.id && rows.some((r) => r.parent_id === input.id)) {
+      throw new AppError("CATEGORY_TOO_DEEP", "It has sub-categories, so it can't go under another category");
+    }
     parentPlans = effective.get(parent.id)!;
   }
   if (input.restricted) {
@@ -181,11 +212,11 @@ export async function addCategory(input: CreateCategoryBody, userId: string, loc
   const id = await withTransaction(async (tx) => {
     await lockCategories(tx);
     await checkPlacement({ parentId: input.parentId, restricted: input.restricted, cardTypes: input.cardTypes });
-    // Main categories can always have sub-categories, and get an icon
+    // Main categories have sub-categories (sub-categories never do), and get an icon
     const newId = await insertCategory(
       {
         ...input,
-        allowsChildren: input.parentId === null || input.allowsChildren,
+        allowsChildren: input.parentId === null,
         ...iconFor(input.parentId, input.nameEn, input.nameAr, input.iconKey),
       },
       userId,
@@ -218,8 +249,16 @@ export async function editCategory(id: string, changes: UpdateCategoryBody, user
     if (changes.allowsChildren === false && rows.some((r) => r.parent_id === id && r.is_active)) {
       throw new AppError("CATEGORY_HAS_CHILDREN", "It still has active sub-categories. Move or deactivate them first.");
     }
+    // Not while an active partner (or an active branch of one) is in it or in a sub-category of it
+    if (changes.isActive === false && current.is_active) {
+      const under = new Set([id, ...rows.filter((r) => r.parent_id === id).map((r) => r.id)]);
+      const partners = new Set(rows.filter((r) => under.has(r.id)).flatMap((r) => r.partner_ids));
+      if (partners.size > 0) {
+        throw new AppError("CATEGORY_IN_USE", "This category is assigned to active partners. Move them to another category first, then deactivate it.");
+      }
+    }
     const { cardTypes: _cardTypes, iconKey: pickedIcon, ...fields } = changes;
-    if (parentId === null) fields.allowsChildren = true;
+    fields.allowsChildren = parentId === null;
     // The icon follows the name while it's automatic; a picked one stays until changed
     const picked = pickedIcon !== undefined ? pickedIcon : current.icon_auto ? null : current.icon_key;
     const icon = iconFor(parentId, changes.nameEn ?? current.name_en, changes.nameAr ?? current.name_ar, picked);

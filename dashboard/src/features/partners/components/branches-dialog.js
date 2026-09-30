@@ -64,10 +64,11 @@ export function BranchesDialog({ partner, onClose }) {
                         </Badge>
                       )}
                     </p>
+                    {branch.category && <p className="text-muted text-[13px]">{branch.category.path.join(" › ")}</p>}
                     {branch.address && <p className="text-muted text-[13px]">{branch.address}</p>}
-                    {(branch.phone || branch.email) && (
+                    {(branch.phones.length > 0 || branch.email) && (
                       <p className="text-muted text-[13px]" dir="ltr">
-                        {[branch.phone, branch.email].filter(Boolean).join(" · ")}
+                        {[...branch.phones, branch.email].filter(Boolean).join(" · ")}
                       </p>
                     )}
                     <p className="text-[13px]">
