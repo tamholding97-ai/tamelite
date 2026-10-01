@@ -76,3 +76,45 @@ export function membershipExpired(input: { endDate: string }): NotificationConte
     data: { screen: "membership" },
   };
 }
+
+/** Expiring Savings: an offer in My List ends soon. */
+export function expiringOffer(o: {
+  offerId: string;
+  titleEn: string;
+  titleAr: string;
+  partnerEn: string;
+  partnerAr: string;
+  endsEn: string;
+  endsAr: string;
+}): NotificationContent {
+  return {
+    titleEn: `Ending soon: ${o.titleEn}`,
+    titleAr: `ينتهي قريبًا: ${o.titleAr}`,
+    bodyEn: `Your saved offer at ${o.partnerEn} ends ${o.endsEn}. Use it before it's gone.`,
+    bodyAr: `ينتهي عرضك المحفوظ لدى ${o.partnerAr} ${o.endsAr}. استخدمه قبل انتهائه.`,
+    data: { screen: "offer", offerId: o.offerId },
+  };
+}
+
+/** New Deals & Offers: new offers a member is interested in (one notification for all of them). */
+export function newOffers(offers: { offerId: string; titleEn: string; titleAr: string; partnerEn: string; partnerAr: string }[]): NotificationContent {
+  const [first] = offers;
+  const offerIds = offers.map((o) => o.offerId).join(",");
+  if (offers.length === 1) {
+    return {
+      titleEn: `New for you: ${first.titleEn}`,
+      titleAr: `جديد لك: ${first.titleAr}`,
+      bodyEn: `${first.titleEn} at ${first.partnerEn}. Tap to see it.`,
+      bodyAr: `${first.titleAr} لدى ${first.partnerAr}. اضغط لمشاهدته.`,
+      data: { screen: "offer", offerId: first.offerId, offerIds },
+    };
+  }
+  const more = offers.length - 1;
+  return {
+    titleEn: `${offers.length} new offers for you`,
+    titleAr: `${offers.length} عروض جديدة لك`,
+    bodyEn: `${first.titleEn} at ${first.partnerEn} and ${more} more you might like.`,
+    bodyAr: `${first.titleAr} لدى ${first.partnerAr} و${more} عروض أخرى قد تعجبك.`,
+    data: { screen: "offers", offerIds },
+  };
+}

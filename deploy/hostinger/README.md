@@ -57,6 +57,7 @@ Fill them in (`nano dashboard-api/.env.production`, etc.):
 | | `DASHBOARD_URL` | `https://admin.example.com` (links in "forgot password" emails) |
 | | `SMTP_*`, `MAIL_FROM` | your mail provider (Hostinger email works: `smtp.hostinger.com`, port 465, `SMTP_SECURE=true`) |
 | | `FIREBASE_SERVICE_ACCOUNT_FILE` | `/home/tamelite/secrets/firebase-service-account.json` (upload with `scp`, then `chmod 600`) |
+| | `FCM_ANDROID_CHANNEL_ID` | Optional: the Android notification channel id the app creates (e.g. `tamelite_notifications`) |
 | | `SEED_*` | first admin accounts (a strong `SEED_ADMIN_PASSWORD`, changed after first sign-in) |
 | | `STORAGE_DRIVER`, `UPLOADS_DIR`, `MEDIA_BASE_URL` | `local`, `/var/www/tamelite-media`, `https://api.example.com/media` (see **Images** below) |
 | `mobile-api/.env.production` | `JWT_SECRET` | a **different** `openssl rand -base64 48` |

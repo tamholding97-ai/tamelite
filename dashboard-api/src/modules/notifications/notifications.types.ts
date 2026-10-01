@@ -1,4 +1,44 @@
-export type NotificationKind = "card_approved" | "membership_renewed" | "renewal_reminder" | "membership_expired" | "admin_message";
+export type NotificationKind =
+  | "card_approved"
+  | "membership_renewed"
+  | "renewal_reminder"
+  | "membership_expired"
+  | "admin_message"
+  | "new_offers"
+  | "expiring_offer"
+  | "partner_news"
+  | "partner_application";
+
+/** The notification types the super admin switches on / off (and members, for the ones they may) */
+export type NotificationTypeKey = "new_offers" | "expiring_savings" | "partner_news" | "account" | "announcements";
+
+/** Which type each kind of notification belongs to (admin messages: the type chosen when sending) */
+export const KIND_TYPE: Record<Exclude<NotificationKind, "admin_message">, NotificationTypeKey> = {
+  card_approved: "account",
+  membership_renewed: "account",
+  renewal_reminder: "account",
+  membership_expired: "account",
+  partner_application: "account",
+  new_offers: "new_offers",
+  expiring_offer: "expiring_savings",
+  partner_news: "partner_news",
+};
+
+export interface NotificationTypeRow {
+  key: NotificationTypeKey;
+  name_en: string;
+  name_ar: string;
+  description_en: string;
+  description_ar: string;
+  is_active: boolean;
+  member_can_turn_off: boolean;
+  default_on: boolean;
+  sort_order: number;
+  updated_at: Date;
+  updated_by_name: string | null;
+  /** Members who turned it off themselves */
+  turned_off: number;
+}
 
 /** The text of a notification in both languages, plus data for the app (e.g. which screen to open). */
 export interface NotificationContent {
@@ -20,6 +60,10 @@ export interface BroadcastRow {
   card_type_name_en: string | null;
   card_type_name_ar: string | null;
   audience_member_id: string | null;
+  type_key: NotificationTypeKey;
+  type_name_en: string;
+  type_name_ar: string;
+  skipped: number;
   member_name: string | null;
   member_email: string | null;
   recipients: number;
@@ -44,7 +88,11 @@ export interface Broadcast {
     cardType: { key: string; name: string } | null;
     member: { id: string; name: string; email: string } | null;
   };
+  /** The type it was sent as (members who switched it off don't get it) */
+  type: { key: NotificationTypeKey; name: string };
   recipients: number;
+  /** Members in the audience who had this type switched off */
+  skipped: number;
   status: "sending" | "done";
   /** Members reached on at least one device / whose devices all failed / inbox only (no device, or push not set up) */
   delivery: { pushed: number; failed: number; noDevice: number };

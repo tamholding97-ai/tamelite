@@ -1,7 +1,8 @@
 import { db } from "@/lib/db";
 import { isMailConfigured, sendMail } from "@/lib/mailer";
 import { membershipEndedToFree, membershipExpired, renewalReminder } from "@/modules/notifications/notifications.templates";
-import { notifyMember } from "@/modules/notifications/notifications.service";
+import { runOfferNotifications } from "@/modules/notifications/notifications.jobs";
+import { notifyMember, retryFailedPushes } from "@/modules/notifications/notifications.service";
 import { endOffers } from "@/modules/offers/offers.service";
 import { renewalReminderEmail } from "./membership.emails";
 import {
@@ -25,6 +26,10 @@ export interface MembershipJobSummary {
   notifications: number;
   /** Offers whose end date passed: made inactive */
   endedOffers: number;
+  /** Automatic offer notifications: Expiring Savings reminders and New Deals & Offers */
+  offerNotifications: { expiring: number; newOffers: number };
+  /** Failed / stuck pushes tried again, and how many got through */
+  pushRetries: { retried: number; pushed: number };
 }
 
 /**
@@ -34,9 +39,12 @@ export interface MembershipJobSummary {
  * 2. Members whose membership ends within 15 days get a renewal reminder, and another on the last
  *    day. Each reminder is recorded (membership_notifications) so it goes out once per period.
  * 3. Offers whose end date has passed become inactive.
+ * 4. Offer notifications: saved offers about to end, and new offers members are interested in.
  */
 export async function runMembershipJobs(): Promise<MembershipJobSummary> {
   const endedOffers = await endOffers();
+  const offerNotifications = await runOfferNotifications();
+  const pushRetries = await retryFailedPushes();
   const movedMembers = await moveEndedMembershipsToFree(db);
   const movedToFree = movedMembers.length;
   const expiredMembers = await expireEndedMemberships(db);
@@ -62,7 +70,7 @@ export async function runMembershipJobs(): Promise<MembershipJobSummary> {
 
   // Email: without SMTP nothing is recorded, so due reminders still go out on the first run after
   // SMTP is set up (while the member is still within the 15 days)
-  if (!isMailConfigured()) return { movedToFree, expired, reminders, emailNotConfigured: true, notifications, endedOffers };
+  if (!isMailConfigured()) return { movedToFree, expired, reminders, emailNotConfigured: true, notifications, endedOffers, offerNotifications, pushRetries };
 
   for (const m of endingSoon) {
     if (!m.email) continue; // signed up with a mobile number only: the push and inbox reach them
@@ -90,5 +98,5 @@ export async function runMembershipJobs(): Promise<MembershipJobSummary> {
     else reminders.failed++;
   }
 
-  return { movedToFree, expired, reminders, emailNotConfigured: false, notifications, endedOffers };
+  return { movedToFree, expired, reminders, emailNotConfigured: false, notifications, endedOffers, offerNotifications, pushRetries };
 }

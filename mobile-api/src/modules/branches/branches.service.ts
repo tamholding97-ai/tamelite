@@ -7,7 +7,19 @@ import { popularity, recordOpen, recordSearch } from "@/lib/popularity";
 import { accessView, categoryRef } from "@/modules/categories/categories.service";
 import { listPartnerOffers } from "@/modules/offers/offers.repository";
 import { offerCards, offerPage, PLAIN, presentBranches, type Near } from "@/modules/offers/offers.service";
-import { findOpenBranch, listOpenBranches, liveOfferCountsByBranch, liveOfferPricesByBranch, type OpenBranchRow } from "./branches.repository";
+import {
+  branchExists,
+  findOpenBranch,
+  likeBranch,
+  likedBranchIds,
+  listLikedBranchIds,
+  listOpenBranches,
+  listOpenBranchesByIds,
+  liveOfferCountsByBranch,
+  liveOfferPricesByBranch,
+  unlikeBranch,
+  type OpenBranchRow,
+} from "./branches.repository";
 
 // Branches in the app: each is the Branch of the offers (pin, phones, hours, open now, category)
 // plus its partner, how many offers are available there now, and whether the member's plan covers it.
@@ -22,10 +34,11 @@ export const branchNotFound = () => new AppError("BRANCH_NOT_FOUND", "This branc
 export async function branchCards(rows: OpenBranchRow[], access: Access, locale: Locale, near: Near) {
   const visible = access.visible.map((c) => c.id);
   const ids = rows.map((r) => r.id);
-  const [pictures, branchLogos, counts] = await Promise.all([
+  const [pictures, branchLogos, counts, liked] = await Promise.all([
     picturesFor("partner", [...new Set(rows.map((r) => r.partner_id))]),
     picturesFor("branch", ids),
     liveOfferCountsByBranch(ids, visible),
+    likedBranchIds(access.memberId, ids),
   ]);
   const cards = rows.map((row) => {
     const [branch] = presentBranches(
@@ -44,6 +57,8 @@ export async function branchCards(rows: OpenBranchRow[], access: Access, locale:
       isNew: row.is_new,
       /** Offers available at this branch now */
       offerCount: counts.find((c) => c.branch_id === row.id)?.n ?? 0,
+      /** In the member's My List (the heart) */
+      isLiked: liked.has(row.id),
       /** The member's plan doesn't include this branch's category: show a lock and `availableOn` */
       isLocked: row.category_id ? access.isLocked(row.category_id) : true,
       availableOn: row.category_id ? access.availableOn(row.category_id) : [],
@@ -63,7 +78,12 @@ export async function orderBranches(cards: BranchCard[], options: ListOptions, l
   const ids = cards.map((c) => c.id);
   const [scores, prices] = await Promise.all([
     popularity("branch_id", ids),
-    options.sort === "default" ? liveOfferPricesByBranch(ids, access.visible.map((c) => c.id)) : Promise.resolve([]),
+    options.sort === "default"
+      ? liveOfferPricesByBranch(
+          ids,
+          access.visible.map((c) => c.id),
+        )
+      : Promise.resolve([]),
   ]);
   const popular = relativePopularity(scores);
   const deals = (id: string) => bestDeals(prices.filter((o) => o.id === id).map((o) => dealValue(o.original, o.price)));
@@ -81,7 +101,13 @@ export async function orderBranches(cards: BranchCard[], options: ListOptions, l
 export async function getBranches(
   memberId: string,
   locale: Locale,
-  query: { categoryId?: string; search?: string; page: number; pageSize: number },
+  query: {
+    categoryId?: string;
+    search?: string;
+    page: number;
+    pageSize: number;
+    /** false: don't count it as a search (the Search screen saves its own) */ record?: boolean;
+  },
   near: Near,
   requested: ListOptions = PLAIN,
 ) {
@@ -93,7 +119,12 @@ export async function getBranches(
   const all = await listOpenBranches(categoryIds, { search: query.search ? likePattern(query.search) : null });
   // Ordering needs every branch (its distance, popularity, deals), so the page is cut after it
   const list = pageOf(await orderBranches(await branchCards(all, access, locale, near), options, locale, access, near), query.page, query.pageSize);
-  if (query.search && query.page === 1) await recordSearch(memberId, query.search, list.items.map((b) => ({ partnerId: b.partner.id })));
+  if (query.search && query.page === 1 && query.record !== false)
+    await recordSearch(
+      memberId,
+      query.search,
+      list.items.map((b) => ({ partnerId: b.partner.id })),
+    );
   // The sort / filter menus (branches: open now only)
   return { ...list, ...optionLists(locale, options, ["openNow"]) };
 }
@@ -166,15 +197,7 @@ export async function getBranch(memberId: string, id: string, locale: Locale, ne
  * GET /branches/{id}/offers: the branch's place page (`branch`: title, call, menu, info, description, ...)
  * and its offers available now, a page at a time, sorted / filtered with the list options.
  */
-export async function getBranchOffers(
-  memberId: string,
-  id: string,
-  locale: Locale,
-  page: number,
-  pageSize: number,
-  near: Near,
-  options: ListOptions = PLAIN,
-) {
+export async function getBranchOffers(memberId: string, id: string, locale: Locale, page: number, pageSize: number, near: Near, options: ListOptions = PLAIN) {
   const access = await accessView(memberId, locale);
   const visible = access.visible.map((c) => c.id);
   const row = await findOpenBranch(id, visible);
@@ -206,4 +229,48 @@ export async function getBranchOffers(
     branch,
     ...list,
   };
+}
+
+// ---------------------------------------------------------------- My List (liked branches)
+
+/** GET /my-list/branches: the member's liked branches that are open now, the last liked first. */
+export async function getMyBranches(memberId: string, locale: Locale, page: number, pageSize: number, near: Near) {
+  const access = await accessView(memberId, locale);
+  const liked = await listLikedBranchIds(memberId);
+  const rows = await listOpenBranchesByIds(
+    liked.map((l) => l.branch_id),
+    access.visible.map((c) => c.id),
+  );
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const ordered = liked.filter((l) => byId.has(l.branch_id)).map((l) => byId.get(l.branch_id)!);
+  const cards = await branchCards(ordered, access, locale, near);
+  // Keep the "last liked first" order (branchCards sorts by distance when the location is known)
+  const order = new Map(ordered.map((r, i) => [r.id, i]));
+  return pageOf(
+    [...cards].sort((a, b) => order.get(a.id)! - order.get(b.id)!),
+    page,
+    pageSize,
+  );
+}
+
+/** POST /my-list/branches: liked (only a branch the member can see now). Liking twice changes nothing. */
+export async function addBranchToMyList(memberId: string, branchId: string, locale: Locale) {
+  const access = await accessView(memberId, locale);
+  if (
+    !(await findOpenBranch(
+      branchId,
+      access.visible.map((c) => c.id),
+    ))
+  ) {
+    throw branchNotFound();
+  }
+  await likeBranch(memberId, branchId);
+  return { branchId, isLiked: true };
+}
+
+/** DELETE /my-list/branches/{id}: removed (any branch, so a heart tapped on a stale screen still works). */
+export async function removeBranchFromMyList(memberId: string, branchId: string) {
+  if (!(await branchExists(branchId))) throw branchNotFound();
+  await unlikeBranch(memberId, branchId);
+  return { branchId, isLiked: false };
 }

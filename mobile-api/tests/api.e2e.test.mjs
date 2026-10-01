@@ -1684,6 +1684,110 @@ describe("category pages, offers and My List", { skip: !DATABASE_URL && "set TES
     const fresh = (await call("GET", "/api/v1/categories/interests?limit=3", { token: newcomer.auth.accessToken })).body.data;
     assert.deepEqual([fresh.personalized, fresh.items.length, fresh.items.some((c) => c.reason === "yours")], [false, 3, false]);
     missing(await call("GET", "/api/v1/categories/interests?limit=50", { token }), "VALIDATION_ERROR");
+
+    // Search: one search over categories, partners, branches (names and addresses) and offers
+    await sql(`UPDATE partner_branches SET address_en = 'Ezdan Mall, Al Gharrafa' WHERE id = $1`, [souq]);
+    const byAddress = (await call("GET", `/api/v1/search?q=${encodeURIComponent("ezdan mall")}`, { token })).body.data;
+    assert.ok(byAddress.branches.items.some((b) => b.id === souq), JSON.stringify(byAddress.branches));
+    const souqHit = byAddress.branches.items.find((b) => b.id === souq);
+    assert.deepEqual(
+      [souqHit.title, souqHit.address, Object.keys(souqHit).sort()],
+      [
+        `Sushiminto ${stamp} - Souq Waqif`,
+        "Ezdan Mall, Al Gharrafa",
+        ["address", "category", "distanceKm", "id", "isLiked", "isLocked", "isOpenNow", "logo", "name", "offerCount", "partnerId", "partnerName", "title"],
+      ],
+    );
+    const byName = (await call("GET", `/api/v1/search?q=${encodeURIComponent(`sushiminto ${stamp}`)}&limit=3`, { token })).body.data;
+    assert.equal(byName.partners.items[0].id, partner);
+    assert.ok(byName.offers.items.some((o) => o.id === live));
+    assert.deepEqual(
+      Object.keys(byName.offers.items[0]).sort(),
+      ["branchId", "branchName", "currency", "distanceKm", "id", "image", "isLiked", "isLocked", "logo", "offerPrice", "originalPrice", "partnerId", "partnerName", "savings", "title"],
+    );
+    assert.ok(byName.offers.items.length <= 3 && byName.total >= 3);
+    const byCategory = (await call("GET", `/api/v1/search?q=${encodeURIComponent(`Sushi ${stamp}`)}`, { token })).body.data;
+    assert.equal(byCategory.categories.items.find((c) => c.id === sub).parentName, `Food ${stamp}`);
+    missing(await call("GET", "/api/v1/search?q=", { token }), "VALIDATION_ERROR");
+
+    // Recent searches: only saved ones (save=true), one per different search, the latest first
+    const fresh2 = await registerMember({ phone: null });
+    const t2 = fresh2.auth.accessToken;
+    await call("GET", `/api/v1/search?q=${encodeURIComponent("ezdan")}`, { token: t2 }); // typing: not saved
+    await call("GET", `/api/v1/search?q=${encodeURIComponent("Ezdan Mall")}&save=true`, { token: t2 });
+    await call("GET", `/api/v1/search?q=${encodeURIComponent("pizza")}&save=true`, { token: t2 });
+    await call("GET", `/api/v1/search?q=${encodeURIComponent("ezdan  mall")}&save=true`, { token: t2 }); // the same search again
+    let recent = (await call("GET", "/api/v1/search/recent", { token: t2 })).body.data.items;
+    assert.deepEqual(recent.map((r) => r.query), ["ezdan  mall", "pizza"]);
+    assert.deepEqual((await call("DELETE", `/api/v1/search/recent/${recent[1].id}`, { token: t2 })).body.data, { removed: 1 });
+    assert.deepEqual((await call("GET", "/api/v1/search/recent", { token: t2 })).body.data.items.map((r) => r.query), ["ezdan  mall"]);
+    expectError(await call("DELETE", `/api/v1/search/recent/${recent[1].id}`, { token: t2 }), 400, "SEARCH_NOT_FOUND");
+    assert.deepEqual((await call("DELETE", "/api/v1/search/recent", { token: t2 })).body.data, { removed: 1 });
+    assert.deepEqual((await call("GET", "/api/v1/search/recent", { token: t2 })).body.data.items, []);
+    const [history] = await sql(`SELECT count(*)::int AS n FROM member_recent_searches WHERE member_id = $1`, [fresh2.auth.member.id]);
+    assert.equal(history.n, 2, "cleared ones are kept (marked removed)");
+
+    // Recently viewed branches: the latest first
+    await call("GET", `/api/v1/branches/${souq}`, { token: t2 });
+    await call("GET", `/api/v1/branches/${pearl}`, { token: t2 });
+    const viewed = (await call("GET", "/api/v1/search/recently-viewed", { token: t2 })).body.data.items;
+    assert.deepEqual(viewed.map((b) => b.id), [pearl, souq]);
+    assert.ok(viewed[0].viewedAt && viewed[0].title.endsWith("Porto Arabia"));
+
+    // Trending: the most searched (found something), topped up with popular categories
+    const trending = (await call("GET", "/api/v1/search/trending", { token })).body.data.items;
+    assert.ok(trending.length > 0 && trending.length <= 8 && trending.every((t) => t.text && ["searches", "categories"].includes(t.source)));
+    const home = (await call("GET", "/api/v1/search/home", { token: t2 })).body.data;
+    assert.deepEqual(Object.keys(home).sort(), ["recentSearches", "recentlyViewed", "trending"]);
+    assert.equal(home.recentlyViewed[0].id, pearl);
+
+    // Near you: branches and offers within the radius, the nearest first; the location is required
+    const nearBranches = (await call("GET", "/api/v1/branches/nearby?lat=25.2870&lng=51.5330&radiusKm=1", { token })).body.data;
+    assert.ok(nearBranches.items.some((b) => b.id === souq) && !nearBranches.items.some((b) => b.id === pearl), "Porto Arabia is about 10 km away");
+    assert.ok(nearBranches.items.every((b, i, all) => i === 0 || b.distanceKm >= all[i - 1].distanceKm));
+    missing(await call("GET", "/api/v1/branches/nearby", { token }), "VALIDATION_ERROR");
+    const nearOffers = (await call("GET", "/api/v1/offers/nearby?lat=25.2870&lng=51.5330&radiusKm=1", { token })).body.data;
+    const nearLive = nearOffers.items.find((o) => o.id === live);
+    assert.deepEqual([nearLive.branchId, nearLive.distanceKm < 0.1, nearOffers.radiusKm], [souq, true, 1]);
+    missing(await call("GET", "/api/v1/offers/nearby?lat=25.28", { token }), "VALIDATION_ERROR");
+
+    // My List for places: liked partners and branches, the last liked first; the heart on every card
+    const likeP = (id, t = token) => call("POST", "/api/v1/my-list/partners", { token: t, body: { partnerId: id } });
+    const likeB = (id, t = token) => call("POST", "/api/v1/my-list/branches", { token: t, body: { branchId: id } });
+    assert.deepEqual((await likeP(partner)).body.data, { partnerId: partner, isLiked: true });
+    assert.equal((await likeP(partner)).status, 200, "liking twice is fine");
+    assert.deepEqual((await likeB(souq)).body.data, { branchId: souq, isLiked: true });
+    await likeB(pearl);
+    let myPartners = (await call("GET", "/api/v1/my-list/partners", { token })).body.data;
+    assert.deepEqual([myPartners.items.map((p) => p.id), myPartners.items[0].isLiked, myPartners.total], [[partner], true, 1]);
+    let myBranches = (await call("GET", "/api/v1/my-list/branches?lat=25.2870&lng=51.5330", { token })).body.data;
+    assert.deepEqual(myBranches.items.map((b) => b.id), [pearl, souq], "the last liked first, even with the location");
+    assert.ok(myBranches.items.every((b) => b.isLiked));
+    // The heart everywhere: partner and branch cards, the branch page, search and near-you items
+    assert.equal((await call("GET", `/api/v1/partners/${partner}`, { token })).body.data.isLiked, true);
+    const hearts = (await call("GET", `/api/v1/partners/${partner}/branches`, { token })).body.data.items;
+    assert.deepEqual(Object.fromEntries(hearts.map((b) => [b.id, b.isLiked])), { [pearl]: true, [souq]: true, [vipLounge]: false });
+    assert.equal((await call("GET", `/api/v1/branches/${souq}`, { token })).body.data.isLiked, true);
+    assert.equal((await call("GET", "/api/v1/branches/nearby?lat=25.2870&lng=51.5330&radiusKm=1", { token })).body.data.items.find((b) => b.id === souq).isLiked, true);
+    // Another member's hearts are their own
+    const other = await registerMember({ phone: null });
+    assert.equal((await call("GET", `/api/v1/partners/${partner}`, { token: other.auth.accessToken })).body.data.isLiked, false);
+    assert.equal((await call("GET", "/api/v1/my-list/branches", { token: other.auth.accessToken })).body.data.total, 0);
+    // Removing (kept, marked removed); a closed branch leaves the list but its like is kept
+    assert.deepEqual((await call("DELETE", `/api/v1/my-list/branches/${pearl}`, { token })).body.data, { branchId: pearl, isLiked: false });
+    await sql(`UPDATE partner_branches SET status = 'inactive' WHERE id = $1`, [souq]);
+    assert.equal((await call("GET", "/api/v1/my-list/branches", { token })).body.data.total, 0);
+    await sql(`UPDATE partner_branches SET status = 'active' WHERE id = $1`, [souq]);
+    assert.deepEqual((await call("GET", "/api/v1/my-list/branches", { token })).body.data.items.map((b) => b.id), [souq], "back with the branch");
+    const [keptLike] = await sql(`SELECT removed_at FROM member_favorite_branches WHERE member_id = $1 AND branch_id = $2`, [m.auth.member.id, pearl]);
+    assert.ok(keptLike.removed_at, "removed, never deleted");
+    assert.deepEqual((await call("DELETE", `/api/v1/my-list/partners/${partner}`, { token })).body.data, { partnerId: partner, isLiked: false });
+    assert.equal((await call("GET", "/api/v1/my-list/partners", { token })).body.data.total, 0);
+    expectError(await likeP("00000000-0000-0000-0000-000000000000"), 400, "PARTNER_NOT_FOUND");
+    expectError(await likeB("not-a-uuid"), 400, "VALIDATION_ERROR");
+    expectError(await call("DELETE", "/api/v1/my-list/branches/00000000-0000-0000-0000-000000000000", { token }), 400, "BRANCH_NOT_FOUND");
+    // Offers' My List is unchanged
+    assert.equal((await call("GET", "/api/v1/my-list", { token })).status, 200);
     // Opens and searches are recorded (server side) for "popular"
     await call("GET", `/api/v1/partners?search=${encodeURIComponent(`Sushiminto ${stamp}`)}`, { token });
     const kinds = await sql(`SELECT kind, count(*)::int AS n FROM member_usage_events WHERE member_id = $1 AND partner_id = $2 GROUP BY kind`, [m.auth.member.id, partner]);
@@ -1893,5 +1997,74 @@ describe("docs", () => {
     const page = await fetch(`${API_URL}/api/docs`);
     assert.equal(page.status, 200);
     assert.match(await page.text(), /swagger-ui/);
+  });
+});
+
+describe("notification settings and partner applications", () => {
+  test("the app's notification switches; types the super admin turned off aren't listed", async () => {
+    const m = await registerMember({ phone: null });
+    const token = m.auth.accessToken;
+    const settings = (await call("GET", "/api/v1/notifications/settings", { token, lang: "en" })).body.data.items;
+    assert.deepEqual(
+      settings.map((s) => [s.key, s.enabled]),
+      [
+        ["new_offers", true],
+        ["expiring_savings", true],
+        ["partner_news", false],
+      ],
+      "account and announcements can't be turned off, so they aren't listed",
+    );
+    assert.deepEqual(Object.keys(settings[0]).sort(), ["description", "enabled", "key", "title"]);
+    assert.equal(settings[0].title, "New Deals & Offers");
+    const turnedOn = (await call("PATCH", "/api/v1/notifications/settings", { token, body: { key: "partner_news", enabled: true } })).body.data.items;
+    assert.equal(turnedOn.find((s) => s.key === "partner_news").enabled, true);
+    const turnedOff = (await call("PATCH", "/api/v1/notifications/settings", { token, body: { key: "new_offers", enabled: false } })).body.data.items;
+    assert.equal(turnedOff.find((s) => s.key === "new_offers").enabled, false);
+    expectError(await call("PATCH", "/api/v1/notifications/settings", { token, body: { key: "account", enabled: false } }), 400, "NOTIFICATION_TYPE_NOT_FOUND");
+    expectError(await call("PATCH", "/api/v1/notifications/settings", { token, body: { key: "new_offers" } }), 400, "VALIDATION_ERROR");
+    assert.equal((await call("GET", "/api/v1/notifications/settings", { token, lang: "ar" })).body.data.items[0].title, "العروض والصفقات الجديدة");
+    if (DATABASE_URL) {
+      await sql("UPDATE notification_types SET is_active = false WHERE key = 'partner_news'");
+      try {
+        const listed = (await call("GET", "/api/v1/notifications/settings", { token })).body.data.items.map((s) => s.key);
+        assert.deepEqual(listed, ["new_offers", "expiring_savings"], "switched off by the super admin: not shown");
+      } finally {
+        await sql("UPDATE notification_types SET is_active = true WHERE key = 'partner_news'");
+      }
+    }
+  });
+
+  test("apply to become a partner: the form's categories, sending, the member's own applications", async () => {
+    const m = await registerMember({ phone: null });
+    const token = m.auth.accessToken;
+    const categories = (await call("GET", "/api/v1/partner-applications/categories", { token })).body.data.items;
+    assert.ok(categories.length > 0 && categories.every((c) => c.id && c.name), JSON.stringify(categories));
+    const body = {
+      businessName: "Vela Doha Marine",
+      categoryId: categories[0].id,
+      locationsCount: 3,
+      contactName: "Sara Ali",
+      phone: "+974 5512 3344",
+      email: "Sara@Vela.qa",
+      website: "",
+      about: "Boat trips around Doha",
+    };
+    const sent = await call("POST", "/api/v1/partner-applications", { token, body });
+    assert.equal(sent.status, 201, JSON.stringify(sent.body));
+    assert.equal(sent.body.data.status, "pending");
+    const mine = (await call("GET", "/api/v1/partner-applications", { token })).body.data.items;
+    assert.deepEqual([mine[0].id, mine[0].businessName, mine[0].status, mine[0].decidedAt], [sent.body.data.id, "Vela Doha Marine", "pending", null]);
+    if (DATABASE_URL) {
+      const [row] = await sql("SELECT member_id, email, website, locations_count FROM partner_applications WHERE id = $1", [sent.body.data.id]);
+      assert.deepEqual([row.member_id, row.email, row.website, row.locations_count], [m.auth.member.id, "sara@vela.qa", null, 3]);
+    }
+    expectError(await call("POST", "/api/v1/partner-applications", { token, body: { ...body, email: "not-an-email" } }), 400, "VALIDATION_ERROR");
+    expectError(await call("POST", "/api/v1/partner-applications", { token, body: { ...body, locationsCount: 0 } }), 400, "VALIDATION_ERROR");
+    expectError(
+      await call("POST", "/api/v1/partner-applications", { token, body: { ...body, categoryId: "00000000-0000-0000-0000-000000000000" } }),
+      400,
+      "CATEGORY_NOT_FOUND",
+    );
+    expectError(await call("POST", "/api/v1/partner-applications", { body }), 401, "AUTH_REQUIRED");
   });
 });

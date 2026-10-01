@@ -7,6 +7,12 @@ import { hitRateLimit } from "@/lib/rate-limit";
 import { requireActiveCardType } from "@/modules/card-types/card-types.service";
 import { toIso } from "@/utils/validation";
 import {
+  findMemberPushDevices,
+  findPushRetries,
+  findType,
+  listTypes,
+  memberWants,
+  updateType,
   countAudience,
   findBroadcast,
   findDeliveryTargets,
@@ -20,8 +26,8 @@ import {
   setPushResult,
   type DeliveryTarget,
 } from "./notifications.repository";
-import type { Broadcast, BroadcastRow, DeliverySummary, NotificationContent, NotificationKind } from "./notifications.types";
-import type { AudienceQuery, ListBroadcastsQuery, SendBroadcastBody } from "./notifications.validation";
+import { KIND_TYPE, type Broadcast, type BroadcastRow, type DeliverySummary, type NotificationContent, type NotificationKind, type NotificationTypeRow } from "./notifications.types";
+import type { AudienceQuery, ListBroadcastsQuery, SendBroadcastBody, UpdateTypeBody } from "./notifications.validation";
 
 const CONCURRENCY = 10;
 
@@ -66,6 +72,7 @@ export async function deliver(notificationIds: string[]): Promise<DeliverySummar
           title: ar ? d.title_ar : d.title_en,
           body: ar ? d.body_ar : d.body_en,
           data: { ...d.data, notificationId: id, kind: d.kind },
+          badge: d.unread,
         });
         if (result.outcome === "sent") return void sent++;
         failed++;
@@ -87,9 +94,11 @@ function inBackground(label: string, work: () => Promise<unknown>) {
 
 /**
  * Saves a notification in the member's inbox and pushes it to their devices in the background.
- * With a dedupe key the same notification is created (and pushed) only once.
+ * With a dedupe key the same notification is created (and pushed) only once. Nothing is created when
+ * its type is switched off (by the super admin, or by the member when they may).
  */
-export async function notifyMember(memberId: string, kind: NotificationKind, content: NotificationContent, dedupeKey?: string) {
+export async function notifyMember(memberId: string, kind: Exclude<NotificationKind, "admin_message">, content: NotificationContent, dedupeKey?: string) {
+  if (!(await memberWants(memberId, KIND_TYPE[kind]))) return null;
   const id = await insertNotification({ memberId, kind, content, dedupeKey });
   if (id) inBackground(`notification ${id}`, () => deliver([id]));
   return id;
@@ -113,7 +122,9 @@ const presentBroadcast = (row: BroadcastRow, locale: Locale): Broadcast => ({
       : null,
     member: row.audience_member_id ? { id: row.audience_member_id, name: row.member_name ?? "", email: row.member_email ?? "" } : null,
   },
+  type: { key: row.type_key, name: locale === "ar" ? row.type_name_ar : row.type_name_en },
   recipients: row.recipients,
+  skipped: row.skipped,
   status: row.status,
   delivery: { pushed: row.pushed, failed: row.push_failed, noDevice: row.no_device },
   sentBy: row.sent_by ? { id: row.sent_by, name: row.sent_by_name ?? "" } : null,
@@ -121,7 +132,15 @@ const presentBroadcast = (row: BroadcastRow, locale: Locale): Broadcast => ({
   finishedAt: toIso(row.finished_at),
 });
 
+/** The type must be switched on to send a message as it. */
+async function checkType(key: string) {
+  const type = await findType(key);
+  if (!type) throw new AppError("NOTIFICATION_TYPE_NOT_FOUND", "Notification type not found");
+  if (!type.is_active) throw new AppError("NOTIFICATION_TYPE_INACTIVE", "This notification type is switched off. Turn it on first.");
+}
+
 async function checkAudience(a: AudienceQuery) {
+  await checkType(a.type);
   if (a.audience === "card_type") await requireActiveCardType(a.cardType!);
   if (a.audience === "member") {
     const member = await findMemberForAudience(a.memberId!);
@@ -135,7 +154,9 @@ async function checkAudience(a: AudienceQuery) {
 /** How many members a message would reach (shown before sending). */
 export async function audienceSize(a: AudienceQuery) {
   await checkAudience(a);
-  return { recipients: await countAudience(a), pushConfigured: isPushConfigured() };
+  const { all, wanting } = await countAudience(a);
+  /** recipients: members who'll get it; skipped: in the audience but this type is switched off for them */
+  return { recipients: wanting, skipped: all - wanting, pushConfigured: isPushConfigured() };
 }
 
 /** An admin sends a message: saved to each member's inbox, then pushed in the background. */
@@ -172,4 +193,82 @@ export async function getBroadcasts(query: ListBroadcastsQuery, locale: Locale) 
     pageSize: query.pageSize,
     pushConfigured: isPushConfigured(),
   };
+}
+
+// ---------------------------------------------------------------- notification types (super admin)
+
+const presentType = (row: NotificationTypeRow, locale: Locale) => ({
+  key: row.key,
+  name: locale === "ar" ? row.name_ar : row.name_en,
+  nameEn: row.name_en,
+  nameAr: row.name_ar,
+  description: locale === "ar" ? row.description_ar : row.description_en,
+  descriptionEn: row.description_en,
+  descriptionAr: row.description_ar,
+  /** Sent at all (the super admin's switch) */
+  isActive: row.is_active,
+  /** Shown as a switch in the app: members may turn it off */
+  memberCanTurnOff: row.member_can_turn_off,
+  /** On for members who haven't chosen */
+  defaultOn: row.default_on,
+  /** Members who turned it off themselves */
+  turnedOff: row.turned_off,
+  updatedAt: row.updated_at.toISOString(),
+  updatedBy: row.updated_by_name,
+});
+
+export async function getNotificationTypes(locale: Locale) {
+  return { items: (await listTypes()).map((row) => presentType(row, locale)) };
+}
+
+export async function editNotificationType(key: string, changes: UpdateTypeBody, userId: string, locale: Locale) {
+  if (!(await findType(key))) throw new AppError("NOTIFICATION_TYPE_NOT_FOUND", "Notification type not found");
+  await updateType(key, changes, userId);
+  return presentType((await findType(key))!, locale);
+}
+
+// ---------------------------------------------------------------- retries and the test push
+
+/** Hourly: pushes that failed or got stuck are tried again (see findPushRetries). */
+export async function retryFailedPushes() {
+  if (!isPushConfigured()) return { retried: 0, pushed: 0 };
+  const ids = await findPushRetries();
+  const summary = await deliver(ids);
+  return { retried: ids.length, pushed: summary.pushed };
+}
+
+/**
+ * A test push to one member's phones, straight away and not saved in their inbox: shows per device
+ * whether Firebase took it, and its error if not (a wrong key, the app on another Firebase project...).
+ */
+export async function sendTestPush(memberId: string, sentBy: string) {
+  if (hitRateLimit(`test-push:${sentBy}`, 20, 60 * 60_000)) throw new AppError("TOO_MANY_ATTEMPTS", "Too many test notifications. Please wait.");
+  const member = await findMemberForAudience(memberId);
+  if (!member) throw new AppError("MEMBER_NOT_FOUND", "Member not found");
+  const configured = isPushConfigured();
+  const devices = await findMemberPushDevices(memberId);
+  const results = await Promise.all(
+    devices.map(async (d) => {
+      const ar = d.locale === "ar";
+      const result = configured
+        ? await sendPush(d.fcm_token, {
+            title: ar ? "إشعار تجريبي من TAM Elite" : "TAM Elite test notification",
+            body: ar ? "الإشعارات تعمل على هذا الجهاز." : "Notifications work on this phone.",
+            data: { kind: "test", screen: "notifications" },
+          })
+        : ({ outcome: "failed", error: "not_configured" } as const);
+      if (result.outcome === "invalid_token") await markDeviceTokenInvalid(d.id);
+      return {
+        deviceId: d.id,
+        platform: d.platform,
+        osVersion: d.os_version,
+        appVersion: d.app_version,
+        lastSeenAt: d.last_seen_at.toISOString(),
+        /** sent | invalid_token (app uninstalled: the device is switched off) | failed */
+        outcome: result.outcome,
+        error: result.outcome === "sent" ? null : result.error,
+      };
+    }),
+  );
+  return { pushConfigured: configured, devices: results };
 }

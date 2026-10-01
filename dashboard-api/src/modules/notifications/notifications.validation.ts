@@ -4,7 +4,11 @@ import { queryWithDefault } from "@/utils/validation";
 
 const text = (max: number, label: string) => z.string().trim().min(1, `${label} is required`).max(max, `${label} is too long (max ${max})`);
 
+// The types an admin can send a message as
+export const BROADCAST_TYPES = ["announcements", "partner_news", "new_offers"] as const;
+
 const audience = {
+  type: z.enum(BROADCAST_TYPES).default("announcements"),
   audience: z.enum(["all", "card_type", "member"]),
   cardType: z.string().trim().toLowerCase().max(40).optional(),
   memberId: z.string().uuid().optional(),
@@ -33,6 +37,22 @@ export const listBroadcastsQuery = z.object({
   pageSize: queryWithDefault(z.coerce.number().int().min(1).max(PAGE_SIZE_MAX), 10),
 });
 
+// The super admin edits a notification type: sent at all, members' default, and its text in the app
+export const updateTypeBody = z
+  .object({
+    isActive: z.boolean(),
+    defaultOn: z.boolean(),
+    nameEn: z.string().trim().min(1).max(60),
+    nameAr: z.string().trim().min(1).max(60),
+    descriptionEn: z.string().trim().max(200),
+    descriptionAr: z.string().trim().max(200),
+  })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, "Nothing to update");
+
+export const testPushBody = z.object({ memberId: z.string().uuid("Choose a member") });
+
 export type SendBroadcastBody = z.infer<typeof sendBroadcastBody>;
+export type UpdateTypeBody = z.infer<typeof updateTypeBody>;
 export type AudienceQuery = z.infer<typeof audienceQuery>;
 export type ListBroadcastsQuery = z.infer<typeof listBroadcastsQuery>;

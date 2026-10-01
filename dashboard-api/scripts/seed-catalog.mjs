@@ -1,4 +1,4 @@
-// Empties the catalog (categories, sub-categories, partners, their branches, offers, liked offers,
+// Empties the catalog (categories, sub-categories, partners, their branches, offers, liked offers, partner applications,
 // category usage and their pictures) and fills it with a small, clean sample: 5 main categories
 // with sub-categories, 12 partners with their branches in Doha, and their offers.
 //
@@ -185,8 +185,10 @@ const one = async (text, values) => (await q(text, values))[0];
 const counts = await one(`SELECT
   (SELECT count(*) FROM categories)::int AS categories, (SELECT count(*) FROM partners)::int AS partners,
   (SELECT count(*) FROM partner_branches)::int AS branches, (SELECT count(*) FROM offers)::int AS offers,
-  (SELECT count(*) FROM member_favorite_offers)::int AS liked, (SELECT count(*) FROM member_usage_events WHERE kind = 'category')::int AS usage,
-  (SELECT count(*) FROM attachments WHERE owner_type IN ('category', 'offer', 'partner', 'branch'))::int AS pictures`);
+  (SELECT count(*) FROM member_favorite_offers)::int AS liked,
+  (SELECT count(*) FROM member_favorite_partners)::int + (SELECT count(*) FROM member_favorite_branches)::int AS liked_places, (SELECT count(*) FROM member_usage_events WHERE kind = 'category')::int AS usage,
+  (SELECT count(*) FROM attachments WHERE owner_type IN ('category', 'offer', 'partner', 'branch'))::int AS pictures,
+  (SELECT count(*) FROM partner_applications)::int AS applications`);
 console.log("Now in the database:", counts);
 if (!confirmed) {
   console.log("Nothing changed. Run again with --yes to empty these and load the sample.");
@@ -202,6 +204,10 @@ await client.query("BEGIN");
 try {
   // Empty: things that point at the catalog first
   await client.query(`DELETE FROM member_favorite_offers`);
+  await client.query(`DELETE FROM member_favorite_branches`);
+  await client.query(`DELETE FROM member_favorite_partners`);
+  // Partner applications point at the categories (a fresh catalog has none)
+  await client.query(`DELETE FROM partner_applications`);
   await client.query(`DELETE FROM offer_branches`);
   await client.query(`DELETE FROM attachments WHERE owner_type IN ('category', 'offer', 'partner', 'branch')`);
   await client.query(`DELETE FROM offers`);

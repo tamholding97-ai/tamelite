@@ -46,6 +46,9 @@ const schema = z.object({
   FIREBASE_SERVICE_ACCOUNT_FILE: z.preprocess(blankToUndefined, z.string().optional()),
   FIREBASE_SERVICE_ACCOUNT_JSON: z.preprocess(blankToUndefined, z.string().optional()),
   FCM_API_BASE: z.preprocess(blankToUndefined, z.string().url().default("https://fcm.googleapis.com")),
+  // Optional: the Android notification channel the app creates for TAM Elite notifications (its own
+  // sound / importance). Empty = Firebase's default channel.
+  FCM_ANDROID_CHANNEL_ID: z.preprocess(blankToUndefined, z.string().trim().max(100).optional()),
   // The dashboard's address, for links in emails (password reset). Defaults to the first CORS origin.
   DASHBOARD_URL: z.preprocess(blankToUndefined, z.string().trim().url().optional()),
   // Optional link to the mobile app, included in welcome emails

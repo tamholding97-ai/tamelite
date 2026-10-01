@@ -104,7 +104,10 @@ async function isVisible(row: OfferRow | null, access: Access): Promise<boolean>
 
 async function present(rows: OfferRow[], access: Access, locale: Locale, near: Near, detail = false, branchId: string | null = null) {
   const [offerPictures, partnerPictures, allBranchRows] = await Promise.all([
-    picturesFor("offer", rows.map((r) => r.id)),
+    picturesFor(
+      "offer",
+      rows.map((r) => r.id),
+    ),
     picturesFor("partner", [...new Set(rows.map((r) => r.partner_id))]),
     offerBranches(rows.map((r) => r.id)),
   ]);
@@ -221,7 +224,12 @@ export async function offerPage(
   const { rows } = await fetch(1, ALL);
   const [cards, scores] = await Promise.all([
     present(rows, access, locale, near, false, branchId),
-    options.sort === "popular" || options.sort === "default" ? popularity("offer_id", rows.map((r) => r.id)) : Promise.resolve(new Map<string, number>()),
+    options.sort === "popular" || options.sort === "default"
+      ? popularity(
+          "offer_id",
+          rows.map((r) => r.id),
+        )
+      : Promise.resolve(new Map<string, number>()),
   ]);
   const popular = relativePopularity(scores);
   const list = applyListOptions(cards, options, locale, {
@@ -243,7 +251,7 @@ export async function offerPage(
 export async function getOffers(
   memberId: string,
   locale: Locale,
-  query: { search?: string; page: number; pageSize: number },
+  query: { search?: string; page: number; pageSize: number; /** false: don't count it as a search (the Search screen saves its own) */ record?: boolean },
   near: Near = null,
   options: ListOptions = PLAIN,
 ) {
@@ -251,7 +259,12 @@ export async function getOffers(
   const search = query.search ? `%${query.search.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
   const visible = access.visible.map((c) => c.id);
   const list = await offerPage((p, size) => listLiveOffers(memberId, visible, p, size, search), access, locale, near, query.page, query.pageSize, options);
-  if (query.search && query.page === 1) await recordSearch(memberId, query.search, list.items.map((o) => ({ partnerId: o.partner.id, offerId: o.id })));
+  if (query.search && query.page === 1 && query.record !== false)
+    await recordSearch(
+      memberId,
+      query.search,
+      list.items.map((o) => ({ partnerId: o.partner.id, offerId: o.id })),
+    );
   return list;
 }
 
@@ -289,8 +302,19 @@ export async function getOfferMenu(
   const start = (page - 1) * pageSize;
   const offset = Math.max(0, start - 1);
   const limit = page === 1 ? pageSize - 1 : pageSize;
-  const others = await listPartnerOffers(memberId, row!.partner_id, row!.id, branch?.id ?? null, access.visible.map((c) => c.id), offset, limit);
-  const items = [...(page === 1 ? [{ ...current, isOpened: true }] : []), ...(await present(others.rows, access, locale, near, false, branch?.id ?? null)).map((o) => ({ ...o, isOpened: false }))];
+  const others = await listPartnerOffers(
+    memberId,
+    row!.partner_id,
+    row!.id,
+    branch?.id ?? null,
+    access.visible.map((c) => c.id),
+    offset,
+    limit,
+  );
+  const items = [
+    ...(page === 1 ? [{ ...current, isOpened: true }] : []),
+    ...(await present(others.rows, access, locale, near, false, branch?.id ?? null)).map((o) => ({ ...o, isOpened: false })),
+  ];
   const total = others.total + 1;
   return { branch, items, total, page, pageSize, hasMore: page * pageSize < total };
 }
@@ -298,7 +322,12 @@ export async function getOfferMenu(
 /** GET /my-list: the member's liked offers that are active now, the last liked first. */
 export async function getMyList(memberId: string, locale: Locale, page: number, pageSize: number, near: Near = null) {
   const access = await accessView(memberId, locale);
-  const { rows, total } = await listFavorites(memberId, access.visible.map((c) => c.id), page, pageSize);
+  const { rows, total } = await listFavorites(
+    memberId,
+    access.visible.map((c) => c.id),
+    page,
+    pageSize,
+  );
   return { items: await present(rows, access, locale, near), total, page, pageSize, hasMore: page * pageSize < total };
 }
 

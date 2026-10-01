@@ -72,3 +72,50 @@ export function liveOfferPricesByPartner(partnerIds: string[], categoryIds: stri
     [partnerIds, categoryIds],
   );
 }
+
+// ---------------------------------------------------------------- My List (liked partners)
+
+/** Which of these partners the member has in My List. */
+export async function likedPartnerIds(memberId: string, partnerIds: string[]) {
+  if (partnerIds.length === 0) return new Set<string>();
+  const rows = await queryRows<{ partner_id: string }>(
+    `SELECT partner_id FROM member_favorite_partners WHERE member_id = $1 AND partner_id = ANY($2::uuid[]) AND removed_at IS NULL`,
+    [memberId, partnerIds],
+  );
+  return new Set(rows.map((r) => r.partner_id));
+}
+
+/** The member's liked partners that are active (in these shown categories), the last liked first. */
+export function listLikedPartners(memberId: string, categoryIds: string[]) {
+  return queryRows<PartnerRow>(
+    `SELECT p.id, p.name_en, p.name_ar, p.category_id, p.phone, p.email, p.description_en, p.description_ar,
+            p.created_at > now() - make_interval(days => ${NEW_DAYS}) AS is_new
+     FROM member_favorite_partners f JOIN partners p ON p.id = f.partner_id
+     WHERE f.member_id = $1 AND f.removed_at IS NULL AND ${IN_SHOWN("$2")}
+     ORDER BY f.liked_at DESC, p.id`,
+    [memberId, categoryIds],
+  );
+}
+
+/** Liked (again: a removed like comes back with a new date). */
+export async function likePartner(memberId: string, partnerId: string) {
+  await queryRows(
+    `INSERT INTO member_favorite_partners (member_id, partner_id) VALUES ($1, $2)
+     ON CONFLICT (member_id, partner_id) DO UPDATE SET liked_at = now(), removed_at = NULL
+       WHERE member_favorite_partners.removed_at IS NOT NULL`,
+    [memberId, partnerId],
+  );
+}
+
+/** Removed from My List (the row is kept with removed_at). */
+export async function unlikePartner(memberId: string, partnerId: string) {
+  await queryRows(`UPDATE member_favorite_partners SET removed_at = now() WHERE member_id = $1 AND partner_id = $2 AND removed_at IS NULL`, [
+    memberId,
+    partnerId,
+  ]);
+}
+
+export async function partnerExists(id: string) {
+  const row = await queryOne<{ found: boolean }>(`SELECT EXISTS (SELECT 1 FROM partners WHERE id = $1) AS found`, [id]);
+  return Boolean(row?.found);
+}

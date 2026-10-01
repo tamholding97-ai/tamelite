@@ -2,9 +2,18 @@ import { z } from "zod";
 import { AppError } from "@/lib/errors";
 import { listOptions, listOptionsQuery } from "@/lib/list-options";
 import { ok } from "@/lib/response";
-import { parseQuery, route } from "@/middleware/route";
+import { parseBody, parseQuery, route } from "@/middleware/route";
 import { branchQuery, nearQuery, pageQuery } from "@/modules/offers/offers.validation";
-import { getCategoryPartners, getPartner, getPartnerBranches, getPartnerOffers, getPartners } from "./partners.service";
+import {
+  addPartnerToMyList,
+  getCategoryPartners,
+  getMyPartners,
+  getPartner,
+  getPartnerBranches,
+  getPartnerOffers,
+  getPartners,
+  removePartnerFromMyList,
+} from "./partners.service";
 
 const blankToUndefined = (v: unknown) => (v === "" || v === null ? undefined : v);
 const categoryQuery = z.object({ categoryId: z.preprocess(blankToUndefined, z.string().uuid().optional()) });
@@ -73,4 +82,25 @@ export const offers = route<{ id: string }>(
     return ok(await getPartnerOffers(member.id, partnerId(params.id), locale, query, near, listOptions(parseQuery(req, listOptionsQuery), near)));
   },
   { empty: { partner: null, items: [], total: 0, page: 1, pageSize: 10, hasMore: false } },
+);
+
+const likePartnerBody = z.object({ partnerId: z.string().uuid() });
+
+// GET /api/v1/my-list/partners?page=&pageSize=&lat=&lng=  (signed in) -> the liked partners that are active now, the last liked first
+export const myPartners = route(
+  async ({ req, member, locale }) => {
+    const { page, pageSize } = parseQuery(req, pageQuery);
+    return ok(await getMyPartners(member.id, locale, page, pageSize, parseQuery(req, nearQuery)));
+  },
+  { empty: { items: [], total: 0, page: 1, pageSize: 10, hasMore: false } },
+);
+
+// POST /api/v1/my-list/partners  { partnerId }  (signed in) -> { partnerId, isLiked: true }
+export const likePartnerRoute = route(async ({ req, member, locale }) =>
+  ok(await addPartnerToMyList(member.id, (await parseBody(req, likePartnerBody)).partnerId, locale)),
+);
+
+// DELETE /api/v1/my-list/partners/{partnerId}  (signed in) -> { partnerId, isLiked: false }
+export const unlikePartnerRoute = route<{ partnerId: string }>(async ({ params, member }) =>
+  ok(await removePartnerFromMyList(member.id, partnerId(params.partnerId))),
 );

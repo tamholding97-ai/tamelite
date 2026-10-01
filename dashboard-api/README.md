@@ -82,6 +82,9 @@ Every protected endpoint needs `Authorization: Bearer <accessToken>` from login.
 | `GET /notifications` · `POST /notifications` | `notifications.send` | Messages sent from the dashboard · send `{ titleEn, titleAr, bodyEn, bodyAr, audience: all \| card_type \| member, cardType?, memberId? }` |
 | `GET /notifications/:id` | `notifications.send` | One sent message with its delivery results |
 | `GET /notifications/audience` | `notifications.send` | How many members a message would reach, and whether push is set up |
+| `POST /notifications/test` | `notifications.send` | A test push to one member's phones (not saved in the inbox), with Firebase's answer per phone |
+| `GET /notifications/types` · `PATCH /notifications/types/{key}` | `notifications.send` / `notifications.settings` | The notification types: on / off, members' default, the names the app shows |
+| `GET /partner-applications` · `/{id}` · `POST /{id}/approve` · `/{id}/reject` | `partnerApplications.manage` | Partner applications from the app; approving makes an inactive partner |
 | `POST /jobs/membership` | `members.manage` | Run the hourly membership job now (expiry, reminders) |
 
 Errors follow the root README: `400` with a `code` for every normal error (`VALIDATION_ERROR`, `PERMISSION_DENIED`, `INVALID_CREDENTIALS`, `EMAIL_ALREADY_EXISTS`, `CARD_REQUEST_ALREADY_REVIEWED`, …), `401` only for `AUTH_REQUIRED`, `TOKEN_INVALID`, `TOKEN_EXPIRED` and `ACCOUNT_SUSPENDED` (session of a suspended admin), `500 INTERNAL_SERVER_ERROR` with details only in the server log. Every error response is also written to `api_error_logs` (`source = 'dashboard_api'`, with category, admin, path and, for database errors and bugs, the internal detail and stack); see the Mobile API README §2a for the categories and example queries.

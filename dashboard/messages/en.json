@@ -43,7 +43,8 @@
       "permissions": "Permissions",
       "members": "Members",
       "cardTypes": "Card Types",
-      "categoryUsage": "Category Usage"
+      "categoryUsage": "Category Usage",
+      "partnerApplications": "Partner Applications"
     },
     "titles": {
       "overview": "Platform Overview"
@@ -79,7 +80,8 @@
       "descending": "Sort by {column}, descending"
     },
     "breadcrumb": "Breadcrumb",
-    "dragToReorder": "Drag to reorder"
+    "dragToReorder": "Drag to reorder",
+    "save": "Save"
   },
   "auth": {
     "title": "Sign in",
@@ -877,7 +879,9 @@
       "noRecipients": "No members match this audience (suspended and deactivated members don't receive messages).",
       "send": "Send",
       "sendTooltip": "Review and send the message",
-      "sent": "{count, plural, one {Sent to # member} other {Sent to # members}}"
+      "sent": "{count, plural, one {Sent to # member} other {Sent to # members}}",
+      "type": "Send as",
+      "typeHint": "Members who switched this type off in the app won't get it."
     },
     "audience": {
       "all": "All members",
@@ -891,7 +895,8 @@
       "body": "{count, plural, one {It goes to # member's phone and in-app inbox.} other {It goes to # members' phones and in-app inbox.}}",
       "bodyInboxOnly": "{count, plural, one {It goes to # member's in-app inbox (push isn't set up yet).} other {It goes to # members' in-app inbox (push isn't set up yet).}}",
       "cancel": "Cancel",
-      "send": "{count, plural, one {Send to # member} other {Send to # members}}"
+      "send": "{count, plural, one {Send to # member} other {Send to # members}}",
+      "skipped": "{count, plural, one {# member has} other {# members have}} this type switched off and won't get it."
     },
     "history": {
       "title": "Sent messages",
@@ -927,6 +932,47 @@
       "finishedAt": "Delivery finished",
       "notFound": "This message doesn't exist",
       "loadFailed": "Couldn't load the message"
+    },
+    "types": {
+      "title": "Notification types",
+      "description": "Switch each type on or off for everyone. Members can turn the ones marked \"Members choose\" off in the app's Notifications settings; \"On for new members\" is where they start.",
+      "descriptionReadOnly": "Which notifications are sent. Only the super admin can change them.",
+      "loadFailed": "Couldn't load the notification types",
+      "on": "On",
+      "off": "Off",
+      "membersChoose": "Members choose",
+      "alwaysSent": "Always sent",
+      "send": "Send",
+      "sendLabel": "Send {name}",
+      "defaultOn": "On for new members",
+      "defaultLabel": "{name} on for members who haven't chosen",
+      "turnedOff": "{count, plural, one {# member turned it off} other {# members turned it off}}",
+      "turnedOnToast": "{name} is on",
+      "turnedOffToast": "{name} is off: it won't be sent",
+      "defaultSaved": "{name} saved",
+      "editLabel": "Edit {name}",
+      "editTitle": "Edit {name}",
+      "nameEn": "Name (English)",
+      "nameAr": "Name (Arabic)",
+      "descriptionEn": "Description (English)",
+      "descriptionAr": "Description (Arabic)",
+      "nameRequired": "Enter the name in both languages",
+      "saved": "{name} saved"
+    },
+    "test": {
+      "title": "Test push",
+      "description": "Sends a test notification to one member's phones right away (not saved in their inbox) and shows what Firebase answered for each phone. Use your own member account to check push works.",
+      "member": "Member",
+      "send": "Send test",
+      "notConfigured": "Push isn't set up on the server (no Firebase key): nothing was sent.",
+      "noDevices": "This member has no phone that can get notifications: open the app signed in and allow notifications.",
+      "app": "app {version}",
+      "lastSeen": "Last used {date}",
+      "outcome": {
+        "sent": "Sent: it should appear on the phone now",
+        "invalid_token": "Not delivered: the app was uninstalled or its token expired (this phone is switched off)",
+        "failed": "Not delivered: Firebase refused it"
+      }
     }
   },
   "phoneInput": {
@@ -1627,5 +1673,54 @@
     "filters": {
       "title": "Offer or partner"
     }
+  },
+  "partnerApplications": {
+    "title": "Partner Applications",
+    "description": "Businesses that applied in the app (\"Apply to Become a Partner\"). Approving makes a new, inactive partner to finish in Partners.",
+    "statusLabel": "Status",
+    "status": {
+      "pending": "Pending",
+      "approved": "Approved",
+      "rejected": "Rejected"
+    },
+    "searchPlaceholder": "Business, contact, email or phone",
+    "loadFailed": "Couldn't load the applications",
+    "empty": {
+      "pending": "No applications waiting",
+      "approved": "No approved applications yet",
+      "rejected": "No rejected applications"
+    },
+    "columns": {
+      "business": "Business",
+      "locations": "Locations",
+      "contact": "Contact",
+      "submitted": "Submitted",
+      "status": "Status"
+    },
+    "openLabel": "Open the application of {name}",
+    "submittedAt": "Sent {date}",
+    "byMember": "by {name}",
+    "fields": {
+      "category": "Category",
+      "locations": "Number of locations",
+      "contact": "Contact person",
+      "phone": "Phone",
+      "email": "Email",
+      "website": "Website",
+      "about": "About the business",
+      "decidedBy": "Decided by",
+      "note": "Note"
+    },
+    "approve": "Approve",
+    "reject": "Reject",
+    "approveExplain": "A new partner (inactive) is made from this application. Add its branches, logo and offers in Partners, then make it active.",
+    "rejectExplain": "The applicant is told the application wasn't accepted.",
+    "noteApprove": "Note (optional, internal)",
+    "noteReject": "Reason (optional, sent to the applicant)",
+    "confirmApprove": "Approve and create partner",
+    "confirmReject": "Reject application",
+    "approvedToast": "{name} approved: a new partner was created",
+    "rejectedToast": "{name} rejected",
+    "openPartner": "Open {name} in Partners"
   }
 }

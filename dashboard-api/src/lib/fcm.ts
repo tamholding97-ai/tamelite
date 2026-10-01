@@ -66,6 +66,8 @@ export interface PushMessage {
   body: string;
   /** Extra key/value data for the app (FCM requires string values) */
   data?: Record<string, string>;
+  /** The app icon's badge on iPhone (the member's unread notifications) */
+  badge?: number;
 }
 
 /**
@@ -88,8 +90,11 @@ export async function sendPush(token: string, message: PushMessage): Promise<Pus
           token,
           notification: { title: message.title, body: message.body },
           data: message.data ?? {},
-          android: { priority: "high", notification: { sound: "default" } },
-          apns: { payload: { aps: { sound: "default" } } },
+          android: {
+            priority: "high",
+            notification: { sound: "default", ...(env().FCM_ANDROID_CHANNEL_ID ? { channel_id: env().FCM_ANDROID_CHANNEL_ID } : {}) },
+          },
+          apns: { payload: { aps: { sound: "default", ...(message.badge !== undefined ? { badge: message.badge } : {}) } } },
         },
       }),
     });

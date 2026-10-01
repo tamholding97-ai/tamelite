@@ -66,10 +66,11 @@ export function openPlaces(offerIds: string[]) {
   );
 }
 
-/** Live offers in these categories (optionally matching a title or partner name), in the dashboard's order then newest first. */
+/** Live offers in these categories (optionally matching a title, description or partner name), in the dashboard's order then newest first. */
 export async function listLiveOffers(memberId: string, categoryIds: string[], page: number, pageSize: number, search: string | null = null) {
   const matches = (param: string) =>
-    `(${param}::text IS NULL OR o.title_en ILIKE ${param} OR o.title_ar ILIKE ${param} OR p.name_en ILIKE ${param} OR p.name_ar ILIKE ${param})`;
+    `(${param}::text IS NULL OR o.title_en ILIKE ${param} OR o.title_ar ILIKE ${param} OR p.name_en ILIKE ${param} OR p.name_ar ILIKE ${param}
+      OR o.description_en ILIKE ${param} OR o.description_ar ILIKE ${param})`;
   const total = await queryOne<{ n: number }>(
     `SELECT count(*)::int AS n FROM offers o JOIN partners p ON p.id = o.partner_id WHERE ${LIVE} AND ${IN_CATEGORIES("$1")} AND ${matches("$2")}`,
     [categoryIds, search],

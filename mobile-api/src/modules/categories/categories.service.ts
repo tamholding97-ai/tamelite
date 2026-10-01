@@ -1,5 +1,6 @@
 import type { Locale } from "@/config/constants";
 import { categoryOpens } from "@/lib/popularity";
+import { matchRank, searchKey } from "@/lib/flat";
 import { AppError } from "@/lib/errors";
 import { localized } from "@/lib/locale";
 import { picturesFor, type Picture } from "@/lib/media";
@@ -80,7 +81,7 @@ export async function accessView(memberId: string, locale: Locale) {
     const parent = row.parent_id ? byId.get(row.parent_id) : undefined;
     return [...(parent ? pathOf(parent) : []), nameOf(row)];
   };
-  return { byId, shown, visible, childrenOf, subtree, isLocked, availableOn, nameOf, pathOf };
+  return { memberId, byId, shown, visible, childrenOf, subtree, isLocked, availableOn, nameOf, pathOf };
 }
 
 type Access = Awaited<ReturnType<typeof accessView>>;
@@ -280,4 +281,49 @@ export async function getInterests(memberId: string, locale: Locale, limit = INT
       };
     }),
   };
+}
+
+/** A category as a short item (search results). */
+function flatCategory(card: AppCategory, parentName: string | null) {
+  return {
+    id: card.id,
+    name: card.name,
+    parentName,
+    image: card.image?.medium ?? card.image?.small ?? null,
+    icon: card.icon,
+    iconSvg: card.iconSvg,
+    offerCount: card.offerCount,
+    isLocked: card.isLocked,
+  };
+}
+
+/** Search: the shown categories (any level) whose name matches, best match first, then most offers. */
+export async function searchCategories(memberId: string, locale: Locale, text: string, limit: number) {
+  const view = await memberView(memberId, locale);
+  const key = searchKey(text);
+  const matches = view.visible.filter((r) => matchRank(key, r.name_en, r.name_ar) < 3);
+  const cards = new Map((await view.present(matches)).map((c) => [c.id, c]));
+  const ordered = [...matches].sort(
+    (a, b) => matchRank(key, a.name_en, a.name_ar) - matchRank(key, b.name_en, b.name_ar) || cards.get(b.id)!.offerCount - cards.get(a.id)!.offerCount,
+  );
+  return {
+    total: matches.length,
+    items: ordered.slice(0, limit).map((row) => {
+      const parent = row.parent_id ? view.byId.get(row.parent_id) : undefined;
+      return flatCategory(cards.get(row.id)!, parent ? view.nameOf(parent) : null);
+    }),
+  };
+}
+
+/** Names to suggest (trending, while there are few searches): categories popular with all members, then with the most offers. */
+export async function suggestedCategoryNames(memberId: string, locale: Locale, limit: number) {
+  const [view, everyone] = await Promise.all([memberView(memberId, locale), categoryInterest(null)]);
+  const popular = new Map(everyone.map((u) => [u.category_id, u.uses]));
+  const leaves = view.visible.filter((r) => (view.childrenOf.get(r.id) ?? []).length === 0);
+  const cards = new Map((await view.present(leaves)).map((c) => [c.id, c]));
+  return leaves
+    .filter((r) => cards.get(r.id)!.offerCount > 0)
+    .sort((a, b) => (popular.get(b.id) ?? 0) - (popular.get(a.id) ?? 0) || cards.get(b.id)!.offerCount - cards.get(a.id)!.offerCount)
+    .slice(0, limit)
+    .map((r) => view.nameOf(r));
 }

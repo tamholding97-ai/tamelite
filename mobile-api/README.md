@@ -26,6 +26,13 @@ npm run dev:mobile                # from the repo root, or `npm run dev` here �
 | GET | `/api/v1/categories/{id}` | Bearer | A category (with its `path`) and the sub-categories directly under it, one level at a time | `src/modules/categories/` |
 | GET | `/api/v1/categories/{id}/sub-categories` | Bearer | The sub-categories directly under a category (`{ category, items }`) | `src/modules/categories/` |
 | GET | `/api/v1/categories/{id}/partners?search=&page=&pageSize=&lat=&lng=` | Bearer | The partners in a category or sub-category (flow: category → partners) | `src/modules/partners/` |
+| GET | `/api/v1/search?q=&limit=&save=&lat=&lng=` | Bearer | One search over categories, partners, branches (names and addresses: malls, areas, hotels) and offers, best matches first; `save=true` keeps it in recent searches | `src/modules/search/` |
+| GET | `/api/v1/search/home` | Bearer | The Search screen in one call: recent searches, recently viewed branches, trending searches | `src/modules/search/` |
+| GET / DELETE | `/api/v1/search/recent` · `/search/recent/{id}` | Bearer | The member's recent searches; remove one (×) or Clear All (kept, marked removed) | `src/modules/search/` |
+| GET | `/api/v1/search/recently-viewed` · `/search/trending` | Bearer | Branches the member opened lately; what members searched most (14 days) | `src/modules/search/` |
+| GET | `/api/v1/branches/nearby` · `/offers/nearby?lat=&lng=&radiusKm=` | Bearer | Branches / offers near the member (default 15 km), the nearest first | `src/modules/search/` |
+| GET / PATCH | `/api/v1/notifications/settings` | Bearer | The app's notification switches (types the super admin has on that members may turn off); PATCH `{ key, enabled }` | `src/modules/notifications/notification-settings.ts` |
+| GET / POST | `/api/v1/partner-applications` · `/partner-applications/categories` | Bearer | Apply to become a partner (reviewed in the dashboard); the member's own applications; the form's categories | `src/modules/partner-applications/` |
 | GET | `/api/v1/categories/interests?limit=` | Bearer | "Your Interests" on the home screen: the member's most-used sub-categories (or main categories without any) of the last 3 months, filled with what's popular, then what has the most offers (`reason`: yours / popular / more) | `src/modules/categories/` |
 | GET | `/api/v1/categories/for-you` | Bearer | The member's most-used unlocked categories (any level, up to 6) with their `path` | `src/modules/categories/` |
 | GET | `/api/v1/categories/{id}/offers?page=&pageSize=&lat=&lng=` | Bearer | The offers available now in a category and everything under it (price, savings, picture, heart, lock, nearest branch) | `src/modules/offers/` |
@@ -41,6 +48,8 @@ npm run dev:mobile                # from the repo root, or `npm run dev` here �
 | GET | `/api/v1/branches/{id}/offers?page=&pageSize=&lat=&lng=` | Bearer | The offers available at a branch now (flow: branch → offers) | `src/modules/branches/` |
 | GET / POST | `/api/v1/my-list` | Bearer | My List: the liked offers that are active now (last liked first) / like one `{ offerId }`. Only active categories and offers ever reach the app | `src/modules/offers/` |
 | DELETE | `/api/v1/my-list/{offerId}` | Bearer | Remove an offer from My List (kept in the database as removed) | `src/modules/offers/` |
+| GET / POST | `/api/v1/my-list/partners` · `/api/v1/my-list/branches` | Bearer | My List for places: the liked partners / branches that are active now (last liked first); like one `{ partnerId }` / `{ branchId }`. Every partner and branch card has `isLiked` | `src/modules/partners/` · `src/modules/branches/` |
+| DELETE | `/api/v1/my-list/partners/{partnerId}` · `/my-list/branches/{branchId}` | Bearer | Remove a partner / branch from My List (kept, marked removed) | `src/modules/partners/` · `src/modules/branches/` |
 | POST | `/api/v1/app/activity` | Bearer | The member opened a category or a screen (server time; repeats within 10 s dropped) | `src/modules/app/` |
 | GET | `/api/v1/subscription-plans` | – | The memberships to buy (paid card types, localized) with prices per period and benefits | `src/app/api/v1/subscription-plans/route.ts` |
 | ~~GET~~ | ~~`/api/v1/card-types`~~ | – | Switched off for now (answers `ROUTE_NOT_FOUND`); code kept, see the route file | `src/app/api/v1/card-types/route.ts` |

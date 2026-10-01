@@ -11,6 +11,11 @@ import { branchCards, orderBranches } from "@/modules/branches/branches.service"
 import { listOpenBranches } from "@/modules/branches/branches.repository";
 import {
   findActivePartner,
+  likedPartnerIds,
+  likePartner,
+  listLikedPartners,
+  partnerExists,
+  unlikePartner,
   listActivePartners,
   liveOfferCountsByPartner,
   liveOfferPricesByPartner,
@@ -33,7 +38,12 @@ const notFound = () => new AppError("PARTNER_NOT_FOUND", "This place isn't avail
 async function present(rows: PartnerRow[], access: Access, locale: Locale, near: Near) {
   const ids = rows.map((r) => r.id);
   const visible = access.visible.map((c) => c.id);
-  const [pictures, branchRows, counts] = await Promise.all([picturesFor("partner", ids), openBranches(ids), liveOfferCountsByPartner(ids, visible)]);
+  const [pictures, branchRows, counts, liked] = await Promise.all([
+    picturesFor("partner", ids),
+    openBranches(ids),
+    liveOfferCountsByPartner(ids, visible),
+    likedPartnerIds(access.memberId, ids),
+  ]);
   const shownBranches = branchRows.filter((b) => b.category_id !== null && access.shown.get(b.category_id));
   const branchLogos = await picturesFor(
     "branch",
@@ -58,6 +68,8 @@ async function present(rows: PartnerRow[], access: Access, locale: Locale, near:
       menu: pictures.get(row.id)?.menu ?? null,
       /** Its main category: { id, name, icon, iconSvg } */
       category: categoryRef(access, row.category_id),
+      /** In the member's My List (the heart) */
+      isLiked: liked.has(row.id),
       /** The member's plan doesn't include its category: show a lock and `availableOn` */
       isLocked: row.category_id ? access.isLocked(row.category_id) : true,
       availableOn: row.category_id ? access.availableOn(row.category_id) : [],
@@ -84,7 +96,13 @@ async function present(rows: PartnerRow[], access: Access, locale: Locale, near:
 export async function getPartners(
   memberId: string,
   locale: Locale,
-  query: { categoryId?: string; search?: string; page: number; pageSize: number },
+  query: {
+    categoryId?: string;
+    search?: string;
+    page: number;
+    pageSize: number;
+    /** false: don't count it as a search (the Search screen saves its own) */ record?: boolean;
+  },
   near: Near,
   options: ListOptions = PLAIN,
 ) {
@@ -111,7 +129,12 @@ export async function getPartners(
   });
   const list = pageOf(ordered, query.page, query.pageSize);
   const items = list.items.map(({ branches: _all, ...card }) => card);
-  if (query.search && query.page === 1) await recordSearch(memberId, query.search, items.map((p) => ({ partnerId: p.id })));
+  if (query.search && query.page === 1 && query.record !== false)
+    await recordSearch(
+      memberId,
+      query.search,
+      items.map((p) => ({ partnerId: p.id })),
+    );
   // The sort / filter menus (partners: new and open now)
   return { ...list, items, ...optionLists(locale, options, ["new", "openNow"]) };
 }
@@ -227,4 +250,39 @@ export async function getPartnerOffers(
     branchId,
   );
   return { partner, ...list };
+}
+
+// ---------------------------------------------------------------- My List (liked partners)
+
+/** GET /my-list/partners: the member's liked partners that are active now, the last liked first. */
+export async function getMyPartners(memberId: string, locale: Locale, page: number, pageSize: number, near: Near) {
+  const access = await accessView(memberId, locale);
+  const all = await listLikedPartners(
+    memberId,
+    access.visible.map((c) => c.id),
+  );
+  const list = pageOf(await present(all, access, locale, near), page, pageSize);
+  return { ...list, items: list.items.map(({ branches: _all, ...card }) => card) };
+}
+
+/** POST /my-list/partners: liked (only a partner the member can see now). Liking twice changes nothing. */
+export async function addPartnerToMyList(memberId: string, partnerId: string, locale: Locale) {
+  const access = await accessView(memberId, locale);
+  if (
+    !(await findActivePartner(
+      partnerId,
+      access.visible.map((c) => c.id),
+    ))
+  ) {
+    throw notFound();
+  }
+  await likePartner(memberId, partnerId);
+  return { partnerId, isLiked: true };
+}
+
+/** DELETE /my-list/partners/{id}: removed (any partner, so a heart tapped on a stale screen still works). */
+export async function removePartnerFromMyList(memberId: string, partnerId: string) {
+  if (!(await partnerExists(partnerId))) throw notFound();
+  await unlikePartner(memberId, partnerId);
+  return { partnerId, isLiked: false };
 }

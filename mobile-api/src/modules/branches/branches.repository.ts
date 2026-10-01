@@ -39,6 +39,12 @@ export function listOpenBranches(categoryIds: string[], filters: { partnerId?: s
   );
 }
 
+/** These open branches (in these categories), in no particular order. */
+export function listOpenBranchesByIds(ids: string[], categoryIds: string[]) {
+  if (ids.length === 0) return Promise.resolve([] as OpenBranchRow[]);
+  return queryRows<OpenBranchRow>(`${SELECT} AND b.id = ANY($2::uuid[])`, [categoryIds, ids]);
+}
+
 export function findOpenBranch(id: string, categoryIds: string[]) {
   return queryOne<OpenBranchRow>(`${SELECT} AND b.id = $2`, [categoryIds, id]);
 }
@@ -70,4 +76,47 @@ export function liveOfferPricesByBranch(branchIds: string[], categoryIds: string
      WHERE b.id = ANY($1::uuid[]) AND ${LIVE} AND ${IN_CATEGORIES("$2")}`,
     [branchIds, categoryIds],
   );
+}
+
+// ---------------------------------------------------------------- My List (liked branches)
+
+/** Which of these branches the member has in My List. */
+export async function likedBranchIds(memberId: string, branchIds: string[]) {
+  if (branchIds.length === 0) return new Set<string>();
+  const rows = await queryRows<{ branch_id: string }>(
+    `SELECT branch_id FROM member_favorite_branches WHERE member_id = $1 AND branch_id = ANY($2::uuid[]) AND removed_at IS NULL`,
+    [memberId, branchIds],
+  );
+  return new Set(rows.map((r) => r.branch_id));
+}
+
+/** The member's liked branches (any status: the caller keeps the open ones), the last liked first. */
+export function listLikedBranchIds(memberId: string) {
+  return queryRows<{ branch_id: string; liked_at: Date }>(
+    `SELECT branch_id, liked_at FROM member_favorite_branches WHERE member_id = $1 AND removed_at IS NULL ORDER BY liked_at DESC, branch_id`,
+    [memberId],
+  );
+}
+
+/** Liked (again: a removed like comes back with a new date). */
+export async function likeBranch(memberId: string, branchId: string) {
+  await queryRows(
+    `INSERT INTO member_favorite_branches (member_id, branch_id) VALUES ($1, $2)
+     ON CONFLICT (member_id, branch_id) DO UPDATE SET liked_at = now(), removed_at = NULL
+       WHERE member_favorite_branches.removed_at IS NOT NULL`,
+    [memberId, branchId],
+  );
+}
+
+/** Removed from My List (the row is kept with removed_at). */
+export async function unlikeBranch(memberId: string, branchId: string) {
+  await queryRows(`UPDATE member_favorite_branches SET removed_at = now() WHERE member_id = $1 AND branch_id = $2 AND removed_at IS NULL`, [
+    memberId,
+    branchId,
+  ]);
+}
+
+export async function branchExists(id: string) {
+  const row = await queryOne<{ found: boolean }>(`SELECT EXISTS (SELECT 1 FROM partner_branches WHERE id = $1) AS found`, [id]);
+  return Boolean(row?.found);
 }

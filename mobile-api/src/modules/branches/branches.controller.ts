@@ -1,9 +1,17 @@
 import { z } from "zod";
 import { listOptions, listOptionsQuery } from "@/lib/list-options";
 import { ok } from "@/lib/response";
-import { parseQuery, route } from "@/middleware/route";
+import { parseBody, parseQuery, route } from "@/middleware/route";
 import { nearQuery, pageQuery } from "@/modules/offers/offers.validation";
-import { branchNotFound, getBranch, getBranches, getBranchOffers } from "./branches.service";
+import {
+  addBranchToMyList,
+  branchNotFound,
+  getBranch,
+  getBranches,
+  getBranchOffers,
+  getMyBranches,
+  removeBranchFromMyList,
+} from "./branches.service";
 
 const blankToUndefined = (v: unknown) => (v === "" || v === null ? undefined : v);
 const listQuery = z.object({
@@ -41,4 +49,25 @@ export const offers = route<{ id: string }>(
     return ok(await getBranchOffers(member.id, branchId(params.id), locale, page, pageSize, near, listOptions(parseQuery(req, listOptionsQuery), near)));
   },
   { empty: { branch: null, items: [], total: 0, page: 1, pageSize: 10, hasMore: false } },
+);
+
+const likeBranchBody = z.object({ branchId: z.string().uuid() });
+
+// GET /api/v1/my-list/branches?page=&pageSize=&lat=&lng=  (signed in) -> the liked branches that are open now, the last liked first
+export const myBranches = route(
+  async ({ req, member, locale }) => {
+    const { page, pageSize } = parseQuery(req, pageQuery);
+    return ok(await getMyBranches(member.id, locale, page, pageSize, parseQuery(req, nearQuery)));
+  },
+  { empty: { items: [], total: 0, page: 1, pageSize: 10, hasMore: false } },
+);
+
+// POST /api/v1/my-list/branches  { branchId }  (signed in) -> { branchId, isLiked: true }
+export const likeBranchRoute = route(async ({ req, member, locale }) =>
+  ok(await addBranchToMyList(member.id, (await parseBody(req, likeBranchBody)).branchId, locale)),
+);
+
+// DELETE /api/v1/my-list/branches/{branchId}  (signed in) -> { branchId, isLiked: false }
+export const unlikeBranchRoute = route<{ branchId: string }>(async ({ params, member }) =>
+  ok(await removeBranchFromMyList(member.id, branchId(params.branchId))),
 );

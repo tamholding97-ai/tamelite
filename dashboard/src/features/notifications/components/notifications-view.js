@@ -14,6 +14,8 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { useErrorMessage } from "@/hooks/use-error-message";
 import { useBroadcasts } from "../hooks/use-notifications";
 import { ComposePanel } from "./compose-panel";
+import { NotificationTypesPanel } from "./notification-types-panel";
+import { TestPushPanel } from "./test-push-panel";
 import { DeliveryStatus } from "./delivery-status";
 
 const dateFormat = {
@@ -57,7 +59,9 @@ export function NotificationsView() {
       )}
 
       <div className="flex flex-col gap-5">
+        <NotificationTypesPanel />
         <ComposePanel />
+        <TestPushPanel />
 
         <Panel>
           <PanelHeader title={t("history.title")} description={t("history.description")} />
@@ -121,7 +125,10 @@ export function NotificationsView() {
                             <p className="text-muted truncate text-[13px]">{body}</p>
                           </Tooltip>
                         </Td>
-                        <Td className="text-[13px]">{audienceText(b)}</Td>
+                        <Td className="text-[13px]">
+                          <p>{audienceText(b)}</p>
+                          <p className="text-muted text-xs">{b.type?.name}</p>
+                        </Td>
                         <Td className="text-end tabular-nums">{format.number(b.recipients)}</Td>
                         <Td className="text-[13px] whitespace-nowrap">
                           <DeliveryStatus broadcast={b} />

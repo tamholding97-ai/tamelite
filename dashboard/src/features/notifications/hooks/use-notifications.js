@@ -34,3 +34,20 @@ export function useSendBroadcast() {
 }
 
 export const fetchAudienceSize = (params) => notificationsService.audience(params);
+
+export function useNotificationTypes() {
+  const locale = useLocale();
+  return useQuery({ queryKey: ["notification-types", locale], queryFn: notificationsService.types });
+}
+
+export function useUpdateNotificationType() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: notificationsService.updateType,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["notification-types"] }),
+  });
+}
+
+export function useTestPush() {
+  return useMutation({ mutationFn: notificationsService.test });
+}

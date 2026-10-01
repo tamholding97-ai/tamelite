@@ -373,6 +373,114 @@ const PLACE_PARTS_EXAMPLE = {
   description: "Fresh, seasonal dishes and bakery favourites in a relaxed setting.",
 };
 
+// Short, flat items (lib/flat): search, near you, recently viewed
+const FLAT_BRANCH = {
+  type: "object",
+  properties: {
+    id: { type: "string", format: "uuid" },
+    title: { type: "string", example: "&deli - Al Jazi Gardens" },
+    name: { type: "string", example: "Al Jazi Gardens" },
+    partnerId: { type: "string", format: "uuid" },
+    partnerName: { type: "string", example: "&deli" },
+    logo: { type: "string", nullable: true, description: "Logo URL (the branch's, else the partner's)" },
+    address: { type: "string", example: "Al Anood Club House, Al Jazi Gardens, Doha" },
+    category: { type: "string", nullable: true, example: "Cafés & Bakeries" },
+    distanceKm: { type: "number", nullable: true, example: 1.4 },
+    isOpenNow: { type: "boolean", nullable: true },
+    offerCount: { type: "integer", example: 3 },
+    isLocked: { type: "boolean" },
+    isLiked: { type: "boolean" },
+  },
+};
+const FLAT_OFFER = {
+  type: "object",
+  properties: {
+    id: { type: "string", format: "uuid" },
+    title: { type: "string", example: "4 Large Pizzas" },
+    partnerId: { type: "string", format: "uuid" },
+    partnerName: { type: "string", example: "Spar" },
+    branchId: { type: "string", format: "uuid", nullable: true },
+    branchName: { type: "string", nullable: true, example: "Tawar Mall" },
+    logo: { type: "string", nullable: true },
+    image: { type: "string", nullable: true },
+    originalPrice: { type: "number", nullable: true, example: 79 },
+    offerPrice: { type: "number", nullable: true, example: 49 },
+    savings: { type: "number", nullable: true, example: 30 },
+    currency: { type: "string", example: "QAR" },
+    distanceKm: { type: "number", nullable: true },
+    isLiked: { type: "boolean" },
+    isLocked: { type: "boolean" },
+  },
+};
+const FLAT_PARTNER = {
+  type: "object",
+  properties: {
+    id: { type: "string", format: "uuid" },
+    name: { type: "string", example: "Spar" },
+    logo: { type: "string", nullable: true },
+    category: { type: "string", nullable: true, example: "Food & Beverages" },
+    offerCount: { type: "integer" },
+    branchCount: { type: "integer" },
+    distanceKm: { type: "number", nullable: true, description: "Its nearest branch" },
+    isLocked: { type: "boolean" },
+    isLiked: { type: "boolean" },
+  },
+};
+const FLAT_CATEGORY = {
+  type: "object",
+  properties: {
+    id: { type: "string", format: "uuid" },
+    name: { type: "string", example: "Pizza" },
+    parentName: { type: "string", nullable: true, example: "Food & Beverages" },
+    image: { type: "string", nullable: true },
+    icon: { type: "string", example: "🍕" },
+    iconSvg: { type: "string", nullable: true },
+    offerCount: { type: "integer" },
+    isLocked: { type: "boolean" },
+  },
+};
+const FLAT_BRANCH_EXAMPLE = {
+  id: "c2d3e4f5-6a7b-4c8d-9e0f-1a2b3c4d5e6f",
+  title: "&deli - Al Jazi Gardens",
+  name: "Al Jazi Gardens",
+  partnerId: "49890625-9be9-490d-a8e3-7e16137ee908",
+  partnerName: "&deli",
+  logo: "https://media.tamelite.com/partners/2026/10/anddeli-small.webp",
+  address: "Al Anood Club House, Al Jazi Gardens, Doha",
+  category: "Cafés & Bakeries",
+  distanceKm: 1.4,
+  isOpenNow: true,
+  offerCount: 3,
+  isLocked: false,
+  isLiked: true,
+};
+const FLAT_OFFER_EXAMPLE = {
+  id: "7f0e2b3a-1c4d-4e5f-8a9b-0c1d2e3f4a5b",
+  title: "4 Large Pizzas",
+  partnerId: "49890625-9be9-490d-a8e3-7e16137ee908",
+  partnerName: "Spar",
+  branchId: "c2d3e4f5-6a7b-4c8d-9e0f-1a2b3c4d5e6f",
+  branchName: "Tawar Mall",
+  logo: "https://media.tamelite.com/partners/2026/10/spar-small.webp",
+  image: "https://media.tamelite.com/offers/2026/10/pizzas-medium.webp",
+  originalPrice: 79,
+  offerPrice: 49,
+  savings: 30,
+  currency: "QAR",
+  distanceKm: 2.1,
+  isLiked: false,
+  isLocked: false,
+};
+const listOf = (item: object) => ({ type: "object", properties: { total: { type: "integer" }, items: { type: "array", items: item } } });
+const NEAR_PAGE_PROPS = {
+  total: { type: "integer" },
+  page: { type: "integer" },
+  pageSize: { type: "integer" },
+  hasMore: { type: "boolean" },
+  radiusKm: { type: "number", example: 15 },
+};
+const RADIUS_PARAM = { name: "radiusKm", in: "query", required: false, schema: { type: "number", minimum: 0.5, maximum: 50, default: 15 } };
+
 const PAGE_PARAMS = [
   { name: "page", in: "query", required: false, schema: { type: "integer", minimum: 1, default: 1 } },
   { name: "pageSize", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 100, default: 10 }, description: "10, 20, 50 or 100 (any 1-100)" },
@@ -466,6 +574,13 @@ export const openApiSpec = {
     {
       name: "Partners",
       description: "The places that give the offers: a list (by category, nearest first), one partner, its branches and its offers",
+    },
+    {
+      name: "Search",
+      description:
+        "The Search screen and \"near you\": one search over everything, recent searches, recently viewed branches, trending " +
+        "searches, and branches / offers near the member. Every item is short and flat (pictures as one URL). The member is the one " +
+        "signed in (Bearer token), never a parameter.",
     },
     {
       name: "Branches",
@@ -624,6 +739,7 @@ export const openApiSpec = {
                 },
               },
               offerCount: { type: "integer", description: "Offers available at this branch now" },
+              isLiked: { type: "boolean", description: "In the member's My List (the heart)" },
               isNew: { type: "boolean", description: "Added in the last 30 days" },
               isLocked: { type: "boolean", description: "The member's plan doesn't include this branch's category" },
               availableOn: { type: "array", items: { type: "object", properties: { key: { type: "string" }, name: { type: "string" } } } },
@@ -655,6 +771,7 @@ export const openApiSpec = {
           email: { type: "string", nullable: true },
           offerCount: { type: "integer", description: "Offers available now" },
           branchCount: { type: "integer", description: "Open branches" },
+          isLiked: { type: "boolean", description: "In the member's My List (the heart)" },
           isNew: { type: "boolean", description: "Added in the last 30 days: show a \"New\" badge" },
           isOpenNow: { type: "boolean", nullable: true, description: "One of its branches is open right now (Qatar time); null when none has opening hours" },
           branch: { allOf: [{ $ref: "#/components/schemas/Branch" }], nullable: true, description: "Nearest with lat / lng, else the first" },
@@ -1968,6 +2085,395 @@ export const openApiSpec = {
             { type: "object", properties: { items: { type: "array", items: { $ref: "#/components/schemas/Offer" } }, ...PAGE_PROPS } },
             { items: [OFFER_EXAMPLE], total: 1, page: 1, pageSize: 10, hasMore: false },
           ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/search": {
+      get: {
+        tags: ["Search"],
+        summary: "Search everything",
+        description:
+          "One search over **categories** (name), **partners** (name), **branches** (name, partner, address: malls, areas, hotels) and " +
+          "**offers** (title, description, partner). Partial words match (\"ezdan\" finds \"Ezdan Mall\"); best matches first (starts " +
+          "with the words, then a word starts with them, then contains them). `limit` items per type, `total` = all matches. Send " +
+          "`save=true` only when the member pressed search or tapped a suggestion / trending chip (it goes into recent searches and " +
+          "trending); not while typing.",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "q", in: "query", required: true, schema: { type: "string", minLength: 1, maxLength: 80 }, example: "ezdan mall" },
+          { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 20, default: 5 }, description: "Per type" },
+          { name: "save", in: "query", required: false, schema: { type: "boolean" }, description: "true: save in recent searches" },
+          ...NEAR_PARAMS,
+        ],
+        responses: {
+          200: ok(
+            "Results by type",
+            {
+              type: "object",
+              properties: {
+                query: { type: "string" },
+                total: { type: "integer" },
+                categories: listOf(FLAT_CATEGORY),
+                partners: listOf(FLAT_PARTNER),
+                branches: listOf(FLAT_BRANCH),
+                offers: listOf(FLAT_OFFER),
+              },
+            },
+            {
+              query: "pizza",
+              total: 4,
+              categories: { total: 1, items: [{ id: "5b3f0c1e-2d4a-4b6c-8e9f-0a1b2c3d4e5f", name: "Pizza", parentName: "Food & Beverages", image: null, icon: "🍕", iconSvg: null, offerCount: 6, isLocked: false }] },
+              partners: { total: 1, items: [{ id: "49890625-9be9-490d-a8e3-7e16137ee908", name: "Pizza Hut", logo: null, category: "Food & Beverages", offerCount: 2, branchCount: 4, distanceKm: 1.9, isLocked: false }] },
+              branches: { total: 1, items: [FLAT_BRANCH_EXAMPLE] },
+              offers: { total: 1, items: [FLAT_OFFER_EXAMPLE] },
+            },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/search/home": {
+      get: {
+        tags: ["Search"],
+        summary: "The Search screen in one call",
+        description: "Recent searches, recently viewed branches and trending searches together (the same as the three calls below).",
+        security: [{ bearerAuth: [] }],
+        parameters: [...NEAR_PARAMS],
+        responses: {
+          200: ok(
+            "The Search screen",
+            {
+              type: "object",
+              properties: {
+                recentSearches: { type: "array", items: { type: "object", properties: { id: { type: "string" }, query: { type: "string" }, searchedAt: { type: "string", format: "date-time" } } } },
+                recentlyViewed: { type: "array", items: FLAT_BRANCH },
+                trending: { type: "array", items: { type: "object", properties: { text: { type: "string" }, source: { type: "string", enum: ["searches", "categories"] } } } },
+              },
+            },
+            {
+              recentSearches: [{ id: "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e", query: "westbay beach", searchedAt: "2026-10-01T12:20:00.000Z" }],
+              recentlyViewed: [{ ...FLAT_BRANCH_EXAMPLE, viewedAt: "2026-10-01T12:25:00.000Z" }],
+              trending: [{ text: "Buffet", source: "searches" }, { text: "The Pearl", source: "searches" }, { text: "Pizza", source: "categories" }],
+            },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/search/recent": {
+      get: {
+        tags: ["Search"],
+        summary: "Recent searches",
+        description: "The member's last 10 saved searches (save=true), the latest first; the same search twice is one entry.",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: ok(
+            "Recent searches",
+            { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { id: { type: "string" }, query: { type: "string" }, searchedAt: { type: "string", format: "date-time" } } } } } },
+            { items: [{ id: "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e", query: "westbay beach", searchedAt: "2026-10-01T12:20:00.000Z" }] },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+      delete: {
+        tags: ["Search"],
+        summary: "Clear All recent searches",
+        description: "Hides every recent search (kept in the database, marked removed). Searching one again brings it back.",
+        security: [{ bearerAuth: [] }],
+        responses: { 200: ok("Cleared", { type: "object", properties: { removed: { type: "integer" } } }, { removed: 5 }), 401: errors(401, TOKEN_ERRORS) },
+      },
+    },
+    "/api/v1/search/recent/{id}": {
+      delete: {
+        tags: ["Search"],
+        summary: "Remove one recent search (the ×)",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+        responses: {
+          200: ok("Removed", { type: "object", properties: { removed: { type: "integer" } } }, { removed: 1 }),
+          400: errors(400, [["SEARCH_NOT_FOUND", "Not in the member's recent searches"]]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/search/recently-viewed": {
+      get: {
+        tags: ["Search"],
+        summary: "Recently viewed branches",
+        description: "Branches the member opened in the last 3 months (the branch page, or an offer at it), the latest first (up to 10).",
+        security: [{ bearerAuth: [] }],
+        parameters: [...NEAR_PARAMS],
+        responses: {
+          200: ok(
+            "Recently viewed",
+            { type: "object", properties: { items: { type: "array", items: { allOf: [FLAT_BRANCH, { type: "object", properties: { viewedAt: { type: "string", format: "date-time" } } }] } } } },
+            { items: [{ ...FLAT_BRANCH_EXAMPLE, viewedAt: "2026-10-01T12:25:00.000Z" }] },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/search/trending": {
+      get: {
+        tags: ["Search"],
+        summary: "Trending searches",
+        description:
+          "What members searched most in the last 14 days (by how many members; only searches that found something), topped up " +
+          "with popular category names while there are few searches (`source`). Tapping one = `GET /search?q=<text>&save=true`.",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: ok(
+            "Trending",
+            { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { text: { type: "string" }, source: { type: "string", enum: ["searches", "categories"] } } } } } },
+            { items: [{ text: "Buffet", source: "searches" }, { text: "The Pearl", source: "searches" }, { text: "Coffee", source: "categories" }] },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/branches/nearby": {
+      get: {
+        tags: ["Search", "Branches"],
+        summary: "Branches near you",
+        description: "Open branches within `radiusKm` (default 15 km) of the member, the nearest first. `lat` / `lng` are required. `openNow=true`: only open now.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "lat", in: "query", required: true, schema: { type: "number", example: 25.2867 } }, { name: "lng", in: "query", required: true, schema: { type: "number", example: 51.5333 } }, RADIUS_PARAM, { name: "openNow", in: "query", required: false, schema: { type: "boolean" } }, ...PAGE_PARAMS],
+        responses: {
+          200: ok(
+            "Branches near the member",
+            { type: "object", properties: { items: { type: "array", items: FLAT_BRANCH }, ...NEAR_PAGE_PROPS } },
+            { items: [FLAT_BRANCH_EXAMPLE], total: 1, page: 1, pageSize: 10, hasMore: false, radiusKm: 15 },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/offers/nearby": {
+      get: {
+        tags: ["Search", "Offers & My List"],
+        summary: "Offers near you",
+        description: "Offers available now at a branch within `radiusKm` (default 15 km) of the member, the nearest first (each with its nearest branch). `lat` / `lng` are required.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "lat", in: "query", required: true, schema: { type: "number", example: 25.2867 } }, { name: "lng", in: "query", required: true, schema: { type: "number", example: 51.5333 } }, RADIUS_PARAM, ...PAGE_PARAMS],
+        responses: {
+          200: ok(
+            "Offers near the member",
+            { type: "object", properties: { items: { type: "array", items: FLAT_OFFER }, ...NEAR_PAGE_PROPS } },
+            { items: [FLAT_OFFER_EXAMPLE], total: 1, page: 1, pageSize: 10, hasMore: false, radiusKm: 15 },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/notifications/settings": {
+      get: {
+        tags: ["Notifications"],
+        summary: "Notification settings (the switches)",
+        description:
+          "The switches of the app's Notifications settings: the types the super admin has on that members may turn off (New Deals & " +
+          "Offers, Expiring Savings, Partner News...), in the member's language. Types members can't turn off (account, announcements) " +
+          "and types the super admin switched off aren't listed. `enabled` is the member's choice, else the type's default.",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: ok("The switches", { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { key: { type: "string", example: "new_offers" }, title: { type: "string", example: "New Deals & Offers" }, description: { type: "string" }, enabled: { type: "boolean" } } } } } }, {
+              items: [
+                { key: "new_offers", title: "New Deals & Offers", description: "Get notified when new offers match your interests.", enabled: true },
+                { key: "expiring_savings", title: "Expiring Savings", description: "A reminder before your saved offers expire.", enabled: true },
+                { key: "partner_news", title: "Partner News", description: "Updates from Tam Elite partners near you.", enabled: false },
+              ],
+            }),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+      patch: {
+        tags: ["Notifications"],
+        summary: "Turn one notification type on or off",
+        description: "Saves the member's switch for one type; answers the whole list.",
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody(
+          { type: "object", required: ["key", "enabled"], properties: { key: { type: "string" }, enabled: { type: "boolean" } } },
+          { key: "partner_news", enabled: true },
+        ),
+        responses: {
+          200: ok("The switches", { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { key: { type: "string", example: "new_offers" }, title: { type: "string", example: "New Deals & Offers" }, description: { type: "string" }, enabled: { type: "boolean" } } } } } }, {
+              items: [
+                { key: "new_offers", title: "New Deals & Offers", description: "Get notified when new offers match your interests.", enabled: true },
+                { key: "expiring_savings", title: "Expiring Savings", description: "A reminder before your saved offers expire.", enabled: true },
+                { key: "partner_news", title: "Partner News", description: "Updates from Tam Elite partners near you.", enabled: false },
+              ],
+            }),
+          400: errors(400, [["NOTIFICATION_TYPE_NOT_FOUND", "Not a switch members have (unknown, always sent, or switched off)"], VALIDATION]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/partner-applications/categories": {
+      get: {
+        tags: ["Partners"],
+        summary: "Apply to become a partner: the Category dropdown",
+        description: "The main categories (active), for the form.",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: ok(
+            "Categories",
+            { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { id: { type: "string", format: "uuid" }, name: { type: "string" } } } } } },
+            { items: [{ id: "5b3f0c1e-2d4a-4b6c-8e9f-0a1b2c3d4e5f", name: "Tours & Activities" }] },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/partner-applications": {
+      post: {
+        tags: ["Partners"],
+        summary: "Apply to become a partner",
+        description:
+          "Sends the form; it waits for the super admin in the dashboard (Partner Applications), who approves or rejects it. The " +
+          "member gets a notification with the decision. Up to 5 a day per member.",
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody({
+            type: "object",
+            required: ["businessName", "categoryId", "locationsCount", "contactName", "phone", "email"],
+            properties: {
+              businessName: { type: "string", maxLength: 120 },
+              categoryId: { type: "string", format: "uuid", description: "From GET /partner-applications/categories" },
+              locationsCount: { type: "integer", minimum: 1, maximum: 1000 },
+              contactName: { type: "string", maxLength: 100 },
+              phone: { type: "string", example: "+974 5512 3344" },
+              email: { type: "string", format: "email" },
+              website: { type: "string", nullable: true, description: "Optional" },
+              about: { type: "string", maxLength: 2000, description: "Optional: \"Tell us about your business\"" },
+            },
+          }, {
+          businessName: "Vela Doha Marine",
+          categoryId: "5b3f0c1e-2d4a-4b6c-8e9f-0a1b2c3d4e5f",
+          locationsCount: 3,
+          contactName: "Sara Ali",
+          phone: "+974 5512 3344",
+          email: "sara@vela.qa",
+          website: "www.vela.qa",
+          about: "Boat trips and marine experiences around Doha.",
+        }),
+        responses: {
+          201: ok(
+            "Sent",
+            { type: "object", properties: { id: { type: "string", format: "uuid" }, status: { type: "string", enum: ["pending"] }, submittedAt: { type: "string", format: "date-time" } } },
+            { id: "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e", status: "pending", submittedAt: "2026-10-01T13:00:00.000Z" },
+          ),
+          400: errors(400, [["CATEGORY_NOT_FOUND", "Not one of the categories"], VALIDATION, TOO_MANY]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+      get: {
+        tags: ["Partners"],
+        summary: "My partner applications",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: ok(
+            "The member's applications, the latest first",
+            {
+              type: "object",
+              properties: {
+                items: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      id: { type: "string" },
+                      businessName: { type: "string" },
+                      status: { type: "string", enum: ["pending", "approved", "rejected"] },
+                      submittedAt: { type: "string", format: "date-time" },
+                      decidedAt: { type: "string", format: "date-time", nullable: true },
+                    },
+                  },
+                },
+              },
+            },
+            { items: [{ id: "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e", businessName: "Vela Doha Marine", status: "pending", submittedAt: "2026-10-01T13:00:00.000Z", decidedAt: null }] },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/my-list/partners": {
+      get: {
+        tags: ["Offers & My List"],
+        summary: "My List: liked partners",
+        description:
+          "The partners the member liked that are active now, the last liked first, 10 a page. Inactive ones are left out " +
+          "(the like is kept, so they come back if they're active again).",
+        security: [{ bearerAuth: [] }],
+        parameters: [...PAGE_PARAMS, ...NEAR_PARAMS],
+        responses: {
+          200: ok("Liked partners", { type: "object", properties: { items: { type: "array", items: { $ref: "#/components/schemas/Partner" } }, ...PAGE_PROPS } }),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+      post: {
+        tags: ["Offers & My List"],
+        summary: "Like a partner (the heart)",
+        description: "Adds it to My List (only one the member can see now). Liking twice changes nothing.",
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody({ type: "object", required: ["partnerId"], properties: { partnerId: { type: "string", format: "uuid" } } }, { partnerId: "49890625-9be9-490d-a8e3-7e16137ee908" }),
+        responses: {
+          200: ok("Liked", { type: "object", properties: { partnerId: { type: "string" }, isLiked: { type: "boolean" } } }, { partnerId: "49890625-9be9-490d-a8e3-7e16137ee908", isLiked: true }),
+          400: errors(400, [["PARTNER_NOT_FOUND", "Not available"], VALIDATION]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/my-list/partners/{partnerId}": {
+      delete: {
+        tags: ["Offers & My List"],
+        summary: "Remove a partner from My List",
+        description: "Marked removed (kept in the database). Works on any partner, so a heart tapped on an old screen still works.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "partnerId", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+        responses: {
+          200: ok("Removed", { type: "object", properties: { partnerId: { type: "string" }, isLiked: { type: "boolean" } } }, { partnerId: "49890625-9be9-490d-a8e3-7e16137ee908", isLiked: false }),
+          400: errors(400, [["PARTNER_NOT_FOUND", "Unknown"]]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/my-list/branches": {
+      get: {
+        tags: ["Offers & My List"],
+        summary: "My List: liked branches",
+        description:
+          "The branches the member liked that are open now, the last liked first, 10 a page. Inactive ones are left out " +
+          "(the like is kept, so they come back if they're active again).",
+        security: [{ bearerAuth: [] }],
+        parameters: [...PAGE_PARAMS, ...NEAR_PARAMS],
+        responses: {
+          200: ok("Liked branches", { type: "object", properties: { items: { type: "array", items: { $ref: "#/components/schemas/BranchCard" } }, ...PAGE_PROPS } }),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+      post: {
+        tags: ["Offers & My List"],
+        summary: "Like a branch (the heart)",
+        description: "Adds it to My List (only one the member can see now). Liking twice changes nothing.",
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody({ type: "object", required: ["branchId"], properties: { branchId: { type: "string", format: "uuid" } } }, { branchId: "c2d3e4f5-6a7b-4c8d-9e0f-1a2b3c4d5e6f" }),
+        responses: {
+          200: ok("Liked", { type: "object", properties: { branchId: { type: "string" }, isLiked: { type: "boolean" } } }, { branchId: "c2d3e4f5-6a7b-4c8d-9e0f-1a2b3c4d5e6f", isLiked: true }),
+          400: errors(400, [["BRANCH_NOT_FOUND", "Not available"], VALIDATION]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/my-list/branches/{branchId}": {
+      delete: {
+        tags: ["Offers & My List"],
+        summary: "Remove a branch from My List",
+        description: "Marked removed (kept in the database). Works on any branch, so a heart tapped on an old screen still works.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "branchId", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+        responses: {
+          200: ok("Removed", { type: "object", properties: { branchId: { type: "string" }, isLiked: { type: "boolean" } } }, { branchId: "c2d3e4f5-6a7b-4c8d-9e0f-1a2b3c4d5e6f", isLiked: false }),
+          400: errors(400, [["BRANCH_NOT_FOUND", "Unknown"]]),
           401: errors(401, TOKEN_ERRORS),
         },
       },

@@ -15,10 +15,12 @@ import { Panel, PanelHeader } from "@/components/ui/panel";
 import { useErrorMessage } from "@/hooks/use-error-message";
 import { cn } from "@/lib/cn";
 import { useCardTypes } from "@/features/card-types/hooks/use-card-types";
-import { fetchAudienceSize, useSendBroadcast } from "../hooks/use-notifications";
+import { fetchAudienceSize, useNotificationTypes, useSendBroadcast } from "../hooks/use-notifications";
 import { MemberPicker } from "./member-picker";
 
-const EMPTY = { titleEn: "", titleAr: "", bodyEn: "", bodyAr: "", audience: "all", cardType: "" };
+const EMPTY = { titleEn: "", titleAr: "", bodyEn: "", bodyAr: "", type: "announcements", audience: "all", cardType: "" };
+// The types a message can be sent as
+const SENDABLE = ["announcements", "partner_news", "new_offers"];
 const TITLE_MAX = 100;
 const BODY_MAX = 1000;
 
@@ -29,13 +31,15 @@ export function ComposePanel() {
   const errorMessage = useErrorMessage();
   const { data: cardTypes = [] } = useCardTypes();
   const send = useSendBroadcast();
+  const { data: types } = useNotificationTypes();
+  const sendable = (types?.items ?? []).filter((type) => SENDABLE.includes(type.key) && type.isActive);
   const [member, setMember] = useState(null);
   const [confirm, setConfirm] = useState(null); // { payload, recipients, pushConfigured }
   const [checking, setChecking] = useState(false);
 
   const text = (max) => z.string().trim().min(1, tv("required")).max(max, tv("maxLength", { max }));
   const schema = z
-    .object({ titleEn: text(TITLE_MAX), titleAr: text(TITLE_MAX), bodyEn: text(BODY_MAX), bodyAr: text(BODY_MAX), audience: z.string(), cardType: z.string() })
+    .object({ titleEn: text(TITLE_MAX), titleAr: text(TITLE_MAX), bodyEn: text(BODY_MAX), bodyAr: text(BODY_MAX), type: z.string(), audience: z.string(), cardType: z.string() })
     .superRefine((v, ctx) => {
       if (v.audience === "card_type" && !v.cardType) ctx.addIssue({ code: "custom", path: ["cardType"], message: tv("required") });
     });
@@ -62,6 +66,7 @@ export function ComposePanel() {
       titleAr: values.titleAr,
       bodyEn: values.bodyEn,
       bodyAr: values.bodyAr,
+      type: values.type,
       audience: values.audience,
       ...(values.audience === "card_type" ? { cardType: values.cardType } : {}),
       ...(values.audience === "member" ? { memberId: member.id } : {}),
@@ -112,6 +117,15 @@ export function ComposePanel() {
         </div>
 
         <div className="grid gap-4 lg:grid-cols-2">
+          <Field label={t("compose.type")} htmlFor="n-type" hint={t("compose.typeHint")}>
+            <Select id="n-type" {...register("type")}>
+              {sendable.map((type) => (
+                <option key={type.key} value={type.key}>
+                  {type.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
           <Field label={t("compose.audience")} htmlFor="n-audience">
             <Select id="n-audience" {...register("audience")}>
               <option value="all">{t("audience.all")}</option>
@@ -155,6 +169,7 @@ export function ComposePanel() {
           description={t(confirm.pushConfigured ? "confirm.body" : "confirm.bodyInboxOnly", { count: confirm.recipients })}
           closeLabel={t("confirm.cancel")}
         >
+          {confirm.skipped > 0 && <p className="text-muted mb-3 text-[13px]">{t("confirm.skipped", { count: confirm.skipped })}</p>}
           <div className="mb-4 rounded-[var(--radius-control)] border border-line bg-paper/60 p-3 text-sm">
             <p className="font-semibold">{confirm.payload.titleEn}</p>
             <p className="text-muted">{confirm.payload.bodyEn}</p>

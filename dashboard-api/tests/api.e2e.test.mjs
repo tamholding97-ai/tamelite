@@ -4,6 +4,7 @@
 //   API_URL=http://localhost:4000 TEST_PASSWORD=<SEED_ADMIN_PASSWORD> npm test
 //
 // They create data (an invited admin, a card request), so point them at a disposable database.
+import http from "node:http";
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
@@ -1725,5 +1726,220 @@ describe("admin passwords", { skip: !process.env.TEST_DATABASE_URL && "set TEST_
     } finally {
       await sql("UPDATE users SET status = 'suspended' WHERE id = $1", [id]); // never deleted
     }
+  });
+});
+
+describe("notification types, offer notifications and partner applications", { skip: !process.env.TEST_DATABASE_URL && "set TEST_DATABASE_URL" }, () => {
+  let pool;
+  after(() => pool?.end());
+  const sql = async (text, values) => {
+    const { default: pg } = await import("pg");
+    pool ??= new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 2 });
+    return (await pool.query(text, values)).rows;
+  };
+  const anyMember = async () => (await sql("SELECT id FROM members WHERE status = 'active' ORDER BY created_at LIMIT 1"))[0].id;
+
+  test("the super admin switches types on / off; messages skip members who turned their type off", async () => {
+    const types = (await call("GET", "/api/v1/notifications/types", { token: admin })).body.data.items;
+    assert.deepEqual(
+      types.map((t) => [t.key, t.memberCanTurnOff]),
+      [
+        ["new_offers", true],
+        ["expiring_savings", true],
+        ["partner_news", true],
+        ["account", false],
+        ["announcements", false],
+      ],
+    );
+    expectError(await call("PATCH", "/api/v1/notifications/types/partner_news", { token: limited, body: { isActive: false } }), 400, "PERMISSION_DENIED");
+    const off = (await call("PATCH", "/api/v1/notifications/types/partner_news", { token: admin, body: { isActive: false } })).body.data;
+    assert.equal(off.isActive, false);
+    try {
+      const member = await anyMember();
+      const query = (type) => `/api/v1/notifications/audience?type=${type}&audience=member&memberId=${member}`;
+      expectError(await call("GET", query("partner_news"), { token: admin }), 400, "NOTIFICATION_TYPE_INACTIVE");
+      // A member who turned "New Deals & Offers" off is skipped; announcements always reach them
+      await sql(
+        `INSERT INTO member_notification_settings (member_id, type_key, enabled) VALUES ($1, 'new_offers', false)
+         ON CONFLICT (member_id, type_key) DO UPDATE SET enabled = false`,
+        [member],
+      );
+      const size = (await call("GET", query("new_offers"), { token: admin })).body.data;
+      assert.deepEqual([size.recipients, size.skipped], [0, 1]);
+      assert.equal((await call("GET", query("announcements"), { token: admin })).body.data.recipients, 1);
+      const sent = (
+        await call("POST", "/api/v1/notifications", {
+          token: admin,
+          body: { titleEn: "Deal", titleAr: "عرض", bodyEn: "New deal", bodyAr: "عرض جديد", type: "new_offers", audience: "member", memberId: member },
+        })
+      ).body.data;
+      assert.deepEqual([sent.type.key, sent.recipients, sent.skipped], ["new_offers", 0, 1]);
+      await sql("UPDATE member_notification_settings SET enabled = true WHERE member_id = $1 AND type_key = 'new_offers'", [member]);
+    } finally {
+      await call("PATCH", "/api/v1/notifications/types/partner_news", { token: admin, body: { isActive: true } });
+    }
+    const renamed = (await call("PATCH", "/api/v1/notifications/types/new_offers", { token: admin, body: { nameEn: "New Deals & Offers", defaultOn: true } })).body.data;
+    assert.deepEqual([renamed.name, renamed.defaultOn], ["New Deals & Offers", true]);
+  });
+
+  test("Expiring Savings and New Deals & Offers are sent by the hourly job, once", async () => {
+    const stamp = Date.now();
+    const category = (await call("POST", "/api/v1/categories", { token: admin, body: { nameEn: `Grills ${stamp}`, nameAr: `مشاوي ${stamp}` } })).body.data;
+    const partner = (await call("POST", "/api/v1/partners", { token: admin, body: { nameEn: `Grill House ${stamp}`, nameAr: `بيت المشاوي ${stamp}`, categoryId: category.id } }))
+      .body.data;
+    const tomorrow = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Qatar" }).format(new Date(Date.now() + 86_400_000));
+    const offer = (
+      await call("POST", "/api/v1/offers", { token: admin, body: { partnerId: partner.id, titleEn: `Mixed grill ${stamp}`, titleAr: `مشاوي ${stamp}`, validTo: tomorrow } })
+    ).body.data;
+    const member = await anyMember();
+    // Saved in My List, and interested in the category
+    await sql("INSERT INTO member_favorite_offers (member_id, offer_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [member, offer.id]);
+    await sql("INSERT INTO member_usage_events (member_id, kind, category_id) VALUES ($1, 'category', $2)", [member, category.id]);
+    const run = (await call("POST", "/api/v1/jobs/membership", { token: admin })).body.data;
+    assert.ok(run.offerNotifications.expiring >= 1, JSON.stringify(run.offerNotifications));
+    const mine = () =>
+      sql(
+        "SELECT kind, title_en FROM notifications WHERE member_id = $1 AND (data->>'offerId' = $2 OR data->>'offerIds' LIKE '%' || $2 || '%') ORDER BY created_at",
+        [member, offer.id],
+      );
+    let got = await mine();
+    assert.deepEqual(got.map((n) => n.kind).sort(), ["expiring_offer", "new_offers"], JSON.stringify(got));
+    assert.ok(got.find((n) => n.kind === "expiring_offer").title_en.startsWith("Ending soon:"));
+    // Again: nothing new
+    await call("POST", "/api/v1/jobs/membership", { token: admin });
+    got = await mine();
+    assert.equal(got.length, 2, "each is sent once");
+    await call("DELETE", `/api/v1/partners/${partner.id}`, { token: admin });
+  });
+
+  test("partner applications: approve makes an inactive partner; reject with a reason; decided once", async () => {
+    const stamp = Date.now();
+    const category = (await call("POST", "/api/v1/categories", { token: admin, body: { nameEn: `Marine ${stamp}`, nameAr: `بحري ${stamp}` } })).body.data;
+    const apply = async (name) =>
+      (
+        await sql(
+          `INSERT INTO partner_applications (business_name, category_id, locations_count, contact_name, phone, email, website, about)
+           VALUES ($1, $2, 3, 'Sara Ali', '+974 5512 3344', 'sara@vela.qa', 'www.vela.qa', 'Boat trips around Doha') RETURNING id`,
+          [name, category.id],
+        )
+      )[0].id;
+    const first = await apply(`Vela Doha Marine ${stamp}`);
+    const second = await apply(`Second ${stamp}`);
+    const pending = (await call("GET", `/api/v1/partner-applications?status=pending&search=${encodeURIComponent(String(stamp))}`, { token: admin })).body.data;
+    assert.deepEqual(pending.items.map((a) => a.id).sort(), [first, second].sort());
+    assert.ok(pending.counts.pending >= 2);
+    expectError(await call("GET", "/api/v1/partner-applications", { token: limited }), 400, "PERMISSION_DENIED");
+
+    const approved = (await call("POST", `/api/v1/partner-applications/${first}/approve`, { token: admin, body: {} })).body.data;
+    assert.equal(approved.status, "approved");
+    const partner = (await call("GET", `/api/v1/partners/${approved.partner.id}`, { token: admin })).body.data;
+    assert.deepEqual(
+      [partner.nameEn, partner.isActive, partner.category.id, partner.email, partner.descriptionEn],
+      [`Vela Doha Marine ${stamp}`, false, category.id, "sara@vela.qa", "Boat trips around Doha"],
+    );
+    expectError(await call("POST", `/api/v1/partner-applications/${first}/reject`, { token: admin, body: {} }), 400, "APPLICATION_ALREADY_DECIDED");
+
+    const rejected = (await call("POST", `/api/v1/partner-applications/${second}/reject`, { token: admin, body: { note: "Not in Qatar yet" } })).body.data;
+    assert.deepEqual([rejected.status, rejected.reviewNote, rejected.partner], ["rejected", "Not in Qatar yet", null]);
+    expectError(await call("GET", "/api/v1/partner-applications/00000000-0000-0000-0000-000000000000", { token: admin }), 400, "APPLICATION_NOT_FOUND");
+  });
+});
+
+// Push notifications against a Firebase stand-in: run the API with
+//   FIREBASE_SERVICE_ACCOUNT_FILE=<a test key whose token_uri is http://127.0.0.1:$TEST_FCM_PORT/token>
+//   FCM_API_BASE=http://127.0.0.1:$TEST_FCM_PORT
+// and pass TEST_FCM_PORT (and TEST_DATABASE_URL) here.
+describe("push notifications (Firebase stand-in)", { skip: (!process.env.TEST_FCM_PORT || !process.env.TEST_DATABASE_URL) && "set TEST_FCM_PORT and TEST_DATABASE_URL" }, () => {
+  const sent = []; // what Firebase was asked to push
+  let server;
+  let pool;
+  before(async () => {
+    server = http.createServer((req, res) => {
+      let raw = "";
+      req.on("data", (c) => (raw += c));
+      req.on("end", () => {
+        res.setHeader("Content-Type", "application/json");
+        if (req.url === "/token") return res.end(JSON.stringify({ access_token: "test-access-token", expires_in: 3600 }));
+        const { message } = JSON.parse(raw);
+        if (message.token.startsWith("dead-")) {
+          res.statusCode = 404;
+          return res.end(JSON.stringify({ error: { status: "NOT_FOUND", details: [{ errorCode: "UNREGISTERED" }] } }));
+        }
+        sent.push({ ...message, auth: req.headers.authorization });
+        res.end(JSON.stringify({ name: `projects/tamelite-test/messages/${sent.length}` }));
+      });
+    });
+    await new Promise((resolve) => server.listen(Number(process.env.TEST_FCM_PORT), "127.0.0.1", resolve));
+  });
+  after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await pool?.end();
+  });
+  const sql = async (text, values) => {
+    const { default: pg } = await import("pg");
+    pool ??= new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 2 });
+    return (await pool.query(text, values)).rows;
+  };
+  // A member with no other phones, so only this test's devices are pushed to
+  let member;
+  const quietMember = async () =>
+    (member ??= (
+      await sql(
+        `SELECT id FROM members m WHERE status = 'active'
+         AND NOT EXISTS (SELECT 1 FROM member_devices d WHERE d.member_id = m.id AND d.is_active) ORDER BY created_at LIMIT 1`,
+      )
+    )[0]);
+  const device = async (memberId, token, platform = "ios", locale = "en") =>
+    (
+      await sql(
+        `INSERT INTO member_devices (member_id, device_id, platform, os_version, app_version, fcm_token, fcm_token_updated_at, locale)
+         VALUES ($1, $2, $3, '17.5', '2.4.1', $4, now(), $5) RETURNING id`,
+        [memberId, `test-${token}`, platform, token, locale],
+      )
+    )[0].id;
+
+  test("a test push reaches each phone; an uninstalled app's phone is switched off", async () => {
+    const stamp = Date.now();
+    await quietMember();
+    await device(member.id, `good-${stamp}`, "ios", "ar");
+    const dead = await device(member.id, `dead-${stamp}`, "android");
+    const res = (await call("POST", "/api/v1/notifications/test", { token: admin, body: { memberId: member.id } })).body.data;
+    assert.equal(res.pushConfigured, true);
+    const onPlatform = (platform) => res.devices.find((d) => d.platform === platform && d.lastSeenAt);
+    assert.deepEqual([onPlatform("ios").outcome, onPlatform("android").outcome], ["sent", "invalid_token"]);
+    const push = sent.find((m) => m.token === `good-${stamp}`);
+    assert.deepEqual([push.notification.title, push.data.kind, push.auth], ["إشعار تجريبي من TAM Elite", "test", "Bearer test-access-token"], "in the phone's language");
+    const [off] = await sql("SELECT is_active, inactive_reason FROM member_devices WHERE id = $1", [dead]);
+    assert.deepEqual([off.is_active, off.inactive_reason], [false, "token_invalid"]);
+    expectError(await call("POST", "/api/v1/notifications/test", { token: admin, body: {} }), 400, "VALIDATION_ERROR");
+  });
+
+  test("messages are pushed with the unread count as the iPhone badge; failed pushes are tried again", async () => {
+    await quietMember();
+    const before = sent.length;
+    const message = (
+      await call("POST", "/api/v1/notifications", {
+        token: admin,
+        body: { titleEn: "Hello", titleAr: "مرحبًا", bodyEn: "Push test", bodyAr: "اختبار", audience: "member", memberId: member.id },
+      })
+    ).body.data;
+    for (let i = 0; i < 50 && sent.length === before; i++) await new Promise((r) => setTimeout(r, 100));
+    const push = sent.slice(before).find((m) => m.notification.body === "اختبار" || m.notification.body === "Push test");
+    assert.ok(push, "pushed");
+    const [unread] = await sql("SELECT count(*)::int AS n FROM notifications WHERE member_id = $1 AND read_at IS NULL", [member.id]);
+    assert.equal(push.apns.payload.aps.badge, unread.n);
+    assert.equal(push.data.screen, "notifications");
+    assert.ok(push.data.notificationId);
+    // A push that failed earlier (e.g. a network error) is sent by the hourly job
+    const [failed] = await sql(
+      `INSERT INTO notifications (member_id, kind, title_en, title_ar, body_en, body_ar, push_status, push_attempts)
+       VALUES ($1, 'admin_message', 'Retry', 'إعادة', 'Retry me', 'أعد المحاولة', 'failed', 1) RETURNING id`,
+      [member.id],
+    );
+    const run = (await call("POST", "/api/v1/jobs/membership", { token: admin })).body.data;
+    assert.ok(run.pushRetries.retried >= 1 && run.pushRetries.pushed >= 1, JSON.stringify(run.pushRetries));
+    const [after] = await sql("SELECT push_status, push_attempts FROM notifications WHERE id = $1", [failed.id]);
+    assert.deepEqual([after.push_status, after.push_attempts], ["sent", 2]);
+    assert.ok(message.id);
   });
 });
