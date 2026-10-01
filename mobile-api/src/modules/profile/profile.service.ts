@@ -87,6 +87,15 @@ export async function chooseMembership(memberId: string, input: ChooseMembership
 
 /** The member changes their name and / or mobile number. */
 export async function editProfile(memberId: string, changes: UpdateProfileBody, locale: Locale) {
+  // A new number must be confirmed with a code (the same number again is fine)
+  if (changes.phone) {
+    const current = await findProfileRow(memberId);
+    const key = (v: string | null | undefined) => (v ?? "").replace(/[^0-9+]/g, "");
+    if (key(current?.phone) !== key(changes.phone)) {
+      throw new AppError("PHONE_CHANGE_NEEDS_CODE", "Confirm the new mobile number with the code sent to it");
+    }
+    changes = { ...changes, phone: undefined };
+  }
   if (changes.phone && (await phoneTakenByOther(memberId, changes.phone))) throw phoneTaken();
   try {
     await updateProfile(memberId, changes);

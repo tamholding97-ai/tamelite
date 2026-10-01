@@ -22,7 +22,7 @@ const schema = z.object({
   ),
   JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
   ACCESS_TOKEN_MINUTES: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(24 * 60).default(15)),
-  REFRESH_TOKEN_DAYS: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(365).default(30)),
+  REFRESH_TOKEN_DAYS: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(365).default(7)),
   // Google sign-in
   GOOGLE_CLIENT_IDS: z
     .string()
@@ -50,7 +50,22 @@ const schema = z.object({
   // One-time codes by SMS: "twilio" sends through Twilio (TWILIO_*); "webhook" posts { to, message }
   // to SMS_WEBHOOK_URL; "log" (development only) writes them to the server log. Empty = log in
   // development, SMS unavailable in production.
-  SMS_PROVIDER: z.preprocess(blankToUndefined, z.enum(["twilio", "webhook", "log"]).optional()),
+  // TEMPORARY (until SMS is set up): "true" = no SMS is sent and every code to a mobile number is
+  // 000000 (also returned in the "code sent" answer), so members can sign up / sign in by phone.
+  // Anyone could then use any number: turn it off as soon as SMS works.
+  SMS_OTP_BYPASS: z.preprocess(
+    blankToUndefined,
+    z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((v) => v === "true"),
+  ),
+  SMS_PROVIDER: z.preprocess(blankToUndefined, z.enum(["brevo", "twilio", "webhook", "log"]).optional()),
+  // Brevo transactional SMS (SMS_PROVIDER=brevo): the API key (secret) and the sender name shown on
+  // the phone (up to 11 letters / digits; it may need registering for Qatar). BREVO_API_URL only for tests.
+  BREVO_API_KEY: z.preprocess(blankToUndefined, z.string().optional()),
+  BREVO_SMS_SENDER: z.preprocess(blankToUndefined, z.string().trim().regex(/^[A-Za-z0-9 ]{1,11}$|^\+?\d{1,15}$/, "Up to 11 letters / digits").default("TAMElite")),
+  BREVO_API_URL: z.preprocess(blankToUndefined, z.string().url().default("https://api.brevo.com")),
   SMS_WEBHOOK_URL: z.preprocess(blankToUndefined, z.string().url().optional()),
   SMS_WEBHOOK_TOKEN: z.preprocess(blankToUndefined, z.string().optional()),
   // Twilio: Account SID + Auth Token (Console -> Account info), and who the SMS comes from: a

@@ -57,3 +57,17 @@ export function liveOfferCountsByBranch(branchIds: string[], categoryIds: string
     [branchIds, categoryIds],
   );
 }
+
+/** The prices of the offers available now at each branch (in these shown categories), for "Recommended". */
+export function liveOfferPricesByBranch(branchIds: string[], categoryIds: string[]) {
+  if (branchIds.length === 0) return Promise.resolve([] as { id: string; original: number | null; price: number | null }[]);
+  return queryRows<{ id: string; original: number | null; price: number | null }>(
+    `SELECT b.id, o.original_price::float AS original, o.offer_price::float AS price
+     FROM partner_branches b
+     JOIN offers o ON o.partner_id = b.partner_id
+       AND (o.all_branches OR EXISTS (SELECT 1 FROM offer_branches ob WHERE ob.offer_id = o.id AND ob.branch_id = b.id))
+     JOIN partners p ON p.id = o.partner_id
+     WHERE b.id = ANY($1::uuid[]) AND ${LIVE} AND ${IN_CATEGORIES("$2")}`,
+    [branchIds, categoryIds],
+  );
+}

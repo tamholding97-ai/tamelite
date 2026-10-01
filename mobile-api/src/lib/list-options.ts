@@ -5,7 +5,7 @@ import { AppError } from "@/lib/errors";
 // Sorting and filtering the catalog lists (partners, branches, offers, categories), the same way
 // everywhere:
 //   ?sort=default | asc | desc | nearby | popular
-//     default  the list's usual order (nearest first when lat / lng are sent)
+//     default  "Recommended": distance, popularity and the best deals blended (lib/recommend)
 //     asc/desc by name (A-Z / Z-A, in the member's language)
 //     nearby   nearest first: needs lat / lng
 //     popular  most opened and searched by all members in the last 90 days
@@ -37,10 +37,7 @@ export function listOptions(query: z.infer<typeof listOptionsQuery>, near: { lat
   return { sort: query.sort, onlyNew: query.new, openNow: query.openNow };
 }
 
-/** Whether the list needs every row to be sorted / filtered before the page is cut. */
-export const isPlain = (o: ListOptions) => o.sort === "default" && !o.onlyNew && !o.openNow;
-
-/** Filters then sorts (a copy); `default` keeps the given order. */
+/** Filters then sorts (a copy); ties keep the given order. */
 export function applyListOptions<T>(
   items: T[],
   options: ListOptions,
@@ -51,11 +48,14 @@ export function applyListOptions<T>(
     isOpenNow: (item: T) => boolean | null;
     distanceKm: (item: T) => number | null;
     popularity: (item: T) => number;
+    /** The "Recommended" score (0-1) for `default` */
+    recommended: (item: T) => number;
   },
 ) {
   let list = items.filter((item) => (!options.onlyNew || get.isNew(item)) && (!options.openNow || get.isOpenNow(item) === true));
   const byName = (a: T, b: T) => get.name(a).localeCompare(get.name(b), locale, { sensitivity: "base" });
-  if (options.sort === "asc") list = list.sort(byName);
+  if (options.sort === "default") list = list.sort((a, b) => get.recommended(b) - get.recommended(a));
+  else if (options.sort === "asc") list = list.sort(byName);
   else if (options.sort === "desc") list = list.sort((a, b) => byName(b, a));
   else if (options.sort === "nearby") list = list.sort((a, b) => (get.distanceKm(a) ?? Infinity) - (get.distanceKm(b) ?? Infinity));
   else if (options.sort === "popular") list = list.sort((a, b) => get.popularity(b) - get.popularity(a) || byName(a, b));
@@ -65,4 +65,35 @@ export function applyListOptions<T>(
 /** One page of an already ordered list. */
 export function pageOf<T>(list: T[], page: number, pageSize: number) {
   return { items: list.slice((page - 1) * pageSize, page * pageSize), total: list.length, page, pageSize, hasMore: page * pageSize < list.length };
+}
+
+// The choices to show in the app's sort / filter menus, in the member's language, with the one in
+// use marked, so the app builds them from the answer (and new choices appear without an app update).
+const SORT_LABELS: Record<Sort, Record<Locale, string>> = {
+  default: { en: "Recommended", ar: "المقترحة" },
+  nearby: { en: "Nearby", ar: "الأقرب" },
+  popular: { en: "Popular", ar: "الأكثر شيوعًا" },
+  asc: { en: "Name (A–Z)", ar: "الاسم (أ–ي)" },
+  desc: { en: "Name (Z–A)", ar: "الاسم (ي–أ)" },
+};
+export type Filter = "new" | "openNow";
+const FILTER_LABELS: Record<Filter, Record<Locale, string>> = {
+  new: { en: "New", ar: "جديد" },
+  openNow: { en: "Open now", ar: "مفتوح الآن" },
+};
+
+/**
+ * `sortOptions`: [{ key, label, selected, needsLocation }] (send the key as ?sort=; nearby needs
+ * lat / lng). `filterOptions`: [{ key, label, selected }] (send ?<key>=true).
+ */
+export function optionLists(locale: Locale, options: ListOptions, filters: Filter[]) {
+  const order: Sort[] = ["default", "nearby", "popular", "asc", "desc"];
+  return {
+    sortOptions: order.map((key) => ({ key, label: SORT_LABELS[key][locale], selected: options.sort === key, needsLocation: key === "nearby" })),
+    filterOptions: filters.map((key) => ({
+      key,
+      label: FILTER_LABELS[key][locale],
+      selected: key === "new" ? options.onlyNew : options.openNow,
+    })),
+  };
 }

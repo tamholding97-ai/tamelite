@@ -1,5 +1,5 @@
 import { escapeHtml, type Mail } from "@/lib/mailer";
-import type { OtpPurpose } from "@/lib/otp-delivery";
+import { minutesText, type OtpPurpose } from "@/lib/otp-delivery";
 
 const TEXTS: Record<OtpPurpose, { en: { title: string; intro: string; subject: string }; ar: { title: string; intro: string; subject: string } }> = {
   register: {
@@ -14,16 +14,24 @@ const TEXTS: Record<OtpPurpose, { en: { title: string; intro: string; subject: s
     en: { title: "Reset your password", intro: "Enter this code in the TAM Elite app:", subject: "is your TAM Elite reset code" },
     ar: { title: "إعادة تعيين كلمة المرور", intro: "أدخل هذا الرمز في تطبيق TAM Elite:", subject: "رمز إعادة التعيين" },
   },
+  change_email: {
+    en: { title: "Confirm your new email", intro: "Enter this code in the TAM Elite app to use this email on your account:", subject: "is your TAM Elite confirmation code" },
+    ar: { title: "تأكيد بريدك الإلكتروني الجديد", intro: "أدخل هذا الرمز في تطبيق TAM Elite لاستخدام هذا البريد في حسابك:", subject: "رمز التأكيد" },
+  },
+  change_phone: {
+    en: { title: "Confirm your mobile number", intro: "Enter this code in the TAM Elite app:", subject: "is your TAM Elite confirmation code" },
+    ar: { title: "تأكيد رقم الجوال", intro: "أدخل هذا الرمز في تطبيق TAM Elite:", subject: "رمز التأكيد" },
+  },
 };
 
-/** A one-time code (sign-up, sign-in or password reset), in English and Arabic. */
+/** A one-time code (sign-up, sign-in, password reset or a new email), in English and Arabic. */
 export function otpEmail(input: { to: string; name: string | null; code: string; minutes: number; purpose: OtpPurpose }): Mail {
   const { name, code, minutes } = input;
   const t = TEXTS[input.purpose];
   const hello = { en: name ? `Hello ${name},` : "Hello,", ar: name ? `مرحبًا ${name}،` : "مرحبًا،" };
   const ignore = {
-    en: `It expires in ${minutes} minutes. Don't share it with anyone. If you didn't ask for it, you can ignore this email.`,
-    ar: `تنتهي صلاحيته خلال ${minutes} دقائق. لا تشاركه مع أحد. إذا لم تطلبه، يمكنك تجاهل هذه الرسالة.`,
+    en: `It expires in ${minutesText(minutes, "en")}. Don't share it with anyone. If you didn't ask for it, you can ignore this email.`,
+    ar: `تنتهي صلاحيته خلال ${minutesText(minutes, "ar")}. لا تشاركه مع أحد. إذا لم تطلبه، يمكنك تجاهل هذه الرسالة.`,
   };
 
   const text = [hello.en, "", `${t.en.intro} ${code}`, ignore.en, "", "---", "", hello.ar, "", `${t.ar.intro} ${code}`, ignore.ar].join("\n");

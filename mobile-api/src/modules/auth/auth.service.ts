@@ -32,6 +32,8 @@ import {
   lockMemberCredentials,
   lockSessionByHash,
   markContactVerified,
+  markOtpChecked,
+  setMemberContact,
   markOtpVerified,
   markSignedIn,
   otpSendStats,
@@ -53,10 +55,16 @@ import type {
   RegisterBody,
   ResetPasswordBody,
   VerifyCodeBody,
+  ContactChangeVerifyBody,
 } from "./auth.validation";
 
-const OTP_MINUTES = 10;
+// Every one-time code is valid for 1 minute; "resend" is possible after the same minute
+const OTP_MINUTES = 1;
 const OTP_MAX_TRIES = 5;
+/** The code for every mobile number while SMS_OTP_BYPASS is on */
+const BYPASS_CODE = "000000";
+/** After forgot password step 2, the new password may be set for 10 minutes */
+const RESET_WINDOW_SECONDS = 10 * 60;
 const OTP_RESEND_SECONDS = 60;
 const OTP_MAX_PER_HOUR = 5;
 const MINUTE = 60_000;
@@ -134,7 +142,9 @@ async function sendCode(input: {
   appSignature?: string;
 }) {
   const { purpose, contact } = input;
-  const code = newResetCode();
+  // Temporary bypass (SMS_OTP_BYPASS): phone codes are always 000000 and nothing is texted
+  const bypass = contact.channel === "sms" && env().SMS_OTP_BYPASS;
+  const code = bypass ? BYPASS_CODE : newResetCode();
   const id = randomUUID();
   const waitSeconds = await withTransaction(async (tx) => {
     const stats = await otpSendStats(purpose, contact.destination, tx);
@@ -156,6 +166,10 @@ async function sendCode(input: {
     );
     return 0;
   });
+  if (bypass) {
+    console.info(`[otp] SMS_OTP_BYPASS: no SMS sent; ${purpose} code for ${contact.destination} is ${BYPASS_CODE}`);
+    return { ...sentAnswer(contact, waitSeconds || OTP_RESEND_SECONDS), bypass: true, code: BYPASS_CODE };
+  }
   if (waitSeconds > 0) return sentAnswer(contact, waitSeconds);
   await deliverOtp({
     channel: contact.channel,
@@ -170,23 +184,24 @@ async function sendCode(input: {
   return sentAnswer(contact);
 }
 
-/** Checks a code; a wrong one counts as a try (saved even though the request fails). */
 /**
  * Checks a code against the latest one sent for this purpose and address: OTP_EXPIRED once its
- * time is up (10 minutes from sending), OTP_INVALID when it's wrong (counted: 5 wrong tries end the
- * code), already used or replaced. `consume: false` only checks it (forgot password, step 2): the
- * same code is then sent again with the new password and used there.
+ * minute is up, OTP_INVALID when it's wrong (counted: the 5th wrong try erases the code), already
+ * used or replaced. A used code is erased, so it works once. `consume: false` only checks it (forgot
+ * password, step 2): the same code is then sent again with the new password, which may be up to 10
+ * minutes later (`afterCheck`).
  */
-async function useCode(purpose: OtpPurpose, contact: Contact, code: string, { consume = true } = {}): Promise<OtpRow> {
+async function useCode(purpose: OtpPurpose, contact: Contact, code: string, { consume = true, afterCheck = false } = {}): Promise<OtpRow> {
   const result = await withTransaction(async (tx) => {
     const otp = await lockLatestOtp(purpose, contact.destination, tx);
-    if (!otp || otp.attempts >= OTP_MAX_TRIES) return { error: otpInvalid() };
-    if (otp.expired) return { error: otpExpired() };
+    if (!otp || !otp.code_hash || otp.attempts >= OTP_MAX_TRIES) return { error: otpInvalid() };
+    if (otp.expired && !(afterCheck && otp.checked_recently)) return { error: otpExpired() };
     if (!sameHash(otp.code_hash, hashResetCode(otp.id, code))) {
-      await countFailedOtp(otp.id, tx);
+      await countFailedOtp(otp.id, OTP_MAX_TRIES, tx);
       return { error: otpInvalid() };
     }
     if (consume) await markOtpVerified(otp.id, tx);
+    else await markOtpChecked(otp.id, tx);
     return { otp };
   });
   if ("error" in result) throw result.error;
@@ -617,16 +632,16 @@ export async function forgotPassword(input: ContactInput, ip: string, locale: Lo
 }
 
 /**
- * Forgot password, step 2: checks the code (wrong tries are counted) without using it, so the app
- * can move on to the new-password screen. Step 3 (/auth/reset-password) sends the same code again
- * with the new password; if the code has expired by then (10 minutes from sending), OTP_EXPIRED.
+ * Forgot password, step 2: checks the code (within its minute; wrong tries are counted) without
+ * using it, so the app can move on to the new-password screen. Step 3 (/auth/reset-password) sends
+ * the same code again with the new password, within 10 minutes of this check (else OTP_EXPIRED).
  */
 export async function verifyResetCode(input: ContactInput & { code: string }, ip: string) {
   limit(`reset:${ip}`, 60, 15);
   const contact = contactOf(input);
   await resetTarget(contact);
-  const otp = await useCode("reset_password", contact, input.code, { consume: false });
-  return { verified: true, expiresInSeconds: otp.expires_in };
+  await useCode("reset_password", contact, input.code, { consume: false });
+  return { verified: true, expiresInSeconds: RESET_WINDOW_SECONDS };
 }
 
 /** Forgot password, step 2: the code and a new password. Signs out all devices. */
@@ -634,7 +649,7 @@ export async function resetPassword(input: ResetPasswordBody, ip: string) {
   limit(`reset:${ip}`, 60, 15);
   const contact = contactOf(input);
   await resetTarget(contact);
-  const otp = await useCode("reset_password", contact, input.code);
+  const otp = await useCode("reset_password", contact, input.code, { afterCheck: true });
   if (!otp.member_id) throw otpInvalid();
   const newHash = await hashPassword(input.newPassword);
   await withTransaction(async (tx) => {
@@ -671,4 +686,49 @@ export async function changePassword(auth: AuthMember, input: ChangePasswordBody
     await deactivateMemberDevices(member.id, "signed_out", tx, { exceptDeviceId: currentDevice });
   });
   return { passwordChanged: true, mustChangePassword: false };
+}
+
+// ---------------------------------------------------------------- new mobile number / email
+
+/**
+ * Profile: the member adds or changes their mobile number (or email). A code is sent to the NEW
+ * number / email (1 minute); nothing changes until it's confirmed with confirmContactChange.
+ */
+export async function sendContactChangeCode(member: AuthMember, input: ContactInput, ip: string, locale: Locale) {
+  limit(`contact-change:${member.id}`, 10, 15);
+  const contact = contactOf(input);
+  assertChannelAvailable(contact.channel);
+  const current = await findMemberById(member.id);
+  if (!current) throw Errors.tokenInvalid();
+  const now = contact.channel === "email" ? current.email?.toLowerCase() : current.phone;
+  // The same number written differently ("+974 5512-3344" = "+97455123344") is the same number
+  const phoneKey = (value: string) => value.replace(/[^0-9+]/g, "");
+  if (now && (contact.channel === "email" ? now === contact.destination : phoneKey(now) === phoneKey(contact.destination))) {
+    throw new AppError("CONTACT_UNCHANGED", contact.channel === "email" ? "This is already your email" : "This is already your mobile number");
+  }
+  const other = await findMemberByContact(contact);
+  if (other && other.id !== member.id) throw contact.email ? emailTaken() : phoneTaken();
+  return sendCode({
+    purpose: contact.channel === "email" ? "change_email" : "change_phone",
+    contact,
+    memberId: member.id,
+    name: current.name,
+    ip,
+    locale,
+    appSignature: input.appSignature,
+  });
+}
+
+/** Profile: the code sent to the new number / email; when it's right, it's saved (and verified). */
+export async function confirmContactChange(member: AuthMember, input: ContactChangeVerifyBody) {
+  limit(`contact-change-verify:${member.id}`, 20, 15);
+  const contact = contactOf(input);
+  const otp = await useCode(contact.channel === "email" ? "change_email" : "change_phone", contact, input.code);
+  if (otp.member_id !== member.id) throw otpInvalid();
+  try {
+    await withTransaction((tx) => setMemberContact(member.id, contact.channel, contact.destination, tx));
+  } catch (error) {
+    throw conflictError(error);
+  }
+  return { changed: contact.channel === "email" ? "email" : "phone" };
 }

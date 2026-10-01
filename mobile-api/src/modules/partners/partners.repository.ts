@@ -61,3 +61,14 @@ export function liveOfferCountsByPartner(partnerIds: string[], categoryIds: stri
     [partnerIds, categoryIds],
   );
 }
+
+/** The prices of each partner's offers available now (in these shown categories), for "Recommended". */
+export function liveOfferPricesByPartner(partnerIds: string[], categoryIds: string[]) {
+  if (partnerIds.length === 0) return Promise.resolve([] as { id: string; original: number | null; price: number | null }[]);
+  return queryRows<{ id: string; original: number | null; price: number | null }>(
+    `SELECT o.partner_id AS id, o.original_price::float AS original, o.offer_price::float AS price
+     FROM offers o JOIN partners p ON p.id = o.partner_id
+     WHERE o.partner_id = ANY($1::uuid[]) AND ${LIVE} AND ${IN_CATEGORIES("$2")}`,
+    [partnerIds, categoryIds],
+  );
+}

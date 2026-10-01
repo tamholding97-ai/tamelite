@@ -75,3 +75,35 @@ export async function insertUsageEvent(row: {
   );
   return inserted.length > 0;
 }
+
+/**
+ * Interest in each category over the last 3 months (server time): category opens, plus opens of
+ * partners, branches and offers in it (a branch's category, else its partner's; a partner counts
+ * for the categories of its open branches; an offer for the branch it was opened at, else the
+ * categories it's in). `memberId`: this member's; null: all members' (what's popular).
+ */
+export function categoryInterest(memberId: string | null) {
+  return queryRows<{ category_id: string; uses: number; last_used: Date }>(
+    `WITH ev AS (
+       SELECT id, kind, category_id, partner_id, branch_id, offer_id, occurred_at FROM member_usage_events
+       WHERE occurred_at > now() - interval '3 months' AND kind IN ('category', 'partner', 'branch', 'offer')
+         AND ($1::uuid IS NULL OR member_id = $1::uuid)
+     ), hits AS (
+       SELECT id, occurred_at, category_id FROM ev WHERE kind = 'category'
+       UNION
+       SELECT ev.id, ev.occurred_at, COALESCE(b.category_id, p.category_id)
+       FROM ev JOIN partner_branches b ON b.id = ev.branch_id JOIN partners p ON p.id = b.partner_id
+       WHERE ev.kind IN ('branch', 'offer') AND ev.branch_id IS NOT NULL
+       UNION
+       SELECT ev.id, ev.occurred_at, pl.category_id
+       FROM ev JOIN offer_places pl ON pl.offer_id = ev.offer_id
+       WHERE ev.kind = 'offer' AND ev.branch_id IS NULL AND pl.category_id IS NOT NULL
+       UNION
+       SELECT ev.id, ev.occurred_at, COALESCE(b.category_id, p.category_id)
+       FROM ev JOIN partners p ON p.id = ev.partner_id JOIN partner_branches b ON b.partner_id = p.id AND b.status = 'active'
+       WHERE ev.kind = 'partner'
+     )
+     SELECT category_id, count(*)::int AS uses, max(occurred_at) AS last_used FROM hits GROUP BY category_id`,
+    [memberId],
+  );
+}

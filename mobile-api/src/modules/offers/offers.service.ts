@@ -1,7 +1,8 @@
 import type { Locale } from "@/config/constants";
 import { AppError } from "@/lib/errors";
 import { picturesFor, type Picture } from "@/lib/media";
-import { applyListOptions, isPlain, pageOf, type ListOptions } from "@/lib/list-options";
+import { applyListOptions, pageOf, type ListOptions } from "@/lib/list-options";
+import { dealValue, recommendScore, relativePopularity } from "@/lib/recommend";
 import { isOpenNow, presentHours } from "@/lib/opening-hours";
 import { popularity, recordOpen, recordSearch } from "@/lib/popularity";
 import { accessView, categoryRef } from "@/modules/categories/categories.service";
@@ -203,8 +204,9 @@ export async function getCategoryOffers(
 }
 
 /**
- * A page of offer cards. With sorting / filtering (list-options) every offer of the list is read,
- * ordered and filtered first; otherwise the database cuts the page. `branchId`: the branch each card shows.
+ * A page of offer cards, sorted / filtered with the list options: every offer of the list is read,
+ * ordered (default: "Recommended" = nearest branch, popularity and the deal blended; ties keep the
+ * dashboard's order) and filtered, then the page is cut. `branchId`: the branch each card shows.
  */
 export async function offerPage(
   fetch: (page: number, pageSize: number) => Promise<{ rows: OfferRow[]; total: number }>,
@@ -216,21 +218,23 @@ export async function offerPage(
   options: ListOptions,
   branchId: string | null = null,
 ) {
-  if (isPlain(options)) {
-    const { rows, total } = await fetch(page, pageSize);
-    return { items: await present(rows, access, locale, near, false, branchId), total, page, pageSize, hasMore: page * pageSize < total };
-  }
   const { rows } = await fetch(1, ALL);
   const [cards, scores] = await Promise.all([
     present(rows, access, locale, near, false, branchId),
-    options.sort === "popular" ? popularity("offer_id", rows.map((r) => r.id)) : Promise.resolve(new Map<string, number>()),
+    options.sort === "popular" || options.sort === "default" ? popularity("offer_id", rows.map((r) => r.id)) : Promise.resolve(new Map<string, number>()),
   ]);
+  const popular = relativePopularity(scores);
   const list = applyListOptions(cards, options, locale, {
     name: (c) => c.title,
     isNew: (c) => c.isNew,
     isOpenNow: (c) => c.isOpenNow,
     distanceKm: (c) => ("branch" in c ? (c.branch?.distanceKm ?? null) : null),
     popularity: (c) => scores.get(c.id) ?? 0,
+    recommended: (c) =>
+      recommendScore(
+        { distanceKm: "branch" in c ? (c.branch?.distanceKm ?? null) : null, popularity: popular(c.id), offers: dealValue(c.originalPrice, c.offerPrice) },
+        near !== null,
+      ),
   });
   return pageOf(list, page, pageSize);
 }

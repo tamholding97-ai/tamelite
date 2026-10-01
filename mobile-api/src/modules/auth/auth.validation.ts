@@ -63,7 +63,12 @@ export const changePasswordBody = z.object({
   newPassword: password,
 });
 
+// Profile: a new mobile number or email (exactly one), then the code sent to it
+export const contactChangeBody = z.object({ ...contact, appSignature });
+export const contactChangeVerifyBody = z.object({ ...contact, code: otpCode });
+
 export type ContactInput = z.infer<typeof contactBody>;
+export type ContactChangeVerifyBody = z.infer<typeof contactChangeVerifyBody>;
 export type RegisterBody = z.infer<typeof registerBody>;
 export type VerifyCodeBody = z.infer<typeof verifyCodeBody>;
 export type LoginBody = z.infer<typeof loginBody>;

@@ -1,12 +1,13 @@
 import type { Locale } from "@/config/constants";
 import { AppError } from "@/lib/errors";
-import { applyListOptions, isPlain, pageOf, type ListOptions } from "@/lib/list-options";
+import { applyListOptions, optionLists, pageOf, type ListOptions } from "@/lib/list-options";
+import { bestDeals, dealValue, recommendScore, relativePopularity } from "@/lib/recommend";
 import { picturesFor } from "@/lib/media";
 import { popularity, recordOpen, recordSearch } from "@/lib/popularity";
 import { accessView, categoryRef } from "@/modules/categories/categories.service";
 import { listPartnerOffers } from "@/modules/offers/offers.repository";
 import { offerCards, offerPage, PLAIN, presentBranches, type Near } from "@/modules/offers/offers.service";
-import { findOpenBranch, listOpenBranches, liveOfferCountsByBranch, type OpenBranchRow } from "./branches.repository";
+import { findOpenBranch, listOpenBranches, liveOfferCountsByBranch, liveOfferPricesByBranch, type OpenBranchRow } from "./branches.repository";
 
 // Branches in the app: each is the Branch of the offers (pin, phones, hours, open now, category)
 // plus its partner, how many offers are available there now, and whether the member's plan covers it.
@@ -14,7 +15,7 @@ import { findOpenBranch, listOpenBranches, liveOfferCountsByBranch, type OpenBra
 type Access = Awaited<ReturnType<typeof accessView>>;
 
 const pick = (en: string, ar: string, locale: Locale) => (locale === "ar" ? ar || en : en);
-const likePattern = (value: string) => `%${value.replace(/[\%_]/g, (c) => `\${c}`)}%`;
+const likePattern = (value: string) => `%${value.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 export const branchNotFound = () => new AppError("BRANCH_NOT_FOUND", "This branch isn't available anymore");
 
 /** Branch cards, nearest first when the app sent lat / lng (else in the given order). */
@@ -54,41 +55,47 @@ export async function branchCards(rows: OpenBranchRow[], access: Access, locale:
 
 type BranchCard = Awaited<ReturnType<typeof branchCards>>[number];
 
-/** Branch cards sorted / filtered with the list options (the usual order: nearest first with lat / lng, else as given). */
-export async function orderBranches(cards: BranchCard[], options: ListOptions, locale: Locale) {
-  if (isPlain(options)) return cards;
-  const scores = options.sort === "popular" ? await popularity("branch_id", cards.map((c) => c.id)) : new Map<string, number>();
+/**
+ * Branch cards sorted / filtered with the list options. Default "Recommended": distance, popularity
+ * and the best deals at the branch blended; ties keep the given order.
+ */
+export async function orderBranches(cards: BranchCard[], options: ListOptions, locale: Locale, access: Access, near: Near) {
+  const ids = cards.map((c) => c.id);
+  const [scores, prices] = await Promise.all([
+    popularity("branch_id", ids),
+    options.sort === "default" ? liveOfferPricesByBranch(ids, access.visible.map((c) => c.id)) : Promise.resolve([]),
+  ]);
+  const popular = relativePopularity(scores);
+  const deals = (id: string) => bestDeals(prices.filter((o) => o.id === id).map((o) => dealValue(o.original, o.price)));
   return applyListOptions(cards, options, locale, {
     name: (c) => `${c.partner.name} ${c.name}`,
     isNew: (c) => c.isNew,
     isOpenNow: (c) => c.isOpenNow,
     distanceKm: (c) => c.distanceKm,
     popularity: (c) => scores.get(c.id) ?? 0,
+    recommended: (c) => recommendScore({ distanceKm: c.distanceKm, popularity: popular(c.id), offers: deals(c.id) }, near !== null),
   });
 }
 
-/** GET /branches: every open branch (optionally in a category, or matching a name), nearest first with lat / lng. */
+/** GET /branches: every open branch (optionally in a category, or matching a name), "Recommended" first unless sorted otherwise. */
 export async function getBranches(
   memberId: string,
   locale: Locale,
   query: { categoryId?: string; search?: string; page: number; pageSize: number },
   near: Near,
-  options: ListOptions = PLAIN,
+  requested: ListOptions = PLAIN,
 ) {
+  // Branches have no "new" filter
+  const options = { ...requested, onlyNew: false };
   const access = await accessView(memberId, locale);
   if (query.categoryId && !access.shown.get(query.categoryId)) throw new AppError("CATEGORY_NOT_FOUND", "This category isn't available");
   const categoryIds = query.categoryId ? access.subtree(query.categoryId) : access.visible.map((c) => c.id);
   const all = await listOpenBranches(categoryIds, { search: query.search ? likePattern(query.search) : null });
-  let list;
-  if (isPlain(options) && !near) {
-    const rows = all.slice((query.page - 1) * query.pageSize, query.page * query.pageSize);
-    list = { items: await branchCards(rows, access, locale, near), total: all.length, page: query.page, pageSize: query.pageSize, hasMore: query.page * query.pageSize < all.length };
-  } else {
-    // Ordering needs every branch (e.g. its distance), so the page is cut after it
-    list = pageOf(await orderBranches(await branchCards(all, access, locale, near), options, locale), query.page, query.pageSize);
-  }
+  // Ordering needs every branch (its distance, popularity, deals), so the page is cut after it
+  const list = pageOf(await orderBranches(await branchCards(all, access, locale, near), options, locale, access, near), query.page, query.pageSize);
   if (query.search && query.page === 1) await recordSearch(memberId, query.search, list.items.map((b) => ({ partnerId: b.partner.id })));
-  return list;
+  // The sort / filter menus (branches: open now only)
+  return { ...list, ...optionLists(locale, options, ["openNow"]) };
 }
 
 /**

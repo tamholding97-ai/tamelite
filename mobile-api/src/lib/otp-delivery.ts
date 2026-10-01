@@ -5,24 +5,26 @@ import { isMailConfigured, sendMail } from "./mailer";
 import { otpEmail } from "@/modules/auth/auth.emails";
 
 // Sends one-time codes by email (SMTP) or SMS. SMS goes through SMS_PROVIDER:
+//   brevo   : Brevo's transactional SMS API (BREVO_API_KEY, sender BREVO_SMS_SENDER)
 //   twilio  : Twilio's Messages API (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and
 //             TWILIO_MESSAGING_SERVICE_SID or TWILIO_FROM)
 //   webhook : POST { to, message } as JSON to SMS_WEBHOOK_URL (Bearer SMS_WEBHOOK_TOKEN), so any
 //             SMS gateway can be plugged in behind a small adapter
 //   log     : the code is written to the server log (nothing is sent)
-// TEMPORARY (until the Twilio settings are added): while SMS isn't set up, codes to phone numbers
-// go to the server log in production too and the app gets a normal "code sent" answer, so sign-up
-// and sign-in by phone can be tried on live (read the code with `pm2 logs tamelite-mobile-api`).
-// Once SMS_PROVIDER=twilio and the TWILIO_* settings are there, real SMS are sent automatically.
+// TEMPORARY (until the SMS settings are added): while SMS isn't set up, codes to phone numbers go
+// to the server log in production too and the app gets a normal "code sent" answer, so sign-up and
+// sign-in by phone can be tried on live (read the code with `pm2 logs tamelite-mobile-api`). Once
+// SMS_PROVIDER=brevo and BREVO_API_KEY are there, real SMS are sent automatically.
 // Email that isn't set up still falls back to the log in development only.
 
 export type OtpChannel = "email" | "sms";
-export type OtpPurpose = "register" | "login" | "reset_password";
+export type OtpPurpose = "register" | "login" | "reset_password" | "change_phone" | "change_email";
 
 const isProduction = () => process.env.NODE_ENV === "production";
 
-function smsProvider(): "twilio" | "webhook" | "log" | null {
+function smsProvider(): "brevo" | "twilio" | "webhook" | "log" | null {
   const e = env();
+  if (e.SMS_PROVIDER === "brevo" && e.BREVO_API_KEY) return "brevo";
   if (e.SMS_PROVIDER === "twilio" && e.TWILIO_ACCOUNT_SID && e.TWILIO_AUTH_TOKEN && (e.TWILIO_MESSAGING_SERVICE_SID || e.TWILIO_FROM)) {
     return "twilio";
   }
@@ -42,18 +44,32 @@ export function assertChannelAvailable(channel: OtpChannel) {
   }
 }
 
+/** "1 minute" / "5 minutes", "دقيقة واحدة" / "5 دقائق" */
+export function minutesText(minutes: number, locale: Locale) {
+  if (locale === "ar") return minutes === 1 ? "دقيقة واحدة" : minutes === 2 ? "دقيقتين" : `${minutes} دقائق`;
+  return minutes === 1 ? "1 minute" : `${minutes} minutes`;
+}
+
 const SMS_TEXT: Record<OtpPurpose, Record<Locale, (code: string, minutes: number) => string>> = {
   register: {
-    en: (c, m) => `${c} is your TAM Elite verification code. It expires in ${m} minutes. Don't share it.`,
-    ar: (c, m) => `${c} هو رمز التحقق الخاص بك في TAM Elite. صالح لمدة ${m} دقائق. لا تشاركه مع أحد.`,
+    en: (c, m) => `${c} is your TAM Elite verification code. It expires in ${minutesText(m, "en")}. Don't share it.`,
+    ar: (c, m) => `${c} هو رمز التحقق الخاص بك في TAM Elite. صالح لمدة ${minutesText(m, "ar")}. لا تشاركه مع أحد.`,
   },
   login: {
-    en: (c, m) => `${c} is your TAM Elite sign-in code. It expires in ${m} minutes. Don't share it.`,
-    ar: (c, m) => `${c} هو رمز تسجيل الدخول في TAM Elite. صالح لمدة ${m} دقائق. لا تشاركه مع أحد.`,
+    en: (c, m) => `${c} is your TAM Elite sign-in code. It expires in ${minutesText(m, "en")}. Don't share it.`,
+    ar: (c, m) => `${c} هو رمز تسجيل الدخول في TAM Elite. صالح لمدة ${minutesText(m, "ar")}. لا تشاركه مع أحد.`,
   },
   reset_password: {
-    en: (c, m) => `${c} is your TAM Elite password reset code. It expires in ${m} minutes. Don't share it.`,
-    ar: (c, m) => `${c} هو رمز إعادة تعيين كلمة المرور في TAM Elite. صالح لمدة ${m} دقائق. لا تشاركه مع أحد.`,
+    en: (c, m) => `${c} is your TAM Elite password reset code. It expires in ${minutesText(m, "en")}. Don't share it.`,
+    ar: (c, m) => `${c} هو رمز إعادة تعيين كلمة المرور في TAM Elite. صالح لمدة ${minutesText(m, "ar")}. لا تشاركه مع أحد.`,
+  },
+  change_phone: {
+    en: (c, m) => `${c} is your TAM Elite code to confirm this mobile number. It expires in ${minutesText(m, "en")}. Don't share it.`,
+    ar: (c, m) => `${c} هو رمز تأكيد رقم الجوال هذا في TAM Elite. صالح لمدة ${minutesText(m, "ar")}. لا تشاركه مع أحد.`,
+  },
+  change_email: {
+    en: (c, m) => `${c} is your TAM Elite code to confirm this email. It expires in ${minutesText(m, "en")}. Don't share it.`,
+    ar: (c, m) => `${c} هو رمز تأكيد هذا البريد الإلكتروني في TAM Elite. صالح لمدة ${minutesText(m, "ar")}. لا تشاركه مع أحد.`,
   },
 };
 
@@ -88,6 +104,7 @@ export async function deliverOtp(input: {
     console.info(`[otp] (no SMS provider yet, not sent) SMS to ${to}: ${message}`);
     return;
   }
+  if (smsProvider() === "brevo") return sendBrevo(toE164(to), message, purpose);
   if (smsProvider() === "twilio") return sendTwilio(toE164(to), message);
   const { SMS_WEBHOOK_URL, SMS_WEBHOOK_TOKEN } = env();
   try {
@@ -117,6 +134,38 @@ export function toE164(phone: string) {
   if (digits.startsWith("+")) return digits;
   if (digits.startsWith("00")) return `+${digits.slice(2)}`;
   return `${env().SMS_DEFAULT_COUNTRY_CODE}${digits.replace(/^0+/, "")}`;
+}
+
+/**
+ * Brevo transactional SMS: POST /v3/transactionalSMS/sms with the API key. The recipient is the
+ * number with its country code and no "+"; unicode is on so Arabic texts arrive as written.
+ */
+async function sendBrevo(to: string, message: string, purpose: OtpPurpose) {
+  const { BREVO_API_KEY, BREVO_SMS_SENDER, BREVO_API_URL } = env();
+  try {
+    const res = await fetch(`${BREVO_API_URL.replace(/\/$/, "")}/v3/transactionalSMS/sms`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json", "api-key": BREVO_API_KEY! },
+      body: JSON.stringify({
+        type: "transactional",
+        sender: BREVO_SMS_SENDER,
+        recipient: to.replace(/^\+/, ""),
+        content: message,
+        unicodeEnabled: true,
+        tag: `otp-${purpose}`,
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) {
+      const detail = (await res.json().catch(() => ({}))) as { code?: string; message?: string };
+      console.error(`[otp] Brevo SMS failed (${res.status}, ${detail.code ?? "?"}) for ${to}: ${detail.message ?? ""}`);
+      throw failed();
+    }
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    console.error(`[otp] Brevo unreachable for ${to}:`, (error as Error).message);
+    throw failed();
+  }
 }
 
 // Twilio errors that mean the number itself can't get the SMS (logged; the member is told to try

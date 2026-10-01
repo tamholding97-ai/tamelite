@@ -164,10 +164,13 @@ export interface OtpRow {
   id: string;
   member_id: string | null;
   payload: { name?: string; passwordHash?: string; cardType?: string; period?: MembershipPeriod };
-  code_hash: string;
+  /** null once the code was used or locked out (erased: it can't be used again) */
+  code_hash: string | null;
   attempts: number;
   /** Past its expiry time */
   expired: boolean;
+  /** Forgot password step 2 checked it in the last RESET_WINDOW minutes (the new password may be set) */
+  checked_recently: boolean;
   /** Seconds until it expires (0 once expired) */
   expires_in: number;
 }
@@ -219,7 +222,8 @@ export async function insertOtp(
 export function lockLatestOtp(purpose: string, destination: string, q: Queryable) {
   return queryOne<OtpRow>(
     `SELECT id, member_id, payload, code_hash, attempts, expires_at <= now() AS expired,
-            GREATEST(0, EXTRACT(EPOCH FROM expires_at - now()))::int AS expires_in
+            GREATEST(0, EXTRACT(EPOCH FROM expires_at - now()))::int AS expires_in,
+            checked_at > now() - interval '10 minutes' IS TRUE AS checked_recently
      FROM member_otps
      WHERE purpose = $1 AND destination = $2 AND verified_at IS NULL AND superseded_at IS NULL
      ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
@@ -228,12 +232,31 @@ export function lockLatestOtp(purpose: string, destination: string, q: Queryable
   );
 }
 
-export async function countFailedOtp(id: string, q: Queryable) {
-  await q.query(`UPDATE member_otps SET attempts = attempts + 1 WHERE id = $1`, [id]);
+/** A wrong try; at `maxTries` the code is erased (locked out for good). */
+export async function countFailedOtp(id: string, maxTries: number, q: Queryable) {
+  await q.query(
+    `UPDATE member_otps SET attempts = attempts + 1, code_hash = CASE WHEN attempts + 1 >= $2 THEN NULL ELSE code_hash END WHERE id = $1`,
+    [id, maxTries],
+  );
 }
 
+/** Used: the code (and any sign-up details kept with it) is erased, so it works only once. */
 export async function markOtpVerified(id: string, q: Queryable) {
-  await q.query(`UPDATE member_otps SET verified_at = now() WHERE id = $1`, [id]);
+  await q.query(`UPDATE member_otps SET verified_at = now(), code_hash = NULL, payload = '{}' WHERE id = $1`, [id]);
+}
+
+/** Forgot password step 2: the code was right; the new password may be set in the next 10 minutes. */
+export async function markOtpChecked(id: string, q: Queryable) {
+  await q.query(`UPDATE member_otps SET checked_at = COALESCE(checked_at, now()) WHERE id = $1`, [id]);
+}
+
+/** A new mobile number or email the member confirmed with a code (so it's verified). */
+export async function setMemberContact(memberId: string, channel: "email" | "sms", value: string, q: Queryable) {
+  if (channel === "email") {
+    await q.query(`UPDATE members SET email = $2, email_verified_at = now() WHERE id = $1`, [memberId, value]);
+  } else {
+    await q.query(`UPDATE members SET phone = $2, phone_verified_at = now() WHERE id = $1`, [memberId, value]);
+  }
 }
 
 export async function markSignedIn(memberId: string, q: Queryable = db) {

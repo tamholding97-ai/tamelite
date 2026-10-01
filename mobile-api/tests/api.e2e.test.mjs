@@ -5,7 +5,8 @@
 // Sign-up needs the emailed code, so a mail catcher is required; SMS codes and Google sign-in have
 // their own stand-ins. This file starts all three. Run the API with
 //   SMTP_HOST=127.0.0.1 SMTP_PORT=$TEST_SMTP_PORT                      (mail catcher, required)
-//   SMS_PROVIDER=webhook SMS_WEBHOOK_URL=http://127.0.0.1:$TEST_SMS_PORT/sms   (SMS catcher), or Twilio:
+//   SMS_PROVIDER=webhook SMS_WEBHOOK_URL=http://127.0.0.1:$TEST_SMS_PORT/sms   (SMS catcher), or Brevo:
+//   SMS_PROVIDER=brevo BREVO_API_KEY=test BREVO_API_URL=http://127.0.0.1:$TEST_SMS_PORT, or Twilio:
 //   SMS_PROVIDER=twilio TWILIO_API_URL=http://127.0.0.1:$TEST_SMS_PORT TWILIO_ACCOUNT_SID=AC… TWILIO_AUTH_TOKEN=x TWILIO_FROM=TAMElite
 //   GOOGLE_JWKS_URL=http://127.0.0.1:$TEST_GOOGLE_PORT/certs GOOGLE_CLIENT_IDS=test-client-id
 // and pass the same TEST_SMTP_PORT / TEST_SMS_PORT / TEST_GOOGLE_PORT here; without the SMS and Google
@@ -26,6 +27,8 @@ const API_URL = (process.env.API_URL || "http://localhost:4100").replace(/\/$/, 
 const SMTP_PORT = Number(process.env.TEST_SMTP_PORT) || 0;
 const GOOGLE_PORT = Number(process.env.TEST_GOOGLE_PORT) || 0;
 const SMS_PORT = Number(process.env.TEST_SMS_PORT) || 0;
+// The API's JWT_SECRET (optional): checks that an expired access token is refused
+const JWT_SECRET = process.env.TEST_JWT_SECRET || "";
 if (!SMTP_PORT) throw new Error("Set TEST_SMTP_PORT (and SMTP_HOST/SMTP_PORT on the API): sign-up needs the emailed code");
 const DATABASE_URL = process.env.TEST_DATABASE_URL || "";
 const MIN_APP_VERSION = process.env.TEST_MIN_APP_VERSION || "";
@@ -89,9 +92,16 @@ async function registerMember(overrides = {}) {
   const code = await emailCode(body.email);
   const res = await call("POST", "/api/v1/auth/register/verify", { body: { email: body.email, code, deviceName: "Test phone" }, headers });
   assert.equal(res.status, 201, JSON.stringify(res.body));
-  if (phone) {
-    const added = await call("PATCH", "/api/v1/profile", { token: res.body.data.accessToken, body: { phone } });
+  if (phone && SMS_PORT) {
+    // A mobile number is added with a code sent to it (POST /profile/phone, then .../verify)
+    const token = res.body.data.accessToken;
+    const before = smsInbox.filter((m) => m.to === phone).length;
+    const sent = await call("POST", "/api/v1/profile/phone", { token, body: { phone } });
+    assert.equal(sent.status, 200, JSON.stringify(sent.body));
+    const added = await call("POST", "/api/v1/profile/phone/verify", { token, body: { phone, code: await smsCode(phone, before) } });
     assert.equal(added.status, 200, JSON.stringify(added.body));
+  } else if (phone && DATABASE_URL) {
+    await sql("UPDATE members SET phone = $2 WHERE id = $1", [res.body.data.member.id, phone]);
   }
   return { ...body, phone: phone ? phone.replace(/[^\d+]/g, "") : null, auth: res.body.data };
 }
@@ -154,6 +164,14 @@ function startSms(port) {
     req.on("data", (c) => (raw += c));
     req.on("end", () => {
       res.setHeader("Content-Type", "application/json");
+      // Brevo's transactional SMS API (SMS_PROVIDER=brevo, BREVO_API_URL=http://127.0.0.1:$TEST_SMS_PORT)
+      if (req.url === "/v3/transactionalSMS/sms") {
+        const sms = JSON.parse(raw);
+        smsInbox.push({ to: `+${sms.recipient}`, message: sms.content, from: sms.sender, auth: req.headers["api-key"] ?? null, brevo: sms });
+        res.statusCode = 201;
+        res.end(JSON.stringify({ messageId: Date.now(), reference: `ref-${Date.now()}` }));
+        return;
+      }
       // Twilio's Messages API (SMS_PROVIDER=twilio, TWILIO_API_URL=http://127.0.0.1:$TEST_SMS_PORT)
       if (req.url.endsWith("/Messages.json")) {
         const form = new URLSearchParams(raw);
@@ -248,7 +266,7 @@ describe("register", () => {
     const email = `two.step.${unique()}@example.com`;
     const sent = await call("POST", "/api/v1/auth/register", { body: { name: "Two Step", email, password: PASSWORD, cardType: CARD } });
     assert.equal(sent.status, 200, JSON.stringify(sent.body));
-    assert.deepEqual(sent.body.data, { otpSent: true, channel: "email", destination: `tw***@example.com`, expiresInSeconds: 600, resendAfterSeconds: 60 });
+    assert.deepEqual(sent.body.data, { otpSent: true, channel: "email", destination: `tw***@example.com`, expiresInSeconds: 60, resendAfterSeconds: 60 });
     // No account until the code is entered
     expectError(await call("POST", "/api/v1/auth/login", { body: { email, password: PASSWORD } }), 400, "INVALID_CREDENTIALS");
     // Tapping again right away sends nothing new and answers the same, with the seconds left
@@ -497,6 +515,35 @@ describe("refresh and logout", () => {
     expectError(await call("POST", "/api/v1/auth/refresh", { body: { refreshToken: "x".repeat(64) } }), 401, "REFRESH_TOKEN_INVALID");
   });
 
+  test("tokens expire: refresh token after 7 days (renewed on every refresh), access token after 15 minutes", async () => {
+    const m = await registerMember({ phone: null });
+    const days = (new Date(m.auth.refreshTokenExpiresAt) - Date.now()) / 86_400_000;
+    assert.ok(days > 6.99 && days <= 7, String(days));
+    assert.equal(m.auth.expiresIn, 15 * 60);
+    // A refreshed session gets a new 7 days
+    const next = (await call("POST", "/api/v1/auth/refresh", { body: { refreshToken: m.auth.refreshToken } })).body.data;
+    assert.ok((new Date(next.refreshTokenExpiresAt) - Date.now()) / 86_400_000 > 6.99);
+    assert.notEqual(next.refreshToken, m.auth.refreshToken, "a new refresh token every time");
+    if (DATABASE_URL) {
+      // The 7 days are over: the session ends
+      await sql("UPDATE member_sessions SET expires_at = now() - interval '1 second' WHERE member_id = $1 AND revoked_at IS NULL", [m.auth.member.id]);
+      expectError(await call("POST", "/api/v1/auth/refresh", { body: { refreshToken: next.refreshToken } }), 401, "REFRESH_TOKEN_EXPIRED");
+    }
+    if (JWT_SECRET) {
+      // An access token past its 15 minutes is refused
+      const { SignJWT } = await import("jose");
+      const old = await new SignJWT({ sid: "00000000-0000-0000-0000-000000000000" })
+        .setProtectedHeader({ alg: "HS256" })
+        .setSubject(m.auth.member.id)
+        .setIssuer("temelite-mobile-api")
+        .setAudience("temelite-mobile")
+        .setIssuedAt(Math.floor(Date.now() / 1000) - 16 * 60)
+        .setExpirationTime(Math.floor(Date.now() / 1000) - 60)
+        .sign(new TextEncoder().encode(JWT_SECRET));
+      expectError(await call("GET", "/api/v1/profile", { token: old }), 401, "TOKEN_EXPIRED");
+    }
+  });
+
   test("logout ends that device's sign-in only", async () => {
     const m = await registerMember();
     const other = await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: PASSWORD } });
@@ -562,11 +609,14 @@ describe("forgot password", () => {
     const verified = await call("POST", "/api/v1/auth/forgot-password/verify", { body: { email: m.email, code } });
     assert.equal(verified.status, 200, JSON.stringify(verified.body));
     assert.equal(verified.body.data.verified, true);
-    assert.ok(verified.body.data.expiresInSeconds > 500 && verified.body.data.expiresInSeconds <= 600);
+    assert.equal(verified.body.data.expiresInSeconds, 600, "10 minutes to set the new password");
 
     if (!DATABASE_URL) return; // the expiry needs TEST_DATABASE_URL
-    // The member waits on the new-password screen until the code runs out
-    await sql("UPDATE member_otps SET expires_at = now() - interval '1 second' WHERE destination = $1 AND purpose = 'reset_password'", [m.email]);
+    // The member waits on the new-password screen past the 10 minutes (the code's minute is long over)
+    await sql(
+      "UPDATE member_otps SET expires_at = now() - interval '10 minutes', checked_at = now() - interval '11 minutes' WHERE destination = $1 AND purpose = 'reset_password'",
+      [m.email],
+    );
     const expired = await call("POST", "/api/v1/auth/reset-password", { body: { email: m.email, code, newPassword: "Reset1234!" } });
     expectError(expired, 400, "OTP_EXPIRED");
     assert.equal(expired.body.message, "The OTP has expired. Please try again.");
@@ -580,7 +630,12 @@ describe("forgot password", () => {
     await call("POST", "/api/v1/auth/forgot-password", { body: { email: m.email } });
     const fresh = await emailCode(m.email, count);
     assert.equal((await call("POST", "/api/v1/auth/forgot-password/verify", { body: { email: m.email, code: fresh } })).status, 200);
+    // The code's minute runs out on the new-password screen: still fine within the 10 minutes after the check
+    await sql("UPDATE member_otps SET expires_at = now() - interval '1 second' WHERE destination = $1 AND purpose = 'reset_password' AND verified_at IS NULL", [m.email]);
     assert.deepEqual((await call("POST", "/api/v1/auth/reset-password", { body: { email: m.email, code: fresh, newPassword: "Reset1234!" } })).body.data, { passwordReset: true });
+    // Used: the code is erased (only its row is kept, for the hourly limits)
+    const [used] = await sql("SELECT code_hash, payload FROM member_otps WHERE destination = $1 AND verified_at IS NOT NULL ORDER BY created_at DESC LIMIT 1", [m.email]);
+    assert.deepEqual([used.code_hash, used.payload], [null, {}]);
   });
 
   test("code by email, wrong codes counted, new password signs everyone out", async () => {
@@ -613,6 +668,10 @@ describe("forgot password", () => {
       await call("POST", "/api/v1/auth/reset-password", { body: { email: m.email, code: wrong, newPassword: "Reset1234!" } });
     }
     expectError(await call("POST", "/api/v1/auth/reset-password", { body: { email: m.email, code: first, newPassword: "Reset1234!" } }), 400, "OTP_INVALID");
+    if (DATABASE_URL) {
+      const [locked] = await sql("SELECT code_hash, attempts FROM member_otps WHERE destination = $1 ORDER BY created_at DESC LIMIT 1", [m.email]);
+      assert.deepEqual([locked.code_hash, locked.attempts], [null, 5], "the 5th wrong try erases the code");
+    }
 
     // A new code after the resend wait (the old one is replaced)
     await sql?.("UPDATE member_otps SET created_at = created_at - interval '2 minutes' WHERE destination = $1", [m.email]).catch(() => {});
@@ -816,24 +875,52 @@ describe("inbox and profile", () => {
     });
   });
 
-  test("PATCH /profile changes name and mobile number; the number stays unique", async () => {
+  test("PATCH /profile changes the name; a new mobile number or email is confirmed with a code", { skip: !SMS_PORT && "set TEST_SMS_PORT" }, async () => {
     const m = await registerMember();
     const other = await registerMember();
     const token = m.auth.accessToken;
-    const newPhone = uniquePhone();
-    const res = await call("PATCH", "/api/v1/profile", { token, body: { name: "New Name", phone: `${newPhone.slice(0, 4)} ${newPhone.slice(4)}` } });
+    const res = await call("PATCH", "/api/v1/profile", { token, body: { name: "New Name" } });
     assert.equal(res.status, 200, JSON.stringify(res.body));
     assert.equal(res.body.data.name, "New Name");
-    assert.equal(res.body.data.phone, newPhone);
-    assert.equal((await call("PATCH", "/api/v1/profile", { token, body: { name: "Only Name" } })).body.data.phone, newPhone);
+    // The same number again is fine; a different one needs a code
+    assert.equal((await call("PATCH", "/api/v1/profile", { token, body: { name: "Only Name", phone: m.phone } })).status, 200);
+    expectError(await call("PATCH", "/api/v1/profile", { token, body: { phone: uniquePhone() } }), 400, "PHONE_CHANGE_NEEDS_CODE");
 
-    expectError(await call("PATCH", "/api/v1/profile", { token, body: { phone: other.phone } }), 400, "PHONE_ALREADY_EXISTS");
+    // New number: a code to the NEW number (1 minute), then saved and verified
+    const newPhone = uniquePhone();
+    const before = smsInbox.filter((x) => x.to === newPhone).length;
+    const sent = await call("POST", "/api/v1/profile/phone", { token, body: { phone: `${newPhone.slice(0, 4)} ${newPhone.slice(4)}` } });
+    assert.deepEqual([sent.body.data.otpSent, sent.body.data.channel, sent.body.data.expiresInSeconds], [true, "sms", 60]);
+    const code = await smsCode(newPhone, before);
+    assert.match(smsInbox.filter((x) => x.to === newPhone).at(-1).message, /expires in 1 minute\./);
+    expectError(await call("POST", "/api/v1/profile/phone/verify", { token, body: { phone: newPhone, code: code === "000000" ? "111111" : "000000" } }), 400, "OTP_INVALID");
+    assert.equal((await call("GET", "/api/v1/profile", { token })).body.data.phone, m.phone, "nothing changed yet");
+    const changed = await call("POST", "/api/v1/profile/phone/verify", { token, body: { phone: newPhone, code } });
+    assert.equal(changed.status, 200, JSON.stringify(changed.body));
+    assert.deepEqual([changed.body.data.phone, changed.body.data.phoneVerified], [newPhone, true]);
+    expectError(await call("POST", "/api/v1/profile/phone/verify", { token, body: { phone: newPhone, code } }), 400, "OTP_INVALID");
+    expectError(await call("POST", "/api/v1/profile/phone", { token, body: { phone: other.phone } }), 400, "PHONE_ALREADY_EXISTS");
+    expectError(await call("POST", "/api/v1/profile/phone", { token, body: { phone: newPhone } }), 400, "CONTACT_UNCHANGED");
+    assert.equal((await call("POST", "/api/v1/auth/login", { body: { phone: newPhone, password: PASSWORD } })).status, 200, "signs in with the new number");
+
+    // New email: a code to the NEW email
+    const newEmail = `changed.${unique()}@example.com`;
+    const count = emailCount(newEmail);
+    const mailSent = await call("POST", "/api/v1/profile/email", { token, body: { email: newEmail } });
+    assert.deepEqual([mailSent.body.data.channel, mailSent.body.data.expiresInSeconds], ["email", 60]);
+    const mailCode = await emailCode(newEmail, count);
+    expectError(await call("POST", "/api/v1/profile/email", { token, body: { email: other.email } }), 400, "EMAIL_ALREADY_EXISTS");
+    const emailChanged = await call("POST", "/api/v1/profile/email/verify", { token, body: { email: newEmail, code: mailCode } });
+    assert.deepEqual([emailChanged.body.data.email, emailChanged.body.data.emailVerified], [newEmail, true]);
+    assert.equal((await call("POST", "/api/v1/auth/login", { body: { email: newEmail, password: PASSWORD } })).status, 200, "signs in with the new email");
+    expectError(await call("POST", "/api/v1/profile/phone", { token, body: { email: newEmail } }), 400, "VALIDATION_ERROR");
+
     expectError(await call("PATCH", "/api/v1/profile", { token, body: {} }), 400, "VALIDATION_ERROR");
     expectError(await call("PATCH", "/api/v1/profile", { token, body: { name: "x" } }), 400, "VALIDATION_ERROR");
     expectError(await call("PATCH", "/api/v1/profile", { token, body: { phone: "123" } }), 400, "VALIDATION_ERROR");
-    // Email can't be changed here
+    // Email isn't changed by PATCH
     const withEmail = await call("PATCH", "/api/v1/profile", { token, body: { name: "Name Again", email: "hacker@example.com" } });
-    assert.equal(withEmail.body.data.email, m.email);
+    assert.equal(withEmail.body.data.email, newEmail);
     expectError(await call("PATCH", "/api/v1/profile", { body: { name: "Anon" } }), 401, "AUTH_REQUIRED");
   });
 });
@@ -1398,10 +1485,10 @@ describe("category pages, offers and My List", { skip: !DATABASE_URL && "set TES
     const inSub = (await call("GET", `/api/v1/categories/${sub}/partners`, { token })).body.data;
     assert.deepEqual([inSub.category.id, inSub.category.path, inSub.items.map((p) => p.id)], [sub, [`Food ${stamp}`, `Sushi ${stamp}`], [partner]]);
     missing(await call("GET", "/api/v1/categories/00000000-0000-0000-0000-000000000000/partners", { token }), "CATEGORY_NOT_FOUND");
-    let branchList = (await call("GET", `/api/v1/partners/${partner}/branches`, { token })).body.data;
+    let branchList = (await call("GET", `/api/v1/partners/${partner}/branches?sort=asc`, { token })).body.data;
     assert.deepEqual([branchList.partner.id, branchList.items.map((b) => b.id)], [partner, [pearl, souq, vipLounge]]);
     assert.deepEqual(branchList.items.map((b) => [b.offerCount, b.isLocked]), [[1, false], [1, false], [1, true]], "offers at each branch; the VIP one is locked");
-    branchList = (await call("GET", `/api/v1/partners/${partner}/branches?categoryId=${sub}&lat=25.2870&lng=51.5330`, { token })).body.data;
+    branchList = (await call("GET", `/api/v1/partners/${partner}/branches?categoryId=${sub}&lat=25.2870&lng=51.5330&sort=nearby`, { token })).body.data;
     assert.deepEqual(branchList.items.map((b) => b.id), [souq, pearl], "only the sub-category's, nearest first");
     let partnerOffers = (await call("GET", `/api/v1/partners/${partner}/offers`, { token })).body.data;
     assert.deepEqual([partnerOffers.partner.id, partnerOffers.items.map((o) => o.id).sort(), partnerOffers.total], [partner, [live, locked].sort(), 2]);
@@ -1499,7 +1586,7 @@ describe("category pages, offers and My List", { skip: !DATABASE_URL && "set TES
     const branchItems = (await call("GET", `/api/v1/partners/${partner}/branches`, { token })).body.data.items;
     assert.deepEqual(branchItems.map((b) => b.isNew), [true, true, true]);
     await sql(`UPDATE partner_branches SET created_at = now() - interval '60 days' WHERE id = $1`, [pearl]);
-    assert.deepEqual(await names(`/api/v1/partners/${partner}/branches?new=true`), ["Souq Waqif", "VIP Lounge"]);
+    assert.deepEqual((await names(`/api/v1/partners/${partner}/branches?new=true`)).sort(), ["Porto Arabia", "Souq Waqif", "VIP Lounge"], "no new filter on branches");
     await sql(`UPDATE partner_branches SET opening_hours = $2 WHERE id = $1`, [souq, week([{ opens: "00:00", closes: "24:00" }])]);
     await sql(`UPDATE partner_branches SET opening_hours = $2 WHERE id = $1`, [vipLounge, week([])]);
     assert.deepEqual(await names(`/api/v1/partners/${partner}/branches?openNow=true`), ["Souq Waqif"]);
@@ -1523,6 +1610,80 @@ describe("category pages, offers and My List", { skip: !DATABASE_URL && "set TES
     await sql(`INSERT INTO member_usage_events (member_id, kind, category_id) SELECT $1, 'category', $2 FROM generate_series(1, 3)`, [m.auth.member.id, vipSub]);
     assert.deepEqual(await subIds("popular"), [vipSub, sub]);
     missing(await call("GET", "/api/v1/categories?sort=nearby", { token }), "VALIDATION_ERROR");
+    // The sort / filter menus come with partner and branch lists (branches: no "new" filter)
+    const partnerMenus = (await call("GET", `/api/v1/categories/${main}/partners?sort=popular&openNow=true`, { token, lang: "en" })).body.data;
+    assert.deepEqual(partnerMenus.sortOptions.map((o) => o.key), ["default", "nearby", "popular", "asc", "desc"]);
+    assert.deepEqual(
+      [partnerMenus.sortOptions.find((o) => o.selected).key, partnerMenus.sortOptions.find((o) => o.key === "nearby").needsLocation],
+      ["popular", true],
+    );
+    assert.deepEqual(partnerMenus.filterOptions, [
+      { key: "new", label: "New", selected: false },
+      { key: "openNow", label: "Open now", selected: true },
+    ]);
+    const branchMenus = (await call("GET", `/api/v1/partners/${partner}/branches?new=true`, { token, lang: "ar" })).body.data;
+    assert.deepEqual(branchMenus.filterOptions, [{ key: "openNow", label: "مفتوح الآن", selected: false }]);
+    assert.equal(branchMenus.items.length, 3, "new=true is ignored for branches");
+    assert.equal(branchMenus.sortOptions[0].label, "المقترحة");
+    assert.deepEqual((await call("GET", "/api/v1/branches?pageSize=1", { token })).body.data.filterOptions.map((f) => f.key), ["openNow"]);
+
+    // "Recommended" (the default): distance, popularity and the best deals blended
+    const deli = await one(`INSERT INTO partners (name_en, name_ar, category_id) VALUES ($1, $1, $2) RETURNING id`, [`Deli ${stamp}`, main]);
+    const deliBranch = (name, lat, lng, order) =>
+      one(
+        `INSERT INTO partner_branches (partner_id, name_en, name_ar, latitude, longitude, sort_order, category_id) VALUES ($1, $2, $2, $3, $4, $5, $6) RETURNING id`,
+        [deli, name, lat, lng, order, sub],
+      );
+    const far = await deliBranch("Far Branch", 25.37, 51.55, 10); // about 9.5 km from the member
+    const close = await deliBranch("Close Branch", 25.2867, 51.5333, 20); // where the member is
+    const deliOffer = async (title, was, now, branchId) => {
+      const id = await one(
+        `INSERT INTO offers (partner_id, title_en, title_ar, original_price, offer_price, all_branches) VALUES ($1, $2, $2, $3, $4, false) RETURNING id`,
+        [deli, title, was, now],
+      );
+      await sql(`INSERT INTO offer_branches (offer_id, branch_id) VALUES ($1, $2)`, [id, branchId]);
+      return id;
+    };
+    const bigDeal = await deliOffer(`Half price ${stamp}`, 100, 50, far);
+    const smallDeal = await deliOffer(`Ten off ${stamp}`, 100, 90, close);
+    const ids = async (url) => (await call("GET", url, { token })).body.data.items.map((x) => x.id);
+    // No location: the better deal wins
+    assert.deepEqual(await ids(`/api/v1/partners/${deli}/branches`), [far, close]);
+    assert.deepEqual(await ids(`/api/v1/partners/${deli}/offers`), [bigDeal, smallDeal]);
+    // With the member's location: the close one wins
+    const here = "lat=25.2870&lng=51.5330";
+    assert.deepEqual(await ids(`/api/v1/partners/${deli}/branches?${here}`), [close, far]);
+    assert.deepEqual(await ids(`/api/v1/partners/${deli}/offers?${here}`), [smallDeal, bigDeal]);
+    // ... unless the far one is much more popular
+    await sql(`INSERT INTO member_usage_events (member_id, kind, partner_id, branch_id) SELECT $1, 'branch', $2, $3 FROM generate_series(1, 10)`, [
+      m.auth.member.id,
+      deli,
+      far,
+    ]);
+    assert.deepEqual(await ids(`/api/v1/partners/${deli}/branches?${here}`), [far, close]);
+    await sql(`UPDATE partners SET status = 'inactive' WHERE id = $1`, [deli]);
+
+    // "Your Interests!": the member's most-used sub-categories (3 months), then popular, then the rest
+    const interests = (await call("GET", "/api/v1/categories/interests", { token })).body.data;
+    assert.equal(interests.personalized, true);
+    const mine = interests.items.filter((c) => c.reason === "yours").map((c) => c.id);
+    assert.ok(mine.includes(sub) && mine.includes(vipSub), JSON.stringify(interests.items.map((c) => [c.name, c.reason])));
+    // A short, flat item
+    assert.deepEqual(Object.keys(interests.items[0]).sort(), ["icon", "iconSvg", "id", "image", "isLocked", "name", "offerCount", "parentName", "reason"]);
+    assert.equal(interests.total, interests.items.length);
+    assert.equal(interests.items[0].reason, "yours", "the member's own come first");
+    assert.ok(!interests.items.some((c) => c.id === main), "a category with sub-categories isn't listed, its sub-categories are");
+    assert.ok(interests.items.every((c) => c.offerCount > 0));
+    assert.equal(interests.items.find((c) => c.id === sub).parentName, `Food ${stamp}`);
+    assert.equal(interests.items.find((c) => c.id === vipSub).isLocked, true, "locked ones are marked");
+    // Opening more in "Sushi" puts it first
+    await sql(`INSERT INTO member_usage_events (member_id, kind, category_id) SELECT $1, 'category', $2 FROM generate_series(1, 30)`, [m.auth.member.id, sub]);
+    assert.equal((await call("GET", "/api/v1/categories/interests?limit=2", { token })).body.data.items[0].id, sub);
+    // A new member: nothing of their own yet, so what's popular and what has offers
+    const newcomer = await registerMember({ phone: null });
+    const fresh = (await call("GET", "/api/v1/categories/interests?limit=3", { token: newcomer.auth.accessToken })).body.data;
+    assert.deepEqual([fresh.personalized, fresh.items.length, fresh.items.some((c) => c.reason === "yours")], [false, 3, false]);
+    missing(await call("GET", "/api/v1/categories/interests?limit=50", { token }), "VALIDATION_ERROR");
     // Opens and searches are recorded (server side) for "popular"
     await call("GET", `/api/v1/partners?search=${encodeURIComponent(`Sushiminto ${stamp}`)}`, { token });
     const kinds = await sql(`SELECT kind, count(*)::int AS n FROM member_usage_events WHERE member_id = $1 AND partner_id = $2 GROUP BY kind`, [m.auth.member.id, partner]);

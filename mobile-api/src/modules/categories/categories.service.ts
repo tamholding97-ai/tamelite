@@ -4,7 +4,7 @@ import { AppError } from "@/lib/errors";
 import { localized } from "@/lib/locale";
 import { picturesFor, type Picture } from "@/lib/media";
 import { livePlaces } from "@/modules/offers/offers.repository";
-import { listActivePlans, listCategoryRows, memberCategoryUsage, memberPlan, type CategoryRow } from "./categories.repository";
+import { categoryInterest, listActivePlans, listCategoryRows, memberCategoryUsage, memberPlan, type CategoryRow } from "./categories.repository";
 
 // Categories in the app, one level at a time: the main categories (a page at a time; the home screen
 // asks for the first few), then a category's sub-categories when it's opened, its offers, and
@@ -219,4 +219,65 @@ export async function getForYou(memberId: string, locale: Locale) {
 export async function assertShownCategory(categoryId: string) {
   const { shown } = await loadTree();
   if (!shown.get(categoryId)) throw new AppError("CATEGORY_NOT_FOUND", "This category isn't available");
+}
+
+/** How many "Your Interests" are sent unless asked (the app may ask for up to 20) */
+export const INTERESTS = 10;
+
+/**
+ * GET /categories/interests ("Your Interests!"): the most specific categories (sub-categories, or a
+ * main category without any) that have offers now, in this order:
+ *   1. "yours":   what this member used most in the last 3 months (opened the category, or partners,
+ *                 branches and offers in it), then most recently
+ *   2. "popular": when that's too few, what all members used most in the last 3 months
+ *   3. "more":    still too few (a new app, a quiet member): the most offers now, then the dashboard order
+ * In 2 and 3 the member's unlocked categories come before locked ones (shown with a lock).
+ */
+export async function getInterests(memberId: string, locale: Locale, limit = INTERESTS) {
+  const [view, mine, everyone] = await Promise.all([memberView(memberId, locale), categoryInterest(memberId), categoryInterest(null)]);
+  const leaves = view.visible.filter((r) => (view.childrenOf.get(r.id) ?? []).length === 0);
+  const cards = new Map((await view.present(leaves)).map((c) => [c.id, c]));
+  const withOffers = leaves.filter((r) => (cards.get(r.id)?.offerCount ?? 0) > 0);
+  const own = new Map(mine.map((u) => [u.category_id, u]));
+  const popular = new Map(everyone.map((u) => [u.category_id, u.uses]));
+
+  const yours = withOffers
+    .filter((r) => own.has(r.id))
+    .sort((a, b) => own.get(b.id)!.uses - own.get(a.id)!.uses || own.get(b.id)!.last_used.getTime() - own.get(a.id)!.last_used.getTime());
+  const rest = withOffers.filter((r) => !own.has(r.id));
+  const unlockedFirst = (a: CategoryRow, b: CategoryRow) => Number(view.isLocked(a.id)) - Number(view.isLocked(b.id));
+  const popularOnes = rest.filter((r) => (popular.get(r.id) ?? 0) > 0).sort((a, b) => unlockedFirst(a, b) || popular.get(b.id)! - popular.get(a.id)!);
+  const more = rest
+    .filter((r) => !popular.get(r.id))
+    .sort((a, b) => unlockedFirst(a, b) || cards.get(b.id)!.offerCount - cards.get(a.id)!.offerCount || a.sort_order - b.sort_order);
+
+  const picked = [
+    ...yours.map((r) => ({ row: r, reason: "yours" as const })),
+    ...popularOnes.map((r) => ({ row: r, reason: "popular" as const })),
+    ...more.map((r) => ({ row: r, reason: "more" as const })),
+  ].slice(0, limit);
+  // A short, flat item: what the round picture needs (open it with /categories/{id}/partners or /offers)
+  return {
+    /** true when at least one comes from this member's own use */
+    personalized: picked.some((p) => p.reason === "yours"),
+    total: picked.length,
+    items: picked.map(({ row, reason }) => {
+      const card = cards.get(row.id)!;
+      const parent = row.parent_id ? view.byId.get(row.parent_id) : undefined;
+      return {
+        id: row.id,
+        name: card.name,
+        /** The main category it's under ("Food & Beverages"); null for a main category */
+        parentName: parent ? view.nameOf(parent) : null,
+        /** The picture (about 900 px wide), or null: then show `icon` (emoji) or `iconSvg` */
+        image: card.image?.medium ?? card.image?.small ?? null,
+        icon: card.icon,
+        iconSvg: card.iconSvg,
+        offerCount: card.offerCount,
+        isLocked: card.isLocked,
+        /** yours (the member's own use), popular (with all members), more (to fill the row) */
+        reason,
+      };
+    }),
+  };
 }

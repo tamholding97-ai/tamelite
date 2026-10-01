@@ -1,6 +1,7 @@
 import type { Locale } from "@/config/constants";
 import { AppError } from "@/lib/errors";
-import { applyListOptions, isPlain, pageOf, type ListOptions } from "@/lib/list-options";
+import { applyListOptions, optionLists, pageOf, type ListOptions } from "@/lib/list-options";
+import { bestDeals, dealValue, recommendScore, relativePopularity } from "@/lib/recommend";
 import { picturesFor } from "@/lib/media";
 import { popularity, recordOpen, recordSearch } from "@/lib/popularity";
 import { accessView, categoryRef } from "@/modules/categories/categories.service";
@@ -8,7 +9,14 @@ import { listPartnerOffers } from "@/modules/offers/offers.repository";
 import { offerCards, offerPage, PLAIN, presentBranches, type Near } from "@/modules/offers/offers.service";
 import { branchCards, orderBranches } from "@/modules/branches/branches.service";
 import { listOpenBranches } from "@/modules/branches/branches.repository";
-import { findActivePartner, listActivePartners, liveOfferCountsByPartner, openBranches, type PartnerRow } from "./partners.repository";
+import {
+  findActivePartner,
+  listActivePartners,
+  liveOfferCountsByPartner,
+  liveOfferPricesByPartner,
+  openBranches,
+  type PartnerRow,
+} from "./partners.repository";
 
 // Partners in the app (the places that give the offers): only active partners, their open branches
 // in shown categories and their offers available now. The same shapes as everywhere else: `category`
@@ -84,29 +92,28 @@ export async function getPartners(
   if (query.categoryId && !access.shown.get(query.categoryId)) throw new AppError("CATEGORY_NOT_FOUND", "This category isn't available");
   const categoryIds = query.categoryId ? access.subtree(query.categoryId) : access.visible.map((c) => c.id);
   const all = await listActivePartners(categoryIds, query.search ? likePattern(query.search) : null);
-  // The usual order is by name, or nearest first (by the nearest branch) when the app sent lat / lng
-  const effective: ListOptions = { ...options, sort: options.sort === "default" && near ? "nearby" : options.sort };
-  let list;
-  if (isPlain(effective)) {
-    const pageRows = all.slice((query.page - 1) * query.pageSize, query.page * query.pageSize);
-    list = { items: await present(pageRows, access, locale, near), total: all.length, page: query.page, pageSize: query.pageSize, hasMore: query.page * query.pageSize < all.length };
-  } else {
-    const [cards, scores] = await Promise.all([
-      present(all, access, locale, near),
-      effective.sort === "popular" ? popularity("partner_id", all.map((r) => r.id)) : Promise.resolve(new Map<string, number>()),
-    ]);
-    const ordered = applyListOptions(cards, effective, locale, {
-      name: (c) => c.name,
-      isNew: (c) => c.isNew,
-      isOpenNow: (c) => c.isOpenNow,
-      distanceKm: (c) => c.branch?.distanceKm ?? null,
-      popularity: (c) => scores.get(c.id) ?? 0,
-    });
-    list = pageOf(ordered, query.page, query.pageSize);
-  }
+  // Every partner is scored (default "Recommended": nearest branch, popularity and best deals blended), then the page is cut
+  const ids = all.map((r) => r.id);
+  const [cards, scores, prices] = await Promise.all([
+    present(all, access, locale, near),
+    popularity("partner_id", ids),
+    options.sort === "default" ? liveOfferPricesByPartner(ids, categoryIds) : Promise.resolve([]),
+  ]);
+  const popular = relativePopularity(scores);
+  const deals = (id: string) => bestDeals(prices.filter((o) => o.id === id).map((o) => dealValue(o.original, o.price)));
+  const ordered = applyListOptions(cards, options, locale, {
+    name: (c) => c.name,
+    isNew: (c) => c.isNew,
+    isOpenNow: (c) => c.isOpenNow,
+    distanceKm: (c) => c.branch?.distanceKm ?? null,
+    popularity: (c) => scores.get(c.id) ?? 0,
+    recommended: (c) => recommendScore({ distanceKm: c.branch?.distanceKm ?? null, popularity: popular(c.id), offers: deals(c.id) }, near !== null),
+  });
+  const list = pageOf(ordered, query.page, query.pageSize);
   const items = list.items.map(({ branches: _all, ...card }) => card);
   if (query.search && query.page === 1) await recordSearch(memberId, query.search, items.map((p) => ({ partnerId: p.id })));
-  return { ...list, items };
+  // The sort / filter menus (partners: new and open now)
+  return { ...list, items, ...optionLists(locale, options, ["new", "openNow"]) };
 }
 
 /** GET /partners/{id}: one partner with every open branch and its offers available now. */
@@ -180,7 +187,13 @@ export async function getPartnerBranches(
   const category = shownCategory(access, categoryId);
   const { partner } = await partnerFor(access, id, locale);
   const rows = await listOpenBranches(category ? access.subtree(category.id) : access.visible.map((c) => c.id), { partnerId: id });
-  return { partner, items: await orderBranches(await branchCards(rows, access, locale, near), options, locale) };
+  // Branches have no "new" filter
+  const used = { ...options, onlyNew: false };
+  return {
+    partner,
+    items: await orderBranches(await branchCards(rows, access, locale, near), used, locale, access, near),
+    ...optionLists(locale, used, ["openNow"]),
+  };
 }
 
 /**

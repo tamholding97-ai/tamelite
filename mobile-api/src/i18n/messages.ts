@@ -35,6 +35,8 @@ const ERRORS: Record<string, Text> = {
   MEMBERSHIP_PERIOD_REQUIRED: { en: "Choose a membership period for this card.", ar: "اختر مدة العضوية لهذه البطاقة." },
   EMAIL_ALREADY_EXISTS: { en: "An account with this email already exists.", ar: "يوجد حساب بهذا البريد الإلكتروني." },
   PHONE_ALREADY_EXISTS: { en: "An account with this mobile number already exists.", ar: "يوجد حساب برقم الجوال هذا." },
+  CONTACT_UNCHANGED: { en: "This is already on your account.", ar: "هذا موجود في حسابك بالفعل." },
+  PHONE_CHANGE_NEEDS_CODE: { en: "Confirm the new mobile number with the code sent to it.", ar: "أكّد رقم الجوال الجديد بالرمز المرسل إليه." },
   INVALID_CREDENTIALS: {
     en: "Invalid credentials. Please check your details and try again.",
     ar: "بيانات غير صحيحة. يرجى التحقق من بياناتك والمحاولة مرة أخرى.",

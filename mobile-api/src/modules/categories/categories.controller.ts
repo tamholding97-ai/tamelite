@@ -2,7 +2,7 @@ import { ok } from "@/lib/response";
 import { parseQuery, route } from "@/middleware/route";
 import { pageQuery } from "@/modules/offers/offers.validation";
 import { z } from "zod";
-import { CATEGORY_SORTS, getForYou, getMainCategories, getSubCategories } from "./categories.service";
+import { CATEGORY_SORTS, getForYou, getInterests, getMainCategories, getSubCategories, INTERESTS } from "./categories.service";
 
 // ?sort=default (the member's most used first) | asc | desc | popular (most opened by all members)
 const sortQuery = z.object({ sort: z.preprocess((v) => (v === "" || v === null ? undefined : v), z.enum(CATEGORY_SORTS).default("default")) });
@@ -40,4 +40,15 @@ export const subCategoryList = route<{ id: string }>(
 // The member's most-used unlocked categories at any level (up to 6), each with its path.
 export const forYou = route(async ({ member, locale }) => ok(await getForYou(member.id, locale)), {
   empty: { items: [] },
+});
+
+const interestsQuery = z.object({
+  limit: z.preprocess((v) => (v === "" || v === null ? undefined : v), z.coerce.number().int().min(1).max(20).default(INTERESTS)),
+});
+
+// GET /api/v1/categories/interests?limit=  (signed in) -> { personalized, items }
+// "Your Interests!": the member's most-used sub-categories (or main categories without any) of the
+// last 3 months, filled with what's popular, then what has the most offers. 10 unless asked (up to 20).
+export const interests = route(async ({ req, member, locale }) => ok(await getInterests(member.id, locale, parseQuery(req, interestsQuery).limit)), {
+  empty: { personalized: false, items: [] },
 });

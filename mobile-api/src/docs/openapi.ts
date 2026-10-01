@@ -106,11 +106,11 @@ const CODE_SENT = {
     otpSent: { type: "boolean" },
     channel: { type: "string", enum: ["email", "sms"] },
     destination: { type: "string", description: "Masked, for \"code sent to …\"" },
-    expiresInSeconds: { type: "integer", example: 600 },
+    expiresInSeconds: { type: "integer", example: 60, description: "Every code is valid for 1 minute" },
     resendAfterSeconds: { type: "integer", example: 60, description: "Show \"resend\" after this" },
   },
 };
-const codeSentExample = { otpSent: true, channel: "sms", destination: "+974*****344", expiresInSeconds: 600, resendAfterSeconds: 60 };
+const codeSentExample = { otpSent: true, channel: "sms", destination: "+974*****344", expiresInSeconds: 60, resendAfterSeconds: 60 };
 const OTP_CODE = { type: "string", pattern: "^\\d{6}$", description: "The 6-digit code" };
 
 const profileExample = {
@@ -252,7 +252,9 @@ const LIST_PARAMS = [
     required: false,
     schema: { type: "string", enum: ["default", "asc", "desc", "nearby", "popular"], default: "default" },
     description:
-      "`default`: the list's usual order (nearest first when `lat` / `lng` are sent). `asc` / `desc`: by name, A-Z / Z-A in the member's " +
+      "`default` (\"Recommended\"): distance, popularity and the best deals blended: with `lat` / `lng` 40% closeness, 30% popularity, " +
+      "30% deals; without them 50% popularity, 50% deals (deal = the discount; for a place, its best offer and a little for having several). " +
+      "`asc` / `desc`: by name, A-Z / Z-A in the member's " +
       "language. `nearby`: nearest first (needs `lat` / `lng`, else `VALIDATION_ERROR`). `popular`: most opened and searched by all members in the last 90 days.",
   },
   { name: "new", in: "query", required: false, schema: { type: "boolean" }, description: "`true`: only what was added in the last 30 days (`isNew`)" },
@@ -263,6 +265,33 @@ const LIST_PARAMS = [
     schema: { type: "boolean" },
     description: "`true`: only places open right now by their opening hours (Qatar time; `isOpenNow`). Places without opening hours are left out.",
   },
+];
+
+// Branch lists: the same, without "new"
+const BRANCH_LIST_PARAMS = LIST_PARAMS.filter((p) => p.name !== "new");
+
+// Partner and branch lists also answer the menus to show
+const OPTION_LISTS_SCHEMA = {
+  sortOptions: {
+    type: "array",
+    description: "The sort menu, in the member's language: send `key` as `?sort=`. `needsLocation`: send lat / lng with it",
+    items: {
+      type: "object",
+      properties: { key: { type: "string" }, label: { type: "string" }, selected: { type: "boolean" }, needsLocation: { type: "boolean" } },
+    },
+  },
+  filterOptions: {
+    type: "array",
+    description: "The filters, in the member's language: send `?<key>=true` (partners: new, openNow; branches: openNow)",
+    items: { type: "object", properties: { key: { type: "string" }, label: { type: "string" }, selected: { type: "boolean" } } },
+  },
+};
+const SORT_OPTIONS_EXAMPLE = [
+  { key: "default", label: "Recommended", selected: true, needsLocation: false },
+  { key: "nearby", label: "Nearby", selected: false, needsLocation: true },
+  { key: "popular", label: "Popular", selected: false, needsLocation: false },
+  { key: "asc", label: "Name (A–Z)", selected: false, needsLocation: false },
+  { key: "desc", label: "Name (Z–A)", selected: false, needsLocation: false },
 ];
 
 const CATEGORY_SORT_PARAM = {
@@ -384,7 +413,8 @@ export const openApiSpec = {
       "- **Sign in with a code:** `POST /auth/otp/send` → `POST /auth/otp/verify`.",
       "- **Forgot password:** `POST /auth/forgot-password` → `POST /auth/reset-password`.",
       "",
-      "Codes are valid 10 minutes, allow 5 wrong tries, and can be re-sent after `resendAfterSeconds` (60) by calling the",
+      "Codes are valid **1 minute**, allow 5 wrong tries (the 5th erases the code), work once, and can be re-sent after",
+      "`resendAfterSeconds` (60) by calling the",
       "same send endpoint again (the new code replaces the old one); at most 5 per hour. Calling again sooner (a double",
       "tap) sends nothing and answers the same, with `resendAfterSeconds` = the seconds left: show a countdown.",
       "",
@@ -723,7 +753,13 @@ export const openApiSpec = {
           accessToken: { type: "string", description: "Send as `Authorization: Bearer <accessToken>`" },
           expiresIn: { type: "integer", description: "Seconds until the access token expires (default 900 = 15 min)" },
           refreshToken: { type: "string", description: "Store securely (Keychain / Keystore). Single use: each refresh returns a new one." },
-          refreshTokenExpiresAt: { type: "string", format: "date-time", description: "After this the member must sign in again (default 30 days)" },
+          refreshTokenExpiresAt: {
+            type: "string",
+            format: "date-time",
+            description:
+              "After this the member must sign in again: 7 days, renewed on every refresh. The refresh token is replaced on every use " +
+              "(keep only the newest); keep both tokens in encrypted storage (Keychain / Keystore, e.g. flutter_secure_storage), never plain preferences",
+          },
         },
       },
       AuthResult: {
@@ -851,7 +887,7 @@ export const openApiSpec = {
           ),
           400: errors(400, [
             ["OTP_INVALID", "Wrong, used, replaced or over-used code (5 wrong tries end it): request a new one"],
-            ["OTP_EXPIRED", "The code's 10 minutes are up: \"The OTP has expired. Please try again.\" Request a new one"],
+            ["OTP_EXPIRED", "The code's minute is up: \"The OTP has expired. Please try again.\" Request a new one"],
             ["EMAIL_ALREADY_EXISTS", "Someone registered this email in the meantime"],
             ["PHONE_ALREADY_EXISTS", "Someone registered this number in the meantime"],
             ...CONTACT_ERRORS,
@@ -919,7 +955,7 @@ export const openApiSpec = {
           200: ok("Signed in", { $ref: "#/components/schemas/AuthResult" }, authResultExample),
           400: errors(400, [
             ["OTP_INVALID", "Wrong, used, replaced or over-used code (5 wrong tries end it): request a new one"],
-            ["OTP_EXPIRED", "The code's 10 minutes are up: \"The OTP has expired. Please try again.\" Request a new one"],
+            ["OTP_EXPIRED", "The code's minute is up: \"The OTP has expired. Please try again.\" Request a new one"],
             ...NOT_ACTIVE,
             ...CONTACT_ERRORS,
             VALIDATION,
@@ -1145,7 +1181,7 @@ export const openApiSpec = {
           ),
           400: errors(400, [
             ["OTP_INVALID", "Wrong, replaced or over-used code (5 wrong tries end it): request a new one"],
-            ["OTP_EXPIRED", "The code's 10 minutes are up: \"The OTP has expired. Please try again.\" Request a new one"],
+            ["OTP_EXPIRED", "The code's minute is up: \"The OTP has expired. Please try again.\" Request a new one"],
             ...NOT_REGISTERED,
             ...CONTACT_ERRORS,
             VALIDATION,
@@ -1178,7 +1214,7 @@ export const openApiSpec = {
           200: ok("Password changed", { type: "object", properties: { passwordReset: { type: "boolean", example: true } } }, { passwordReset: true }),
           400: errors(400, [
             ["OTP_INVALID", "Wrong, used, replaced or over-used code (5 wrong tries end it): request a new one"],
-            ["OTP_EXPIRED", "The code's 10 minutes are up: \"The OTP has expired. Please try again.\" Request a new one"],
+            ["OTP_EXPIRED", "The code's minute is up: \"The OTP has expired. Please try again.\" Request a new one"],
             ["WEAK_PASSWORD", "The new password isn't strong enough"],
             ...NOT_REGISTERED,
             ...CONTACT_ERRORS,
@@ -1417,6 +1453,60 @@ export const openApiSpec = {
         },
       },
     },
+    "/api/v1/categories/interests": {
+      get: {
+        tags: ["Categories"],
+        summary: "Your Interests (home screen)",
+        description:
+          "The round pictures on the home screen: the most specific categories (sub-categories, or a main category without any) " +
+          "that have offers now. Order: 1) `reason: \"yours\"`: what this member used most in the last 3 months (opened the category, " +
+          "or partners, branches and offers in it), then most recently; 2) `\"popular\"`: when that's too few (new or quiet member), " +
+          "what all members used most in the last 3 months; 3) `\"more\"`: the most offers now, then the dashboard order. In 2 and 3 " +
+          "unlocked categories come first; locked ones have `isLocked` (show a lock). `personalized`: at least one is the member's own. " +
+          "Show `image` (or `icon` / `iconSvg`) and `name`; open with `GET /categories/{id}/partners` or `/offers`. The member is the one " +
+          "signed in (the Bearer token), never a parameter.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 20, default: 10 } }],
+        responses: {
+          200: ok(
+            "Your Interests",
+            {
+              type: "object",
+              properties: {
+                personalized: { type: "boolean", description: "At least one is the member's own" },
+                total: { type: "integer" },
+                items: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      id: { type: "string", format: "uuid" },
+                      name: { type: "string", example: "Steak" },
+                      parentName: { type: "string", nullable: true, example: "Food & Beverages" },
+                      image: { type: "string", nullable: true, description: "Picture URL (about 900 px wide); null: show icon / iconSvg" },
+                      icon: { type: "string", example: "🥩" },
+                      iconSvg: { type: "string", nullable: true },
+                      offerCount: { type: "integer", example: 12 },
+                      isLocked: { type: "boolean" },
+                      reason: { type: "string", enum: ["yours", "popular", "more"] },
+                    },
+                  },
+                },
+              },
+            },
+            {
+              personalized: true,
+              total: 2,
+              items: [
+                { id: "5b3f0c1e-2d4a-4b6c-8e9f-0a1b2c3d4e5f", name: "Steak", parentName: "Food & Beverages", image: "https://media.tamelite.com/categories/2026/10/steak-medium.webp", icon: "🥩", iconSvg: null, offerCount: 12, isLocked: false, reason: "yours" },
+                { id: "6c4f1d2e-3e5b-4c7d-9f0a-1b2c3d4e5f60", name: "Sports", parentName: "Fun & Leisure", image: null, icon: "⚽", iconSvg: null, offerCount: 5, isLocked: true, reason: "popular" },
+              ],
+            },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
     "/api/v1/categories/for-you": {
       get: {
         tags: ["Categories"],
@@ -1618,8 +1708,8 @@ export const openApiSpec = {
         responses: {
           200: ok(
             "A page of partners",
-            { type: "object", properties: { items: { type: "array", items: { $ref: "#/components/schemas/Partner" } }, ...PAGE_PROPS } },
-            { items: [PARTNER_EXAMPLE], total: 1, page: 1, pageSize: 10, hasMore: false },
+            { type: "object", properties: { items: { type: "array", items: { $ref: "#/components/schemas/Partner" } }, ...OPTION_LISTS_SCHEMA, ...PAGE_PROPS } },
+            { items: [PARTNER_EXAMPLE], sortOptions: SORT_OPTIONS_EXAMPLE, filterOptions: [{ key: "new", label: "New", selected: false }, { key: "openNow", label: "Open now", selected: false }], total: 1, page: 1, pageSize: 10, hasMore: false },
           ),
           401: errors(401, TOKEN_ERRORS),
         },
@@ -1684,8 +1774,8 @@ export const openApiSpec = {
         responses: {
           200: ok(
             "The category and a page of its partners",
-            { type: "object", properties: { category: { type: "object", properties: { id: { type: "string", format: "uuid" }, name: { type: "string" }, path: { type: "array", items: { type: "string" } }, isLocked: { type: "boolean" } } }, items: { type: "array", items: { $ref: "#/components/schemas/Partner" } }, ...PAGE_PROPS } },
-            { category: { id: "5b3f0c1e-2d4a-4b6c-8e9f-0a1b2c3d4e5f", name: "Cafés", path: ["Food & Beverages", "Cafés"], isLocked: false }, items: [PARTNER_EXAMPLE], total: 1, page: 1, pageSize: 10, hasMore: false },
+            { type: "object", properties: { category: { type: "object", properties: { id: { type: "string", format: "uuid" }, name: { type: "string" }, path: { type: "array", items: { type: "string" } }, isLocked: { type: "boolean" } } }, items: { type: "array", items: { $ref: "#/components/schemas/Partner" } }, ...OPTION_LISTS_SCHEMA, ...PAGE_PROPS } },
+            { category: { id: "5b3f0c1e-2d4a-4b6c-8e9f-0a1b2c3d4e5f", name: "Cafés", path: ["Food & Beverages", "Cafés"], isLocked: false }, items: [PARTNER_EXAMPLE], sortOptions: SORT_OPTIONS_EXAMPLE, filterOptions: [{ key: "new", label: "New", selected: false }, { key: "openNow", label: "Open now", selected: false }], total: 1, page: 1, pageSize: 10, hasMore: false },
           ),
           401: errors(401, TOKEN_ERRORS),
         },
@@ -1699,12 +1789,12 @@ export const openApiSpec = {
           "Flow step: partner → branches. Its open branches (nearest first with `lat` / `lng`), each with how many offers are there now. " +
           "Send the category the member came from as `categoryId` to list only the branches in it.",
         security: [{ bearerAuth: [] }],
-        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }, { name: "categoryId", in: "query", required: false, schema: { type: "string", format: "uuid" }, description: "Only in this category (or sub-category) and under it: the one the member came from" }, ...NEAR_PARAMS, ...LIST_PARAMS],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }, { name: "categoryId", in: "query", required: false, schema: { type: "string", format: "uuid" }, description: "Only in this category (or sub-category) and under it: the one the member came from" }, ...NEAR_PARAMS, ...BRANCH_LIST_PARAMS],
         responses: {
           200: ok(
             "The partner and its branches",
-            { type: "object", properties: { partner: { type: "object", properties: { id: { type: "string", format: "uuid" }, name: { type: "string" }, logo: { allOf: [{ $ref: "#/components/schemas/Picture" }], nullable: true } } }, items: { type: "array", items: { $ref: "#/components/schemas/BranchCard" } } } },
-            { partner: { id: PARTNER_EXAMPLE.id, name: PARTNER_EXAMPLE.name, logo: null }, items: [{ ...OFFER_EXAMPLE.branch, partner: { id: PARTNER_EXAMPLE.id, name: PARTNER_EXAMPLE.name, logo: null }, offerCount: 2, isLocked: false, availableOn: [] }] },
+            { type: "object", properties: { partner: { type: "object", properties: { id: { type: "string", format: "uuid" }, name: { type: "string" }, logo: { allOf: [{ $ref: "#/components/schemas/Picture" }], nullable: true } } }, items: { type: "array", items: { $ref: "#/components/schemas/BranchCard" } }, ...OPTION_LISTS_SCHEMA } },
+            { partner: { id: PARTNER_EXAMPLE.id, name: PARTNER_EXAMPLE.name, logo: null }, items: [{ ...OFFER_EXAMPLE.branch, partner: { id: PARTNER_EXAMPLE.id, name: PARTNER_EXAMPLE.name, logo: null }, offerCount: 2, isLocked: false, availableOn: [], sortOptions: SORT_OPTIONS_EXAMPLE, filterOptions: [{ key: "openNow", label: "Open now", selected: false }] }] },
           ),
           401: errors(401, TOKEN_ERRORS),
         },
@@ -1736,12 +1826,12 @@ export const openApiSpec = {
           "Every open branch, 10 a page (e.g. for a map). `categoryId`: in that category or under it; `search`: branch, partner or address. " +
           "Nearest first with `lat` / `lng`, else by partner.",
         security: [{ bearerAuth: [] }],
-        parameters: [{ name: "categoryId", in: "query", required: false, schema: { type: "string", format: "uuid" }, description: "Only in this category (or sub-category) and under it: the one the member came from" }, { name: "search", in: "query", required: false, schema: { type: "string" } }, ...PAGE_PARAMS, ...NEAR_PARAMS, ...LIST_PARAMS],
+        parameters: [{ name: "categoryId", in: "query", required: false, schema: { type: "string", format: "uuid" }, description: "Only in this category (or sub-category) and under it: the one the member came from" }, { name: "search", in: "query", required: false, schema: { type: "string" } }, ...PAGE_PARAMS, ...NEAR_PARAMS, ...BRANCH_LIST_PARAMS],
         responses: {
           200: ok(
             "A page of branches",
-            { type: "object", properties: { items: { type: "array", items: { $ref: "#/components/schemas/BranchCard" } }, ...PAGE_PROPS } },
-            { items: [{ ...OFFER_EXAMPLE.branch, partner: { id: PARTNER_EXAMPLE.id, name: PARTNER_EXAMPLE.name, logo: null }, offerCount: 2, isLocked: false, availableOn: [] }], total: 1, page: 1, pageSize: 10, hasMore: false },
+            { type: "object", properties: { items: { type: "array", items: { $ref: "#/components/schemas/BranchCard" } }, ...OPTION_LISTS_SCHEMA, ...PAGE_PROPS } },
+            { items: [{ ...OFFER_EXAMPLE.branch, partner: { id: PARTNER_EXAMPLE.id, name: PARTNER_EXAMPLE.name, logo: null }, offerCount: 2, isLocked: false, availableOn: [], sortOptions: SORT_OPTIONS_EXAMPLE, filterOptions: [{ key: "openNow", label: "Open now", selected: false }] }], total: 1, page: 1, pageSize: 10, hasMore: false },
           ),
           401: errors(401, TOKEN_ERRORS),
         },
@@ -2230,13 +2320,98 @@ export const openApiSpec = {
         },
       },
     },
+    "/api/v1/profile/phone": {
+      post: {
+        tags: ["Profile"],
+        summary: "Add or change my mobile number: send a code",
+        description:
+          "Sends a 6-digit code (valid 1 minute) to the NEW number by SMS. Nothing changes until it's confirmed " +
+          "with `POST /profile/phone/verify`. It must not belong to another member, nor be the current one (`CONTACT_UNCHANGED`).",
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody({ type: "object", required: ["phone"], properties: { phone: { type: "string" } } }, { phone: "+974 5512 3344" }),
+        responses: {
+          200: ok("Code sent", CODE_SENT, { ...codeSentExample, channel: "sms" }),
+          400: errors(400, [
+            ["PHONE_ALREADY_EXISTS", "Another member has it"],
+            ["CONTACT_UNCHANGED", "It's already on the account"],
+            VALIDATION,
+            TOO_MANY,
+          ]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/profile/phone/verify": {
+      post: {
+        tags: ["Profile"],
+        summary: "Confirm the new mobile number with its code",
+        description: "The code sent to it; when right, it's saved on the account (verified) and the profile is returned.",
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody(
+          { type: "object", required: ["phone", "code"], properties: { phone: { type: "string" }, code: { type: "string", pattern: "^\\d{6}$" } } },
+          { phone: "+974 5512 3344", code: "482913" },
+        ),
+        responses: {
+          200: ok("The updated profile", { $ref: "#/components/schemas/Profile" }, profileExample),
+          400: errors(400, [
+            ["OTP_INVALID", "Wrong code (5 wrong tries erase it)"],
+            ["OTP_EXPIRED", "The code's minute is up: request a new one"],
+            VALIDATION,
+          ]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/profile/email": {
+      post: {
+        tags: ["Profile"],
+        summary: "Add or change my email: send a code",
+        description:
+          "Sends a 6-digit code (valid 1 minute) to the NEW email. Nothing changes until it's confirmed " +
+          "with `POST /profile/email/verify`. It must not belong to another member, nor be the current one (`CONTACT_UNCHANGED`).",
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody({ type: "object", required: ["email"], properties: { email: { type: "string" } } }, { email: "mona.new@example.com" }),
+        responses: {
+          200: ok("Code sent", CODE_SENT, { ...codeSentExample, channel: "email" }),
+          400: errors(400, [
+            ["EMAIL_ALREADY_EXISTS", "Another member has it"],
+            ["CONTACT_UNCHANGED", "It's already on the account"],
+            VALIDATION,
+            TOO_MANY,
+          ]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/profile/email/verify": {
+      post: {
+        tags: ["Profile"],
+        summary: "Confirm the new email with its code",
+        description: "The code sent to it; when right, it's saved on the account (verified) and the profile is returned.",
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody(
+          { type: "object", required: ["email", "code"], properties: { email: { type: "string" }, code: { type: "string", pattern: "^\\d{6}$" } } },
+          { email: "mona.new@example.com", code: "482913" },
+        ),
+        responses: {
+          200: ok("The updated profile", { $ref: "#/components/schemas/Profile" }, profileExample),
+          400: errors(400, [
+            ["OTP_INVALID", "Wrong code (5 wrong tries erase it)"],
+            ["OTP_EXPIRED", "The code's minute is up: request a new one"],
+            VALIDATION,
+          ]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
     "/api/v1/profile": {
       patch: {
         tags: ["Profile"],
-        summary: "Update name and / or mobile number",
+        summary: "Update the name",
         description:
-          "Members who signed in with Google have no mobile number yet: ask for it after `isNewMember: true` and send it here. " +
-          "The email can't be changed here (it's the sign-in). The mobile number must not belong to another member.",
+          "Changes the name right away. A new or changed **mobile number** (e.g. Google sign-ups adding theirs) or **email** is " +
+          "confirmed with a code first: `POST /profile/phone` → `POST /profile/phone/verify` (or `/profile/email` → `/profile/email/verify`). " +
+          "Sending a different `phone` here answers `PHONE_CHANGE_NEEDS_CODE`.",
         security: [{ bearerAuth: [] }],
         requestBody: jsonBody(
           {
@@ -2250,7 +2425,7 @@ export const openApiSpec = {
         ),
         responses: {
           200: ok("The updated profile", { $ref: "#/components/schemas/Profile" }, profileExample),
-          400: errors(400, [["PHONE_ALREADY_EXISTS", "Another member has this mobile number"], VALIDATION, BAD_JSON]),
+          400: errors(400, [["PHONE_CHANGE_NEEDS_CODE", "A new number is confirmed with a code: POST /profile/phone"], VALIDATION, BAD_JSON]),
           401: errors(401, TOKEN_ERRORS),
         },
       },
