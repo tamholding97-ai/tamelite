@@ -323,9 +323,9 @@ try {
   let offerCount = 0;
   for (const p of PARTNERS) {
     const partner = await one(
-      `INSERT INTO partners (name_en, name_ar, category_id, phone, email, status, created_by, updated_by, description_en, description_ar)
-       VALUES ($1, $2, $3, $4, $5, 'active', $6, $6, $7, $8) RETURNING id`,
-      [p.en, p.ar, mainId[p.main], p.phone, p.email, by, ...(ABOUT[p.en] ?? ["", ""])],
+      `INSERT INTO partners (name_en, name_ar, category_id, phone, email, status, created_by, updated_by, description_en, description_ar, joined_at)
+       VALUES ($1, $2, $3, $4, $5, 'active', $6, $6, $7, $8, now() - make_interval(days => $9)) RETURNING id`,
+      [p.en, p.ar, mainId[p.main], p.phone, p.email, by, ...(ABOUT[p.en] ?? ["", ""]), PARTNERS.indexOf(p) * 5],
     );
     const branchId = {};
     for (const [k, [place, sub]] of p.branches.entries()) {

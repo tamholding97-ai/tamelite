@@ -11,6 +11,7 @@ import { branchCards, orderBranches } from "@/modules/branches/branches.service"
 import { listOpenBranches } from "@/modules/branches/branches.repository";
 import {
   findActivePartner,
+  listNewPartners,
   likedPartnerIds,
   likePartner,
   listLikedPartners,
@@ -285,4 +286,34 @@ export async function removePartnerFromMyList(memberId: string, partnerId: strin
   if (!(await partnerExists(partnerId))) throw notFound();
   await unlikePartner(memberId, partnerId);
   return { partnerId, isLiked: false };
+}
+
+/**
+ * GET /partners/new ("New brands"): the partners that joined most recently (the day they first became
+ * active), the newest first, as short items.
+ */
+export async function getNewPartners(memberId: string, locale: Locale, limit: number) {
+  const access = await accessView(memberId, locale);
+  const rows = await listNewPartners(
+    access.visible.map((c) => c.id),
+    limit,
+  );
+  const cards = await present(rows, access, locale, null);
+  return {
+    items: cards.map((card, i) => ({
+      id: card.id,
+      name: card.name,
+      logo: card.logo?.small ?? card.logo?.medium ?? null,
+      image: card.image?.medium ?? card.image?.small ?? null,
+      category: card.category?.name ?? null,
+      offerCount: card.offerCount,
+      branchCount: card.branchCount,
+      /** When it joined TAM Elite */
+      joinedAt: rows[i].joined_at.toISOString(),
+      /** Joined in the last 30 days */
+      isNew: Date.now() - rows[i].joined_at.getTime() < 30 * 86_400_000,
+      isLocked: card.isLocked,
+      isLiked: card.isLiked,
+    })),
+  };
 }

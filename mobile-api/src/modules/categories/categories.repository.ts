@@ -107,3 +107,14 @@ export function categoryInterest(memberId: string | null) {
     [memberId],
   );
 }
+
+/** Every most-specific category with its last 30 days (opens, likes) and the admin's choice (pinned / hidden). */
+export function trendingRows() {
+  return queryRows<{ id: string; opens: number; likes: number; mode: "pinned" | "hidden" | null; position: number | null }>(
+    `SELECT c.id, COALESCE(t.opens, 0) AS opens, COALESCE(t.likes, 0) AS likes, s.mode, s.position
+     FROM categories c
+     LEFT JOIN category_trending_30d t ON t.category_id = c.id
+     LEFT JOIN trending_category_settings s ON s.category_id = c.id AND s.mode <> 'auto'
+     WHERE NOT EXISTS (SELECT 1 FROM categories child WHERE child.parent_id = c.id)`,
+  );
+}

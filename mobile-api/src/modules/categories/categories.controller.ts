@@ -2,7 +2,7 @@ import { ok } from "@/lib/response";
 import { parseQuery, route } from "@/middleware/route";
 import { pageQuery } from "@/modules/offers/offers.validation";
 import { z } from "zod";
-import { CATEGORY_SORTS, getForYou, getInterests, getMainCategories, getSubCategories, INTERESTS } from "./categories.service";
+import { CATEGORY_SORTS, getForYou, getInterests, getMainCategories, getSubCategories, getTrendingCategories, INTERESTS } from "./categories.service";
 
 // ?sort=default (the member's most used first) | asc | desc | popular (most opened by all members)
 const sortQuery = z.object({ sort: z.preprocess((v) => (v === "" || v === null ? undefined : v), z.enum(CATEGORY_SORTS).default("default")) });
@@ -52,3 +52,23 @@ const interestsQuery = z.object({
 export const interests = route(async ({ req, member, locale }) => ok(await getInterests(member.id, locale, parseQuery(req, interestsQuery).limit)), {
   empty: { personalized: false, items: [] },
 });
+
+const blank = (v: unknown) => (v === "" || v === null ? undefined : v);
+const trendingQuery = z.object({
+  limit: z.preprocess(blank, z.coerce.number().int().min(1).max(30).optional()),
+  page: z.preprocess(blank, z.coerce.number().int().min(1).optional()),
+  pageSize: z.preprocess(blank, z.coerce.number().int().min(1).max(100).optional()),
+});
+
+// "Trending Categories": pinned by the admin first, then the most used by all members (last 30 days).
+// GET /api/v1/categories/trending?limit=8             (home section)  -> { items, total }
+// GET /api/v1/categories/trending?page=1&pageSize=10  ("View all")    -> { items, total, page, pageSize, hasMore }
+// items: [{ id, name, parentName, image, icon, iconSvg, offerCount, isLocked, isPinned }]
+export const trending = route(
+  async ({ req, member, locale }) => {
+    const q = parseQuery(req, trendingQuery);
+    const paging = q.page !== undefined || q.pageSize !== undefined ? { page: q.page ?? 1, pageSize: q.pageSize ?? 10 } : { limit: q.limit ?? 8 };
+    return ok(await getTrendingCategories(member.id, locale, paging));
+  },
+  { empty: { items: [], total: 0 } },
+);

@@ -2068,3 +2068,68 @@ describe("notification settings and partner applications", () => {
     expectError(await call("POST", "/api/v1/partner-applications", { body }), 401, "AUTH_REQUIRED");
   });
 });
+
+describe("help & support, trending categories and new brands", () => {
+  test("GET /support answers without sign-in, in the app's language", async () => {
+    const en = (await call("GET", "/api/v1/support")).body.data;
+    assert.ok(en.faqs.length > 0 && en.faqs.every((f) => f.id && f.question && f.answer), JSON.stringify(en.faqs));
+    assert.ok(en.contact.email.includes("@") && en.contact.title && Array.isArray(en.contact.tips));
+    const ar = (await call("GET", "/api/v1/support", { headers: { "Accept-Language": "ar" } })).body.data;
+    assert.match(ar.faqs[0].question, /[؀-ۿ]/);
+    assert.deepEqual(ar.faqs.map((f) => f.id), en.faqs.map((f) => f.id));
+  });
+
+  test("trending: pinned first, then the most used; hidden ones and ones without offers left out", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, async () => {
+    const m = await registerMember({ phone: null });
+    const token = m.auth.accessToken;
+    const stamp = unique();
+    const one = async (text, values) => (await sql(text, values))[0].id;
+    const main = await one(`INSERT INTO categories (name_en, name_ar) VALUES ($1, $1) RETURNING id`, [`Trend ${stamp}`]);
+    const hot = await one(`INSERT INTO categories (parent_id, name_en, name_ar) VALUES ($1, $2, $2) RETURNING id`, [main, `Hot ${stamp}`]);
+    const pin = await one(`INSERT INTO categories (parent_id, name_en, name_ar) VALUES ($1, $2, $2) RETURNING id`, [main, `Pin ${stamp}`]);
+    const empty = await one(`INSERT INTO categories (parent_id, name_en, name_ar) VALUES ($1, $2, $2) RETURNING id`, [main, `Empty ${stamp}`]);
+    const partner = await one(`INSERT INTO partners (name_en, name_ar, category_id, joined_at) VALUES ($1, $1, $2, now()) RETURNING id`, [`Newest ${stamp}`, main]);
+    for (const categoryId of [hot, pin]) {
+      const branch = await one(`INSERT INTO partner_branches (partner_id, name_en, name_ar, category_id) VALUES ($1, 'B', 'B', $2) RETURNING id`, [partner, categoryId]);
+      const offer = await one(`INSERT INTO offers (partner_id, title_en, title_ar, all_branches) VALUES ($1, 'Deal', 'Deal', false) RETURNING id`, [partner]);
+      await sql(`INSERT INTO offer_branches (offer_id, branch_id) VALUES ($1, $2)`, [offer, branch]);
+    }
+    await sql(`INSERT INTO member_usage_events (member_id, kind, category_id) SELECT $1, 'category', $2 FROM generate_series(1, 5000)`, [m.auth.member.id, hot]);
+    await sql(`INSERT INTO member_usage_events (member_id, kind, category_id) SELECT $1, 'category', $2 FROM generate_series(1, 9000)`, [m.auth.member.id, empty]);
+    try {
+      let items = (await call("GET", "/api/v1/categories/trending?limit=30", { token })).body.data.items;
+      assert.deepEqual([items[0].id, items[0].name, items[0].parentName, items[0].isPinned], [hot, `Hot ${stamp}`, `Trend ${stamp}`, false]);
+      assert.ok(!items.some((c) => c.id === empty), "no offers, not trending");
+
+      // Home section: the first ones and the total for "View all"; "View all": pages, 10 by default
+      const home = (await call("GET", "/api/v1/categories/trending?limit=2", { token })).body.data;
+      assert.deepEqual([home.items.length, home.total, home.page], [2, items.length, undefined]);
+      const p1 = (await call("GET", "/api/v1/categories/trending?page=1&pageSize=2", { token })).body.data;
+      const p2 = (await call("GET", "/api/v1/categories/trending?page=2&pageSize=2", { token })).body.data;
+      assert.deepEqual([p1.page, p1.pageSize, p1.total, p1.hasMore], [1, 2, items.length, items.length > 2]);
+      assert.deepEqual([...p1.items, ...p2.items].map((c) => c.id), items.slice(0, 4).map((c) => c.id));
+      const all = (await call("GET", "/api/v1/categories/trending?page=1", { token })).body.data;
+      assert.deepEqual([all.pageSize, all.items.length], [10, Math.min(10, items.length)]);
+
+      await sql(`INSERT INTO trending_category_settings (category_id, mode, position) VALUES ($1, 'pinned', 0), ($2, 'hidden', 0)`, [pin, hot]);
+      items = (await call("GET", "/api/v1/categories/trending?limit=3", { token })).body.data.items;
+      assert.equal(items.length, 3);
+      assert.deepEqual([items[0].id, items[0].isPinned], [pin, true]);
+      assert.ok(!items.some((c) => c.id === hot), "hidden");
+      const bad = await call("GET", "/api/v1/categories/trending?limit=0", { token });
+      assert.deepEqual([bad.status, bad.body.success, bad.body.code], [200, false, "VALIDATION_ERROR"]);
+      expectError(await call("GET", "/api/v1/categories/trending"), 401, "AUTH_REQUIRED");
+
+      // New brands: the newest partner first, short items
+      const brands = (await call("GET", "/api/v1/partners/new?limit=5", { token })).body.data.items;
+      assert.ok(brands.length <= 5);
+      assert.deepEqual([brands[0].id, brands[0].name, brands[0].isNew, brands[0].offerCount, brands[0].branchCount, brands[0].isLiked], [partner, `Newest ${stamp}`, true, 2, 2, false]);
+      assert.ok(Date.parse(brands[0].joinedAt) >= Date.parse(brands[1]?.joinedAt ?? 0));
+      await sql(`UPDATE partners SET status = 'inactive' WHERE id = $1`, [partner]);
+      assert.ok(!(await call("GET", "/api/v1/partners/new", { token })).body.data.items.some((p) => p.id === partner), "inactive partners aren't listed");
+    } finally {
+      await sql(`UPDATE trending_category_settings SET mode = 'auto' WHERE category_id = ANY($1)`, [[pin, hot]]);
+      await sql(`UPDATE partners SET status = 'inactive' WHERE id = $1`, [partner]);
+    }
+  });
+});

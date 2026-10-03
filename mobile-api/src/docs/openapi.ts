@@ -570,6 +570,7 @@ export const openApiSpec = {
     { name: "Devices", description: "Push notification (FCM) registration" },
     { name: "Notifications", description: "The member's in-app inbox (every push is also saved here)" },
     { name: "App", description: "Version check and error reports from the app" },
+    { name: "Help & Support", description: "The questions and the Contact Support screen (managed in the dashboard)" },
     { name: "Offers & My List", description: "A category's offers, one offer, and the member's liked offers (the heart)" },
     {
       name: "Partners",
@@ -1562,6 +1563,152 @@ export const openApiSpec = {
                   opens: 0,
                   hasSubCategories: false,
                   subCategoryCount: 0,
+                },
+              ],
+            },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/support": {
+      get: {
+        tags: ["Help & Support"],
+        summary: "Help & Support and Contact Support",
+        description:
+          "Everything on the Help & Support screen, managed in the dashboard, in the app's language (`Accept-Language`). " +
+          "`faqs`: the questions in order; tap one to show its `answer`. `contact`: the Contact Support screen: `title`, `text`, " +
+          "the `email` for \"Write an Email\" (mailto:) and \"Copy address\", and the \"For a faster reply\" `tips`. No sign-in needed.",
+        responses: {
+          200: ok(
+            "Help & Support",
+            {
+              type: "object",
+              properties: {
+                faqs: {
+                  type: "array",
+                  items: { type: "object", properties: { id: { type: "string", format: "uuid" }, question: { type: "string" }, answer: { type: "string" } } },
+                },
+                contact: {
+                  type: "object",
+                  nullable: true,
+                  properties: { title: { type: "string" }, text: { type: "string" }, email: { type: "string" }, tips: { type: "array", items: { type: "string" } } },
+                },
+              },
+            },
+            {
+              faqs: [{ id: "0b6f3c5e-1d2a-4f7b-9c8e-2a1b3c4d5e6f", question: "How do I use my membership card?", answer: "Open an offer in the app at the partner and show your digital card to the staff before you pay." }],
+              contact: {
+                title: "We're here to help",
+                text: "Questions about your membership, an offer or your account? Write to our concierge team and we'll get back to you by email.",
+                email: "hello@tamelite.com",
+                tips: ["Write from the email on your Tam Elite account.", "Tell us what happened and which offer or partner it's about."],
+              },
+            },
+          ),
+        },
+      },
+    },
+    "/api/v1/categories/trending": {
+      get: {
+        tags: ["Categories"],
+        summary: "Trending Categories (home screen)",
+        description:
+          "The categories trending now: the most specific ones (sub-categories, or a main category without any) that have offers. " +
+          "Categories the admin pinned come first (`isPinned`, in the admin's order), then the ones all members used most in the " +
+          "last 30 days (opens of the category and of partners, branches and offers in it; a like counts 3). Categories the admin " +
+          "hid never show. Redemptions will count too once redeeming is in the app. Locked ones have `isLocked`. Open one with " +
+          "`GET /categories/{id}/partners` or `/offers`. Home section: `?limit=8` (the first 8, and `total` for \"View all\"). " +
+          "\"View all\" screen: `?page=1&pageSize=10` (10 a page by default; `hasMore`: there's another page).",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 30, default: 8 }, description: "Home section (ignored with page / pageSize)" },
+          ...PAGE_PARAMS,
+        ],
+        responses: {
+          200: ok(
+            "Trending categories",
+            {
+              type: "object",
+              properties: {
+                items: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      id: { type: "string", format: "uuid" },
+                      name: { type: "string", example: "Steak" },
+                      parentName: { type: "string", nullable: true, example: "Food & Beverages" },
+                      image: { type: "string", nullable: true, description: "Picture URL; null: show icon / iconSvg" },
+                      icon: { type: "string", nullable: true },
+                      iconSvg: { type: "string", nullable: true },
+                      offerCount: { type: "integer" },
+                      isLocked: { type: "boolean" },
+                      isPinned: { type: "boolean", description: "Pinned by the admin" },
+                    },
+                  },
+                },
+                total: { type: "integer", description: "All trending categories (for \"View all\")" },
+                page: { type: "integer", description: "With page / pageSize only" },
+                pageSize: { type: "integer", description: "With page / pageSize only" },
+                hasMore: { type: "boolean", description: "With page / pageSize only: there's another page" },
+              },
+            },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/partners/new": {
+      get: {
+        tags: ["Partners"],
+        summary: "New brands",
+        description:
+          "The partners that joined TAM Elite most recently (the day they first became active), the newest first. Only active " +
+          "partners in categories the app shows. `isNew`: joined in the last 30 days. Open one with `GET /partners/{id}`.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 50, default: 10 } }],
+        responses: {
+          200: ok(
+            "New brands",
+            {
+              type: "object",
+              properties: {
+                items: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      id: { type: "string", format: "uuid" },
+                      name: { type: "string" },
+                      logo: { type: "string", nullable: true, description: "Logo URL" },
+                      image: { type: "string", nullable: true, description: "Picture URL" },
+                      category: { type: "string", nullable: true },
+                      offerCount: { type: "integer" },
+                      branchCount: { type: "integer" },
+                      joinedAt: { type: "string", format: "date-time" },
+                      isNew: { type: "boolean" },
+                      isLocked: { type: "boolean" },
+                      isLiked: { type: "boolean" },
+                    },
+                  },
+                },
+              },
+            },
+            {
+              items: [
+                {
+                  id: "49890625-9be9-490d-a8e3-7e16137ee908",
+                  name: "&deli",
+                  logo: "https://media.tamelite.com/partners/2026/09/logo-small.webp",
+                  image: null,
+                  category: "Food & Beverages",
+                  offerCount: 4,
+                  branchCount: 2,
+                  joinedAt: "2026-09-28T10:00:00.000Z",
+                  isNew: true,
+                  isLocked: false,
+                  isLiked: false,
                 },
               ],
             },

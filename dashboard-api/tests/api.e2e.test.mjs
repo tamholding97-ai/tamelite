@@ -1943,3 +1943,67 @@ describe("push notifications (Firebase stand-in)", { skip: (!process.env.TEST_FC
     assert.ok(message.id);
   });
 });
+
+describe("Help & Support and trending categories", { skip: !process.env.TEST_DATABASE_URL && "set TEST_DATABASE_URL" }, () => {
+  let pool;
+  after(() => pool?.end());
+  const sql = async (text, values) => {
+    const { default: pg } = await import("pg");
+    pool ??= new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 2 });
+    return (await pool.query(text, values)).rows;
+  };
+
+  test("questions: add, edit, hide, reorder, delete (kept); the Contact Support screen is saved", async () => {
+    const stamp = Date.now();
+    const body = (n) => ({ questionEn: `Q${n} ${stamp}?`, questionAr: `س${n} ${stamp}؟`, answerEn: `A${n}`, answerAr: `ج${n}`, isActive: true });
+    expectError(await call("GET", "/api/v1/support/articles", { token: limited }), 400, "PERMISSION_DENIED");
+    expectError(await call("POST", "/api/v1/support/articles", { token: admin, body: { ...body(0), answerAr: " " } }), 400, "VALIDATION_ERROR");
+    const one = (await call("POST", "/api/v1/support/articles", { token: admin, body: body(1) })).body.data;
+    const two = (await call("POST", "/api/v1/support/articles", { token: admin, body: body(2) })).body.data;
+    const edited = (await call("PATCH", `/api/v1/support/articles/${one.id}`, { token: admin, body: { answerEn: "Edited", isActive: false } })).body.data;
+    assert.deepEqual([edited.answerEn, edited.isActive, edited.questionEn], ["Edited", false, `Q1 ${stamp}?`]);
+
+    const ids = (await call("GET", "/api/v1/support/articles", { token: admin })).body.data.items.map((a) => a.id);
+    assert.deepEqual(ids.slice(-2), [one.id, two.id]);
+    const reordered = [two.id, one.id, ...ids.filter((id) => id !== one.id && id !== two.id)];
+    await call("PUT", "/api/v1/support/articles/order", { token: admin, body: { ids: reordered } });
+    assert.deepEqual((await call("GET", "/api/v1/support/articles", { token: admin })).body.data.items.map((a) => a.id), reordered);
+
+    await call("DELETE", `/api/v1/support/articles/${two.id}`, { token: admin });
+    const after = (await call("GET", "/api/v1/support/articles", { token: admin })).body.data.items.map((a) => a.id);
+    assert.ok(!after.includes(two.id) && after.includes(one.id));
+    const [kept] = await sql("SELECT deleted_at FROM help_articles WHERE id = $1", [two.id]);
+    assert.ok(kept.deleted_at, "deleted questions are kept");
+    await sql("UPDATE help_articles SET deleted_at = now() WHERE id = $1", [one.id]);
+
+    const before = (await call("GET", "/api/v1/support/contact", { token: admin })).body.data;
+    expectError(await call("PUT", "/api/v1/support/contact", { token: admin, body: { ...before, email: "nope" } }), 400, "VALIDATION_ERROR");
+    const saved = (await call("PUT", "/api/v1/support/contact", { token: admin, body: { ...before, tipsEn: ["One", "Two"] } })).body.data;
+    assert.deepEqual(saved.tipsEn, ["One", "Two"]);
+    await call("PUT", "/api/v1/support/contact", { token: admin, body: before });
+  });
+
+  test("trending: pinned first in the admin's order, hidden left out, auto again", async () => {
+    const list = async () => (await call("GET", "/api/v1/trending-categories", { token: admin })).body.data;
+    const start = await list();
+    assert.ok(start.items.length >= 3, "needs at least 3 categories");
+    const [a, b, c] = start.items.slice(-3).map((i) => i.category.id);
+    try {
+      await call("PUT", `/api/v1/trending-categories/${a}`, { token: admin, body: { mode: "pinned" } });
+      await call("PUT", `/api/v1/trending-categories/${b}`, { token: admin, body: { mode: "pinned" } });
+      let now = await list();
+      assert.deepEqual(now.items.slice(0, 2).map((i) => [i.category.id, i.mode, i.shownAt]), [[a, "pinned", 1], [b, "pinned", 2]]);
+      now = (await call("PUT", "/api/v1/trending-categories/order", { token: admin, body: { ids: [b, a] } })).body.data;
+      assert.deepEqual(now.items.slice(0, 2).map((i) => i.category.id), [b, a]);
+
+      now = (await call("PUT", `/api/v1/trending-categories/${c}`, { token: admin, body: { mode: "hidden" } })).body.data;
+      assert.ok(!now.items.some((i) => i.category.id === c));
+      assert.ok(now.hidden.some((i) => i.category.id === c));
+      expectError(await call("PUT", `/api/v1/trending-categories/${c}`, { token: admin, body: { mode: "nope" } }), 400, "VALIDATION_ERROR");
+    } finally {
+      for (const id of [a, b, c]) await call("PUT", `/api/v1/trending-categories/${id}`, { token: admin, body: { mode: "auto" } });
+    }
+    const end = await list();
+    assert.ok(end.items.every((i) => i.mode === "auto") && end.hidden.length === start.hidden.length);
+  });
+});

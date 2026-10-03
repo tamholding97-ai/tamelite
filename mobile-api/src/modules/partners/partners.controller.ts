@@ -8,6 +8,7 @@ import {
   addPartnerToMyList,
   getCategoryPartners,
   getMyPartners,
+  getNewPartners,
   getPartner,
   getPartnerBranches,
   getPartnerOffers,
@@ -104,3 +105,13 @@ export const likePartnerRoute = route(async ({ req, member, locale }) =>
 export const unlikePartnerRoute = route<{ partnerId: string }>(async ({ params, member }) =>
   ok(await removePartnerFromMyList(member.id, partnerId(params.partnerId))),
 );
+
+const newQuery = z.object({
+  limit: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(50).default(10)),
+});
+
+// GET /api/v1/partners/new?limit=  (signed in) -> { items: [{ id, name, logo, image, category, offerCount, branchCount, joinedAt, isNew, isLocked, isLiked }] }
+// "New brands": the partners that joined most recently, the newest first.
+export const newPartners = route(async ({ req, member, locale }) => ok(await getNewPartners(member.id, locale, parseQuery(req, newQuery).limit)), {
+  empty: { items: [] },
+});

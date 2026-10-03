@@ -119,3 +119,15 @@ export async function partnerExists(id: string) {
   const row = await queryOne<{ found: boolean }>(`SELECT EXISTS (SELECT 1 FROM partners WHERE id = $1) AS found`, [id]);
   return Boolean(row?.found);
 }
+
+/** The partners that joined most recently (active, in these shown categories), the newest first. */
+export function listNewPartners(categoryIds: string[], limit: number) {
+  return queryRows<PartnerRow & { joined_at: Date }>(
+    `SELECT p.id, p.name_en, p.name_ar, p.category_id, p.phone, p.email, p.description_en, p.description_ar,
+            p.created_at > now() - make_interval(days => ${NEW_DAYS}) AS is_new, p.joined_at
+     FROM partners p
+     WHERE p.joined_at IS NOT NULL AND ${IN_SHOWN("$1")}
+     ORDER BY p.joined_at DESC, p.id LIMIT $2`,
+    [categoryIds, limit],
+  );
+}

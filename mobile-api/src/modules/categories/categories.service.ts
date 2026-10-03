@@ -4,8 +4,9 @@ import { matchRank, searchKey } from "@/lib/flat";
 import { AppError } from "@/lib/errors";
 import { localized } from "@/lib/locale";
 import { picturesFor, type Picture } from "@/lib/media";
+import { pageOf } from "@/lib/list-options";
 import { livePlaces } from "@/modules/offers/offers.repository";
-import { categoryInterest, listActivePlans, listCategoryRows, memberCategoryUsage, memberPlan, type CategoryRow } from "./categories.repository";
+import { categoryInterest, listActivePlans, listCategoryRows, memberCategoryUsage, memberPlan, trendingRows, type CategoryRow } from "./categories.repository";
 
 // Categories in the app, one level at a time: the main categories (a page at a time; the home screen
 // asks for the first few), then a category's sub-categories when it's opened, its offers, and
@@ -326,4 +327,39 @@ export async function suggestedCategoryNames(memberId: string, locale: Locale, l
     .sort((a, b) => (popular.get(b.id) ?? 0) - (popular.get(a.id) ?? 0) || cards.get(b.id)!.offerCount - cards.get(a.id)!.offerCount)
     .slice(0, limit)
     .map((r) => view.nameOf(r));
+}
+
+/**
+ * GET /categories/trending: the categories trending now (the most specific ones: sub-categories, or a
+ * main category without any). The ones the admin pinned come first (their order), then the most used
+ * by all members in the last 30 days (opens of the category and of partners, branches and offers in
+ * it; a like counts 3), then the dashboard order. Hidden ones and ones without offers are left out.
+ */
+export type TrendingPaging = { limit: number } | { page: number; pageSize: number };
+
+/**
+ * `{ limit }`: the home screen section (the first ones, plus `total` for "View all").
+ * `{ page, pageSize }`: the "View all" screen, one page at a time.
+ */
+export async function getTrendingCategories(memberId: string, locale: Locale, paging: TrendingPaging) {
+  const [view, rows] = await Promise.all([memberView(memberId, locale), trendingRows()]);
+  const visible = new Map(view.visible.map((r) => [r.id, r]));
+  const candidates = rows.filter((r) => visible.has(r.id) && r.mode !== "hidden");
+  const cards = new Map((await view.present(candidates.map((r) => visible.get(r.id)!))).map((c) => [c.id, c]));
+  const score = (r: (typeof rows)[number]) => r.opens + 3 * r.likes;
+  const pinned = candidates.filter((r) => r.mode === "pinned").sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+  const auto = candidates
+    .filter((r) => !r.mode && cards.get(r.id)!.offerCount > 0)
+    .sort((a, b) => score(b) - score(a) || visible.get(a.id)!.sort_order - visible.get(b.id)!.sort_order);
+  const ordered = [...pinned, ...auto];
+  const present = (r: (typeof rows)[number]) => {
+    const row = visible.get(r.id)!;
+    const parent = row.parent_id ? view.byId.get(row.parent_id) : undefined;
+    return { ...flatCategory(cards.get(r.id)!, parent ? view.nameOf(parent) : null), isPinned: r.mode === "pinned" };
+  };
+  if ("page" in paging) {
+    const page = pageOf(ordered, paging.page, paging.pageSize);
+    return { ...page, items: page.items.map(present) };
+  }
+  return { items: ordered.slice(0, paging.limit).map(present), total: ordered.length };
 }

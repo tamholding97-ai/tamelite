@@ -1,6 +1,6 @@
 import {
   Award, BarChart3, Bell, Briefcase, Bug, ClipboardList, FolderTree, Building2, CalendarClock, CreditCard, Crown, DollarSign, IdCard, KeyRound, Layers, LayoutGrid, Link2,
-  LockKeyhole, MapPin, Megaphone, MessageSquare, Percent, Settings, ShieldCheck, Tag, UserCog, Users,
+  LockKeyhole, MapPin, Megaphone, MessageSquare, Percent, Settings, ShieldCheck, Tag, TrendingUp, UserCog, Users,
 } from "lucide-react";
 
 // Sidebar structure from the Figma design, plus the Admin group (admins, roles, permissions).
@@ -14,7 +14,7 @@ export const NAV_GROUPS = [
       { key: "cardRequests", href: "/card-requests", icon: CreditCard, permission: "cardRequests.view" },
       { key: "members", href: "/members", icon: IdCard, permission: "members.view" },
       { key: "verification", href: "/verification", icon: ShieldCheck },
-      { key: "support", href: "/support", icon: MessageSquare },
+      { key: "support", href: "/support", icon: MessageSquare, permission: "support.manage" },
       { key: "notifications", href: "/notifications", icon: Bell, permission: "notifications.send" },
     ],
   },
@@ -26,6 +26,7 @@ export const NAV_GROUPS = [
       { key: "periods", href: "/periods", icon: CalendarClock, permission: "cardTypes.manage" },
       { key: "categories", href: "/categories", icon: Tag, permission: "members.view" },
       { key: "subCategories", href: "/sub-categories", icon: FolderTree, permission: "members.view" },
+      { key: "trendingCategories", href: "/trending-categories", icon: TrendingUp, permission: "categories.manage" },
       { key: "partners", href: "/partners", icon: Building2, permission: "partners.manage" },
       { key: "partnerApplications", href: "/partner-applications", icon: ClipboardList, permission: "partnerApplications.manage" },
       { key: "offers", href: "/offers", icon: Percent, permission: "offers.manage" },

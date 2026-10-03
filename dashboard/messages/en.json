@@ -21,7 +21,7 @@
       "overview": "Overview",
       "cardRequests": "Card Requests",
       "verification": "Verification",
-      "support": "Support",
+      "support": "Help & Support",
       "notifications": "Notifications",
       "categories": "Categories",
       "subCategories": "Sub-categories",
@@ -44,7 +44,8 @@
       "members": "Members",
       "cardTypes": "Card Types",
       "categoryUsage": "Category Usage",
-      "partnerApplications": "Partner Applications"
+      "partnerApplications": "Partner Applications",
+      "trendingCategories": "Trending Categories"
     },
     "titles": {
       "overview": "Platform Overview"
@@ -1722,5 +1723,95 @@
     "approvedToast": "{name} approved: a new partner was created",
     "rejectedToast": "{name} rejected",
     "openPartner": "Open {name} in Partners"
+  },
+  "support": {
+    "title": "Help & Support",
+    "description": "What members see under Help & Support in the app: the questions, and the Contact Support screen.",
+    "loadFailed": "Couldn't load Help & Support",
+    "questions": {
+      "title": "Questions",
+      "description": "In the app's order (drag to reorder). Hidden ones aren't shown in the app.",
+      "add": "Add question",
+      "empty": "No questions yet",
+      "hidden": "Hidden",
+      "showLabel": "Show \"{question}\" in the app",
+      "up": "Move \"{question}\" up",
+      "down": "Move \"{question}\" down",
+      "editLabel": "Edit \"{question}\"",
+      "deleteLabel": "Delete \"{question}\"",
+      "dragLabel": "Drag \"{question}\" to reorder",
+      "addTitle": "Add a question",
+      "editTitle": "Edit question",
+      "questionEn": "Question (English)",
+      "questionAr": "Question (Arabic)",
+      "answerEn": "Answer (English)",
+      "answerAr": "Answer (Arabic)",
+      "isActive": "Show in the app",
+      "required": "Write the question and the answer in both languages",
+      "added": "Question added",
+      "saved": "Question saved",
+      "deleteTitle": "Delete this question?",
+      "deleteText": "It disappears from the app (it's kept in the database).",
+      "delete": "Delete",
+      "deleted": "Question deleted"
+    },
+    "contact": {
+      "title": "Contact Support screen",
+      "description": "Shown when a member taps \"Contact Support\".",
+      "email": "Support email",
+      "emailHint": "Used by \"Write an Email\" and \"Copy address\".",
+      "titleEn": "Title (English)",
+      "titleAr": "Title (Arabic)",
+      "textEn": "Text (English)",
+      "textAr": "Text (Arabic)",
+      "tipsEn": "\"For a faster reply\" tips (English)",
+      "tipsAr": "\"For a faster reply\" tips (Arabic)",
+      "addTip": "Add tip",
+      "tip": "Tip {n}",
+      "removeTip": "Remove tip {n}",
+      "emailInvalid": "Enter a valid email",
+      "titleRequired": "Write the title in both languages",
+      "saved": "Contact Support saved"
+    }
+  },
+  "trending": {
+    "title": "Trending Categories",
+    "description": "The app shows the top {count}: pinned ones first, then the most used by members in the last 30 days.",
+    "loadFailed": "Couldn't load trending categories",
+    "ranking": {
+      "title": "Ranking",
+      "description": "Score = opens (the category, and partners, branches and offers in it) + 3 × likes, last 30 days. Greyed rows aren't shown in the app (beyond the top).",
+      "empty": "No categories yet"
+    },
+    "columns": {
+      "position": "In app",
+      "category": "Category",
+      "opens": "Opens",
+      "likes": "Likes",
+      "score": "Score",
+      "how": "How",
+      "actions": "Actions"
+    },
+    "mode": {
+      "pinned": "Pinned",
+      "auto": "Automatic",
+      "hidden": "Hidden"
+    },
+    "pin": "Pin",
+    "unpin": "Unpin",
+    "hide": "Hide",
+    "show": "Show again",
+    "up": "Move {name} up",
+    "down": "Move {name} down",
+    "pinnedToast": "{name} pinned to the top",
+    "unpinnedToast": "{name} is automatic again",
+    "hiddenToast": "{name} hidden from trending",
+    "shownToast": "{name} can trend again",
+    "hidden": {
+      "title": "Hidden",
+      "description": "Never shown in trending, whatever members do.",
+      "empty": "Nothing hidden"
+    },
+    "noOffers": "No offers now: not shown unless pinned"
   }
 }

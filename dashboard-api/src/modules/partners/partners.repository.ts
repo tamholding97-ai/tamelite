@@ -108,8 +108,8 @@ export async function insertPartner(
   userId: string,
 ) {
   const row = await queryOne<{ id: string }>(
-    `INSERT INTO partners (name_en, name_ar, category_id, phone, email, status, created_by, updated_by, description_en, description_ar)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9) RETURNING id`,
+    `INSERT INTO partners (name_en, name_ar, category_id, phone, email, status, created_by, updated_by, description_en, description_ar, joined_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9, CASE WHEN $6 = 'active' THEN now() END) RETURNING id`,
     [
       values.nameEn,
       values.nameAr,
@@ -154,4 +154,6 @@ export async function updatePartner(id: string, changes: Record<string, unknown>
   }
   if (sets.length === 0) return;
   await db.query(`UPDATE partners SET ${sets.join(", ")}, updated_by = $2 WHERE id = $1`, values);
+  // The first time it's active is when it joined ("new brands" in the app)
+  await db.query(`UPDATE partners SET joined_at = now() WHERE id = $1 AND status = 'active' AND joined_at IS NULL`, [id]);
 }
