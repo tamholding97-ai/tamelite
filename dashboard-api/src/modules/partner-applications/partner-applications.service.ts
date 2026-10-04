@@ -41,7 +41,7 @@ function present(row: ApplicationRow, categories: Lookup) {
     reviewedBy: row.reviewed_by_name,
     reviewedAt: row.reviewed_at?.toISOString() ?? null,
     /** The partner made from it (or linked) when approved */
-    partner: row.partner_id ? { id: row.partner_id, name: row.partner_name ?? "" } : null,
+    partner: row.partner_id ? { id: row.partner_id, name: row.partner_name ?? "", code: row.partner_code, isActive: row.partner_active === true } : null,
     /** The member who sent it from the app */
     member: row.member_id ? { id: row.member_id, name: row.member_name ?? "" } : null,
     createdAt: row.created_at.toISOString(),

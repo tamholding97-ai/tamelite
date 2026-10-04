@@ -12,6 +12,8 @@ import {
   getSearchHome,
   getTrending,
   search,
+  SEARCH_TYPES,
+  searchOneType,
 } from "./search.service";
 
 const blankToUndefined = (v: unknown) => (v === "" || v === null ? undefined : v);
@@ -23,6 +25,11 @@ const searchQuery = z.object({
   limit: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(20).default(5)),
   /** true: the member pressed search / tapped a suggestion (saved in recent searches) */
   save: flag,
+  /** Search one kind only: categories | subcategories | partners | branches | offers. Empty: everything. */
+  type: z.preprocess(blankToUndefined, z.enum(SEARCH_TYPES).optional()),
+  /** With `type`: pages (10 by default) */
+  page: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).default(1)),
+  pageSize: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(100).default(10)),
 });
 const radiusQuery = z.object({
   radiusKm: z.preprocess(blankToUndefined, z.coerce.number().min(0.5).max(50).default(15)),
@@ -38,12 +45,16 @@ function location(req: Parameters<typeof parseQuery>[0]) {
 
 // GET /api/v1/search?q=&limit=&save=&lat=&lng=  (signed in)
 //   -> { query, total, categories: { total, items }, partners: {...}, branches: {...}, offers: {...} }
+// GET /api/v1/search?q=&type=branches&page=&pageSize=  (one kind only)
+//   -> { query, type, items, total, page, pageSize, hasMore }
 // One search over categories, partners, branches (names and addresses: malls, areas, hotels) and
 // offers (title, description, partner), best matches first. save=true when the member pressed search.
 export const searchAll = route(
   async ({ req, member, locale }) => {
-    const { q, limit, save } = parseQuery(req, searchQuery);
-    return ok(await search(member.id, locale, q, limit, parseQuery(req, nearQuery), save));
+    const { q, limit, save, type, page, pageSize } = parseQuery(req, searchQuery);
+    const near = parseQuery(req, nearQuery);
+    if (type) return ok(await searchOneType(member.id, locale, q, type, page, pageSize, near, save));
+    return ok(await search(member.id, locale, q, limit, near, save));
   },
   { empty: { query: "", total: 0, categories: { total: 0, items: [] }, partners: { total: 0, items: [] }, branches: { total: 0, items: [] }, offers: { total: 0, items: [] } } },
 );

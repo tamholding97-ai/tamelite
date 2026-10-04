@@ -299,10 +299,13 @@ function flatCategory(card: AppCategory, parentName: string | null) {
 }
 
 /** Search: the shown categories (any level) whose name matches, best match first, then most offers. */
-export async function searchCategories(memberId: string, locale: Locale, text: string, limit: number) {
+/** `level`: main categories only, sub-categories only, or both (null). */
+export async function searchCategories(memberId: string, locale: Locale, text: string, limit: number, level: "main" | "sub" | null = null) {
   const view = await memberView(memberId, locale);
   const key = searchKey(text);
-  const matches = view.visible.filter((r) => matchRank(key, r.name_en, r.name_ar) < 3);
+  const matches = view.visible.filter(
+    (r) => matchRank(key, r.name_en, r.name_ar) < 3 && (level === null || (level === "main" ? r.parent_id === null : r.parent_id !== null)),
+  );
   const cards = new Map((await view.present(matches)).map((c) => [c.id, c]));
   const ordered = [...matches].sort(
     (a, b) => matchRank(key, a.name_en, a.name_ar) - matchRank(key, b.name_en, b.name_ar) || cards.get(b.id)!.offerCount - cards.get(a.id)!.offerCount,
@@ -333,7 +336,7 @@ export async function suggestedCategoryNames(memberId: string, locale: Locale, l
  * GET /categories/trending: the categories trending now (the most specific ones: sub-categories, or a
  * main category without any). The ones the admin pinned come first (their order), then the most used
  * by all members in the last 30 days (opens of the category and of partners, branches and offers in
- * it; a like counts 3), then the dashboard order. Hidden ones and ones without offers are left out.
+ * it; a like counts 3, a redemption 5), then the dashboard order. Hidden ones and ones without offers are left out.
  */
 export type TrendingPaging = { limit: number } | { page: number; pageSize: number };
 
@@ -346,7 +349,7 @@ export async function getTrendingCategories(memberId: string, locale: Locale, pa
   const visible = new Map(view.visible.map((r) => [r.id, r]));
   const candidates = rows.filter((r) => visible.has(r.id) && r.mode !== "hidden");
   const cards = new Map((await view.present(candidates.map((r) => visible.get(r.id)!))).map((c) => [c.id, c]));
-  const score = (r: (typeof rows)[number]) => r.opens + 3 * r.likes;
+  const score = (r: (typeof rows)[number]) => r.opens + 3 * r.likes + 5 * r.redeems;
   const pinned = candidates.filter((r) => r.mode === "pinned").sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
   const auto = candidates
     .filter((r) => !r.mode && cards.get(r.id)!.offerCount > 0)

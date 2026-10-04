@@ -13,6 +13,7 @@ const SELECT = `
          m.closed_by_member_at, m.close_reason,
          m.card_number, m.membership_period, m.membership_start::text AS membership_start,
          m.membership_end::text AS membership_end, (m.membership_end - CURRENT_DATE) AS days_left,
+         (SELECT mp.note FROM membership_periods mp WHERE mp.member_id = m.id ORDER BY mp.start_date DESC, mp.created_at DESC LIMIT 1) AS membership_note,
          m.last_active_at, m.app_time_seconds::int AS app_time_seconds
   FROM members m
   LEFT JOIN card_types ct ON ct.key = m.plan

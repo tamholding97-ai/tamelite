@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
-import { AlertCircle, CalendarPlus, KeyRound, Pencil, ShieldCheck, ShieldOff, Smartphone, ToggleRight, UserPlus, Users } from "lucide-react";
+import { AlertCircle, CalendarPlus, KeyRound, Pencil, QrCode, ShieldCheck, ShieldOff, Smartphone, ToggleRight, UserPlus, Users } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -25,11 +25,13 @@ import { CardTypeBadge } from "@/features/card-requests/components/card-badges";
 import { useCardTypes } from "@/features/card-types/hooks/use-card-types";
 import { useMembers } from "../hooks/use-members";
 import { MemberDialog } from "./member-dialog";
+import { MemberQrDialog } from "./member-qr-dialog";
 import { LastActiveCell, TimeOnAppCell } from "./activity-cells";
 import { EndDateCell, MembershipCell } from "./membership-cell";
 import { MemberStatusDialog, statusTargets } from "./member-status-dialog";
 import { RenewDialog } from "./renew-dialog";
 import { TwoFactorOffDialog } from "./two-factor-off-dialog";
+import { formatCardNumber } from "@/lib/card-number";
 
 const STATUS_TONES = { active: "success", waiting: "warning", suspended: "danger", expired: "warning", deactivated: "neutral", deleted: "neutral" };
 const SOURCE_ICONS = { mobile_app: Smartphone, admin_request: UserPlus };
@@ -51,6 +53,7 @@ export function MembersView() {
   const [sort, setSort] = useState({ by: "createdAt", dir: "asc" }); // oldest first, like Card Requests
   const [editing, setEditing] = useState(null);
   const [renewing, setRenewing] = useState(null);
+  const [qrMember, setQrMember] = useState(null);
   const [statusMember, setStatusMember] = useState(null); // member whose status is being changed
   const [twoFactorMember, setTwoFactorMember] = useState(null); // member whose 2FA is being turned off
   const { page, setPage, pageSize, setPageSize, resetPage } = usePagination("members");
@@ -209,7 +212,7 @@ export function MembersView() {
                         </div>
                       </Td>
                       <Td className="whitespace-nowrap font-mono text-[13px]" dir="ltr">
-                        {member.cardNumber ?? <span className="font-sans text-muted">—</span>}
+                        {formatCardNumber(member.cardNumber) ?? <span className="font-sans text-muted">—</span>}
                       </Td>
                       <Td>
                         {member.cardType ? (
@@ -270,6 +273,7 @@ export function MembersView() {
                             member={member}
                             onEdit={() => setEditing(member)}
                             onRenew={() => setRenewing(member)}
+                            onQr={() => setQrMember(member)}
                             onStatus={() => setStatusMember(member)}
                             onTwoFactorOff={() => setTwoFactorMember(member)}
                           />
@@ -292,6 +296,7 @@ export function MembersView() {
           <RenewDialog member={renewing} onClose={() => setRenewing(null)} />
           <MemberStatusDialog member={statusMember} onClose={() => setStatusMember(null)} />
           <TwoFactorOffDialog member={twoFactorMember} onClose={() => setTwoFactorMember(null)} />
+          <MemberQrDialog member={qrMember} canManage={canManage} onClose={() => setQrMember(null)} />
         </>
       )}
     </>
@@ -302,7 +307,7 @@ export function MembersView() {
  * Edit, Renew and Change status (active / suspended / deactivated).
  * Expired: Renew brings them back. Deactivated: only Change status (to reactivate).
  */
-function MemberActions({ member, freeCard, onEdit, onRenew, onStatus, onTwoFactorOff }) {
+function MemberActions({ member, freeCard, onEdit, onRenew, onQr, onStatus, onTwoFactorOff }) {
   const t = useTranslations("members.actions");
   const icon = "size-4";
 
@@ -320,6 +325,9 @@ function MemberActions({ member, freeCard, onEdit, onRenew, onStatus, onTwoFacto
     <div className="flex items-center justify-end gap-1">
       <Button variant="ghost" size="icon" onClick={onEdit} aria-label={t("edit", { name: member.name })}>
         <Pencil className={icon} />
+      </Button>
+      <Button variant="ghost" size="icon" onClick={onQr} aria-label={t("qrLabel", { name: member.name })} tooltip={t("qr")}>
+        <QrCode className={icon} />
       </Button>
       {canRenew && (
         <Button

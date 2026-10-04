@@ -123,7 +123,7 @@ const profileExample = {
   status: "active",
   statusLabel: "Active",
   source: "mobile_app",
-  card: { number: "TE000000018", type: { key: "vip", name: "VIP" } },
+  card: { number: "901000000017", numberDisplay: "9010 0000 0017", type: { key: "vip", name: "VIP" } },
   membership: { period: "1_year", startDate: "2026-09-24", endDate: "2027-09-23", daysLeft: 364 },
   mustChangePassword: false,
   hasPassword: true,
@@ -410,6 +410,76 @@ const FLAT_OFFER = {
     distanceKm: { type: "number", nullable: true },
     isLiked: { type: "boolean" },
     isLocked: { type: "boolean" },
+    isRedeemed: { type: "boolean", description: "Redeemed by the member in the last month" },
+    availableAgainAt: { type: "string", format: "date-time", nullable: true },
+  },
+};
+const REDEMPTION = {
+  type: "object",
+  properties: {
+    id: { type: "string", format: "uuid" },
+    reference: { type: "string", example: "13C1334A", description: "Short reference to show the partner's staff / support" },
+    status: { type: "string", enum: ["redeemed", "void"], description: "void: cancelled by TAM Elite (the offer can be used again)" },
+    offerId: { type: "string", format: "uuid" },
+    offerTitle: { type: "string" },
+    partnerId: { type: "string", format: "uuid" },
+    partnerName: { type: "string" },
+    branchId: { type: "string", format: "uuid", nullable: true },
+    branchName: { type: "string", nullable: true },
+    savings: { type: "number", nullable: true, example: 20 },
+    currency: { type: "string", example: "QAR" },
+    redeemedAt: { type: "string", format: "date-time" },
+    availableAgainAt: { type: "string", format: "date-time", nullable: true, description: "One month after redeeming (null when voided)" },
+  },
+};
+const PARTNER_USER_ME = {
+  type: "object",
+  properties: {
+    id: { type: "string", format: "uuid" },
+    name: { type: "string" },
+    email: { type: "string" },
+    partnerId: { type: "string", format: "uuid" },
+    partnerName: { type: "string" },
+    partnerLogo: { type: "string", nullable: true },
+    partnerActive: { type: "boolean" },
+    branchId: { type: "string", format: "uuid", nullable: true, description: "null: any of the partner's branches" },
+    branchName: { type: "string", nullable: true },
+  },
+};
+const PARTNER_APP_OFFER = {
+  type: "object",
+  properties: {
+    id: { type: "string", format: "uuid" },
+    title: { type: "string" },
+    image: { type: "string", nullable: true },
+    originalPrice: { type: "number", nullable: true },
+    offerPrice: { type: "number", nullable: true },
+    savings: { type: "number", nullable: true },
+    currency: { type: "string" },
+    canRedeem: { type: "boolean" },
+    isLocked: { type: "boolean", description: "Not in the member's card type" },
+    isRedeemed: { type: "boolean", description: "Used already; see availableAgainAt" },
+    availableAgainAt: { type: "string", format: "date-time", nullable: true },
+  },
+};
+const PARTNER_APP_REDEMPTION = {
+  type: "object",
+  properties: {
+    id: { type: "string", format: "uuid" },
+    reference: { type: "string", example: "6A03B5D9" },
+    status: { type: "string", enum: ["redeemed", "void"] },
+    source: { type: "string", enum: ["app_qr", "card_qr", "code"] },
+    memberName: { type: "string" },
+    cardNumber: { type: "string", nullable: true },
+    offerId: { type: "string", format: "uuid" },
+    offerTitle: { type: "string" },
+    branchId: { type: "string", format: "uuid", nullable: true },
+    branchName: { type: "string", nullable: true },
+    scannedBy: { type: "string", nullable: true },
+    savings: { type: "number", nullable: true },
+    currency: { type: "string" },
+    redeemedAt: { type: "string", format: "date-time" },
+    availableAgainAt: { type: "string", format: "date-time", nullable: true },
   },
 };
 const FLAT_PARTNER = {
@@ -572,6 +642,14 @@ export const openApiSpec = {
     { name: "App", description: "Version check and error reports from the app" },
     { name: "Help & Support", description: "The questions and the Contact Support screen (managed in the dashboard)" },
     { name: "Offers & My List", description: "A category's offers, one offer, and the member's liked offers (the heart)" },
+    { name: "Redeem", description: "Redeem Offer: a one-time QR (or the member's card QR) scanned by the partner's staff in the partner app" },
+    {
+      name: "Partner app",
+      description:
+        "For the partner's staff app (built separately). Sign in with the email and password TAM Elite gives them; every other route " +
+        "needs `Authorization: Bearer <partner app accessToken>` (a member's token doesn't work here, and the other way round). Scan a " +
+        "QR, then confirm. Every scan is kept, whatever the result.",
+    },
     {
       name: "Partners",
       description: "The places that give the offers: a list (by category, nearest first), one partner, its branches and its offers",
@@ -612,6 +690,7 @@ export const openApiSpec = {
   components: {
     securitySchemes: {
       bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT", description: "The `accessToken` from sign-in or refresh" },
+      partnerAppAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT", description: "The partner app's `accessToken` (POST /partner-app/auth/login)" },
     },
     parameters: {
       XAppVersion: { name: "X-App-Version", in: "header", required: false, schema: { type: "string", example: "2.4.1" }, description: "The app's version" },
@@ -819,6 +898,10 @@ export const openApiSpec = {
               "which leads to the plans in `availableOn` (`GET /subscription-plans`)",
           },
           availableOn: { type: "array", items: { type: "object", properties: { key: { type: "string" }, name: { type: "string" } } } },
+          isRedeemed: { type: "boolean", description: "The member redeemed it in the last month: show \"Redeemed\" and \"Available again on {availableAgainAt}\"" },
+          redeemedAt: { type: "string", format: "date-time", nullable: true },
+          availableAgainAt: { type: "string", format: "date-time", nullable: true, description: "When it can be redeemed again (one month after redeeming)" },
+          canRedeem: { type: "boolean", description: "Show **Redeem Offer**: not locked and not redeemed in the last month" },
         },
       },
       InboxItem: {
@@ -898,6 +981,12 @@ export const openApiSpec = {
         properties: {
           id: { type: "string", format: "uuid" },
           name: { type: "string" },
+          photo: {
+            type: "object",
+            nullable: true,
+            description: "The member's photo (printed on their card): POST /profile/photo",
+            properties: { small: { type: "string" }, medium: { type: "string" }, large: { type: "string" } },
+          },
           email: { type: "string", format: "email", nullable: true, description: "Null for members who signed up with a mobile number" },
           phone: { type: "string", nullable: true, example: "+97455123344", description: "Digits and a leading +, no spaces" },
           emailVerified: { type: "boolean", description: "A code sent to the email was entered (or Google confirmed it)" },
@@ -915,7 +1004,8 @@ export const openApiSpec = {
           card: {
             type: "object",
             properties: {
-              number: { type: "string", nullable: true, example: "TE000000018", description: "TE + 8 digits + check digit" },
+              number: { type: "string", nullable: true, example: "901000000017", description: "12 digits: 90 + member number (9 digits) + check digit" },
+              numberDisplay: { type: "string", nullable: true, example: "9010 0000 0017", description: "As printed on the card" },
               type: {
                 type: "object",
                 nullable: true,
@@ -1659,7 +1749,7 @@ export const openApiSpec = {
         },
       },
     },
-    "/api/v1/partners/new": {
+    "/api/v1/partners/new-brands": {
       get: {
         tags: ["Partners"],
         summary: "New brands",
@@ -1838,6 +1928,335 @@ export const openApiSpec = {
             },
             { category: { id: CATEGORY_EXAMPLE.id, name: "Food & Beverages", isLocked: false }, items: [OFFER_EXAMPLE], total: 5, page: 1, pageSize: 10, hasMore: false },
           ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/offers/{id}/claim": {
+      post: {
+        tags: ["Redeem"],
+        summary: "Redeem Offer: a one-time QR for this offer",
+        description:
+          "The member tapped **Redeem Offer**. Checks the offer is live, in the member's plan (`OFFER_LOCKED`) and not blocked after an " +
+          "earlier redemption (`OFFER_ALREADY_REDEEMED`, with the date it's available again; the block per card type is set in the " +
+          "dashboard, 1 month by default), then creates a claim. **Show `qr` as a QR code**: the partner's staff scan it in the " +
+          "partner app and confirm. It works once, for 5 minutes (tap Redeem again for a new one; that replaces the old one). While " +
+          "it's on screen, poll `GET /offers/claims/{idempotencyKey}` to show the \"Saved\" screen when it's redeemed. `branchId` / " +
+          "**The branch**: the QR carries it, so the staff don't choose one. Send `branchId` (the branch the offer page shows); without " +
+          "it, `latitude` / `longitude` pick the nearest; an offer at several branches with neither is `BRANCH_REQUIRED`. Send `X-Device-Id`, " +
+          "`X-Platform`, `X-App-Version` as on every request: they're kept with the redemption.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+        requestBody: jsonBody(
+          {
+            type: "object",
+            properties: {
+              branchId: { type: "string", format: "uuid", nullable: true },
+              latitude: { type: "number", nullable: true },
+              longitude: { type: "number", nullable: true },
+            },
+          },
+          { branchId: "c2d3e4f5-6a7b-4c8d-9e0f-1a2b3c4d5e6f", latitude: 25.3705, longitude: 51.5512 },
+        ),
+        responses: {
+          200: ok(
+            "Claim started",
+            {
+              type: "object",
+              properties: {
+                qr: { type: "string", example: "TAMELITE-R:2b0f6c1e-8d4a-4b5e-9f3c-7a1d2e3f4a5b", description: "Show as a QR code" },
+                idempotencyKey: { type: "string", format: "uuid", description: "For GET /offers/claims/{idempotencyKey}" },
+                expiresAt: { type: "string", format: "date-time" },
+                expiresInSeconds: { type: "integer", example: 300 },
+                offerId: { type: "string", format: "uuid" },
+                offerTitle: { type: "string" },
+                savings: { type: "number", nullable: true },
+                currency: { type: "string" },
+                partnerId: { type: "string", format: "uuid" },
+                partnerName: { type: "string" },
+                branchId: { type: "string", format: "uuid", nullable: true, description: "Where it will be used (the QR carries it)" },
+                branchName: { type: "string", nullable: true },
+              },
+            },
+            {
+              qr: "TAMELITE-R:2b0f6c1e-8d4a-4b5e-9f3c-7a1d2e3f4a5b",
+              idempotencyKey: "2b0f6c1e-8d4a-4b5e-9f3c-7a1d2e3f4a5b",
+              expiresAt: "2026-10-03T12:05:00.000Z",
+              expiresInSeconds: 300,
+              offerId: "4f1c2b3a-0000-4000-8000-000000000001",
+              offerTitle: "Buy 1 get 1 latte",
+              savings: 20,
+              currency: "QAR",
+              partnerId: "49890625-9be9-490d-a8e3-7e16137ee908",
+              partnerName: "&deli",
+              branchId: "c2d3e4f5-6a7b-4c8d-9e0f-1a2b3c4d5e6f",
+              branchName: "Al Jazi Gardens",
+            },
+          ),
+          400: errors(400, [
+            ["OFFER_NOT_FOUND", "Not available"],
+            ["OFFER_LOCKED", "Not in the member's plan"],
+            ["OFFER_ALREADY_REDEEMED", "Redeemed in the last month (the message has the date)"],
+            ["BRANCH_REQUIRED", "Several branches: send branchId or latitude / longitude"],
+            ["BRANCH_NOT_FOUND", "The offer can't be used at this branch"],
+            ["TOO_MANY_ATTEMPTS", "Too many claims"],
+            VALIDATION,
+          ]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/offers/claims/{idempotencyKey}": {
+      get: {
+        tags: ["Redeem"],
+        summary: "What happened to the QR on screen",
+        description:
+          "Poll it (every 2-3 seconds) while the app shows the offer's QR. `pending`: not scanned and confirmed yet; `redeemed`: show " +
+          "the \"Saved\" screen from `redemption`; `expired`: 5 minutes passed or a newer QR replaced it (tap Redeem again).",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "idempotencyKey", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+        responses: {
+          200: ok(
+            "Status",
+            {
+              type: "object",
+              properties: {
+                status: { type: "string", enum: ["pending", "scanned", "redeemed", "expired", "void"], description: "scanned: the staff are confirming it now" },
+                expiresAt: { type: "string", format: "date-time" },
+                redemption: { allOf: [REDEMPTION], nullable: true },
+              },
+            },
+            { status: "pending", expiresAt: "2026-10-03T12:05:00.000Z", redemption: null },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/profile/card-qr": {
+      get: {
+        tags: ["Redeem"],
+        summary: "The member's own QR (as on their card)",
+        description:
+          "Every member has one QR, printed on their physical card; show the same one in the app (e.g. on the digital card). The " +
+          "partner's staff scan it in the partner app and pick the offer the member is using. When a card is lost, TAM Elite " +
+          "replaces it: the old QR stops working and this returns the new one.",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: ok(
+            "Card QR",
+            { type: "object", properties: { qr: { type: "string" }, cardNumber: { type: "string", nullable: true }, photo: { type: "string", nullable: true, description: "The member's photo" }, issuedAt: { type: "string", format: "date-time" } } },
+            { qr: "https://tamelite.com/m/802cbca0632d478e8fe93938896c1a2b", cardNumber: "901000000017", cardNumberDisplay: "9010 0000 0017", issuedAt: "2026-10-04T08:00:00.000Z" },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/partner-app/auth/login": {
+      post: {
+        tags: ["Partner app"],
+        summary: "Staff sign-in",
+        description: "Email and password (made by the TAM Elite super admin). The access token lasts 15 minutes; refresh with the refresh token (7 days, a new one each time).",
+        requestBody: jsonBody(
+          { type: "object", required: ["email", "password"], properties: { email: { type: "string" }, password: { type: "string" } } },
+          { email: "cashier@deli.qa", password: "Cashier#2026" },
+        ),
+        responses: {
+          200: ok("Signed in", {
+            type: "object",
+            properties: { accessToken: { type: "string" }, refreshToken: { type: "string" }, expiresIn: { type: "integer" }, tokenType: { type: "string" }, user: PARTNER_USER_ME },
+          }),
+          400: errors(400, [["INVALID_CREDENTIALS", "Wrong email or password"], ["PARTNER_USER_INACTIVE", "Account switched off"], ["TOO_MANY_ATTEMPTS", "Too many tries"], VALIDATION]),
+        },
+      },
+    },
+    "/api/v1/partner-app/auth/refresh": {
+      post: {
+        tags: ["Partner app"],
+        summary: "New tokens",
+        description: "Use the refresh token once: it's replaced by the new one. Using an old one again signs that sign-in out everywhere (`TOKEN_INVALID`).",
+        requestBody: jsonBody({ type: "object", required: ["refreshToken"], properties: { refreshToken: { type: "string" } } }, { refreshToken: "kq3V...the refresh token" }),
+        responses: { 200: ok("New tokens", { type: "object", properties: { accessToken: { type: "string" }, refreshToken: { type: "string" }, expiresIn: { type: "integer" } } }), 401: errors(401, TOKEN_ERRORS) },
+      },
+    },
+    "/api/v1/partner-app/auth/logout": {
+      post: {
+        tags: ["Partner app"],
+        summary: "Sign out",
+        requestBody: jsonBody({ type: "object", required: ["refreshToken"], properties: { refreshToken: { type: "string" } } }, { refreshToken: "kq3V...the refresh token" }),
+        responses: { 200: ok("Signed out", { type: "object", properties: { signedOut: { type: "boolean" } } }) },
+      },
+    },
+    "/api/v1/partner-app/me": {
+      get: { tags: ["Partner app"], summary: "The signed-in staff member", security: [{ partnerAppAuth: [] }], responses: { 200: ok("Staff member", PARTNER_USER_ME), 401: errors(401, TOKEN_ERRORS) } },
+    },
+    "/api/v1/partner-app/branches": {
+      get: {
+        tags: ["Partner app"],
+        summary: "Branches to choose from",
+        description: "An account tied to one branch gets just that one. Otherwise let the staff member pick where they are, and send it as `branchId` when scanning.",
+        security: [{ partnerAppAuth: [] }],
+        responses: { 200: ok("Branches", { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { id: { type: "string" }, name: { type: "string" }, address: { type: "string" } } } } } }) },
+      },
+    },
+    "/api/v1/partner-app/scan": {
+      post: {
+        tags: ["Partner app"],
+        summary: "Scan a QR",
+        description:
+          "The partner app asks first **Card or App** (`mode`). **App**: no branch to choose, the QR carries the branch the member " +
+          "chose (an account tied to another branch gets `QR_OTHER_BRANCH`). **Card**: then **which branch** (dropdown from " +
+          "`GET /partner-app/branches`; an account tied to a branch has only that one). Then the camera; send the whole text of the " +
+          "QR. A QR of the other kind is refused (`WRONG_QR_TYPE`). **App QR** (`kind: \"app\"`): the member chose the offer in their app; `offer` is it - " +
+          "show it and confirm. **Card QR** (`kind: \"card\"`): the member's card; `offers` are your offers at this branch for them - " +
+          "pick the one the member wants (only `canRedeem` ones). Then `POST /partner-app/redeem` within 5 minutes. Show `member` " +
+          "(name, card number, card type) to check it's them. Refused scans answer an error and are kept too.\n\n" +
+          "**One scan at a time per QR:** while a scan waits for Confirm, the same QR scanned on another phone (or account / branch) " +
+          "is refused with `QR_IN_USE` (the message says where and for how many seconds). The same phone scanning it again gets the " +
+          "same scan back (`resumed: true`). Cancel frees it at once (`POST /partner-app/scans/{scanId}/cancel`); otherwise it's free " +
+          "after 5 minutes. **Send `X-Device-Id` and `X-Platform`** on scan, redeem and cancel: only the phone that scanned can confirm.",
+        security: [{ partnerAppAuth: [] }],
+        requestBody: jsonBody(
+          {
+            type: "object",
+            required: ["mode", "qr"],
+            properties: {
+              mode: { type: "string", enum: ["card", "app"], description: "Chosen first: the member's card, or an offer QR in the member's app" },
+              branchId: { type: "string", format: "uuid", nullable: true, description: "Card: chosen from the dropdown (GET /partner-app/branches). App: leave out (the QR carries the branch)" },
+              qr: { type: "string", description: "The whole text of the scanned QR" },
+            },
+          },
+          { mode: "card", branchId: "c2d3e4f5-6a7b-4c8d-9e0f-1a2b3c4d5e6f", qr: "https://tamelite.com/m/802cbca0632d478e8fe93938896c1a2b" },
+        ),
+        responses: {
+          200: ok("Scanned", {
+            type: "object",
+            properties: {
+              scanId: { type: "string", format: "uuid", description: "Send it to POST /partner-app/redeem" },
+              mode: { type: "string", enum: ["app", "card"] },
+              resumed: { type: "boolean", description: "This phone was already scanning this QR: the same scan is given back" },
+              expiresAt: { type: "string", format: "date-time" },
+              branchId: { type: "string", format: "uuid" },
+              branchName: { type: "string" },
+              memberName: { type: "string" },
+              memberPhoto: { type: "string", nullable: true, description: "The member's photo (as on their card): check it's them" },
+              cardNumber: { type: "string", nullable: true },
+              cardType: { type: "string", nullable: true },
+              cardTypeName: { type: "string", nullable: true },
+              offer: { allOf: [PARTNER_APP_OFFER], nullable: true, description: "App QR: the offer" },
+              offers: { type: "array", items: PARTNER_APP_OFFER, description: "Card QR: your offers for this member" },
+            },
+          }),
+          400: errors(400, [
+            ["INVALID_QR", "Not a TAM Elite QR"],
+            ["QR_REPLACED", "An old card (replaced)"],
+            ["MEMBER_INACTIVE", "Membership not active"],
+            ["CLAIM_EXPIRED", "App QR timed out"],
+            ["CLAIM_ALREADY_USED", "App QR already used"],
+            ["QR_OTHER_PARTNER", "Another partner's offer"],
+            ["OFFER_NOT_FOUND", "Not available at this branch"],
+            ["OFFER_LOCKED", "Not in the member's card"],
+            ["OFFER_ALREADY_REDEEMED", "Used already (blocked for now)"],
+            ["BRANCH_REQUIRED", "Send branchId"],
+            ["PARTNER_INACTIVE", "Partner not active"],
+            ["QR_IN_USE", "Being scanned on another phone right now"],
+            ["WRONG_QR_TYPE", "A card QR scanned as App, or an app QR as Card"],
+            ["QR_OTHER_BRANCH", "App QR for another branch"],
+            ["BRANCH_NOT_FOUND", "Not one of this account's branches"],
+            ["INVALID_DEVICE_HEADERS", "Send X-Device-Id and X-Platform"],
+            VALIDATION,
+          ]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/partner-app/redeem": {
+      post: {
+        tags: ["Partner app"],
+        summary: "Confirm the redemption",
+        description: "Once per scan (a second tap is `SCAN_ALREADY_USED`, even at the same moment). Card QR: send the `offerId` picked. App QR: the offer is known.",
+        security: [{ partnerAppAuth: [] }],
+        requestBody: jsonBody(
+          { type: "object", required: ["scanId"], properties: { scanId: { type: "string", format: "uuid" }, offerId: { type: "string", format: "uuid", nullable: true } } },
+          { scanId: "5c1d2e3f-0000-4000-8000-000000000009", offerId: "4f1c2b3a-0000-4000-8000-000000000001" },
+        ),
+        responses: {
+          200: ok("Redeemed", PARTNER_APP_REDEMPTION),
+          400: errors(400, [
+            ["SCAN_ALREADY_USED", "Already confirmed"],
+            ["SCAN_EXPIRED", "5 minutes passed: scan again"],
+            ["SCAN_NOT_FOUND", "Scan again (or another phone's scan)"],
+            ["SCAN_CANCELLED", "This scan was cancelled"],
+            ["OFFER_REQUIRED", "Card QR: choose the offer"],
+            ["OFFER_MISMATCH", "App QR is for another offer"],
+            ["OFFER_ALREADY_REDEEMED", "Used already"],
+            ["OFFER_LOCKED", "Not in the member's card"],
+            VALIDATION,
+          ]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/partner-app/scans/{scanId}/cancel": {
+      post: {
+        tags: ["Partner app"],
+        summary: "Cancel a scan",
+        description: "The staff member tapped Cancel (wrong member, member changed their mind...): the QR can be scanned again at once. Only the phone that scanned it.",
+        security: [{ partnerAppAuth: [] }],
+        parameters: [{ name: "scanId", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+        responses: {
+          200: ok("Cancelled", { type: "object", properties: { scanId: { type: "string" }, cancelled: { type: "boolean" } } }),
+          400: errors(400, [["SCAN_ALREADY_USED", "Already confirmed"], ["SCAN_NOT_FOUND", "Not this phone's scan"]]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/partner-app/redemptions": {
+      get: {
+        tags: ["Partner app"],
+        summary: "Redemptions at this partner",
+        description: "The latest first, with today's totals in `summary` (for the same branch filter). `branchId`: one branch only; an account tied to a branch always sees that branch.",
+        security: [{ partnerAppAuth: [] }],
+        parameters: [
+          { name: "branchId", in: "query", required: false, schema: { type: "string", format: "uuid" }, description: "One branch (GET /partner-app/branches); empty: all" },
+          ...PAGE_PARAMS,
+          { name: "dateFrom", in: "query", required: false, schema: { type: "string", format: "date" } },
+          { name: "dateTo", in: "query", required: false, schema: { type: "string", format: "date" } },
+        ],
+        responses: {
+          200: ok("Redemptions", {
+            type: "object",
+            properties: {
+              items: { type: "array", items: PARTNER_APP_REDEMPTION },
+              ...PAGE_PROPS,
+              summary: {
+                type: "object",
+                properties: {
+                  redemptions: { type: "integer" },
+                  membersSaved: { type: "number" },
+                  today: { type: "integer" },
+                  savedToday: { type: "number" },
+                  scansToday: { type: "integer" },
+                  currency: { type: "string" },
+                },
+              },
+            },
+          }),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/redemptions": {
+      get: {
+        tags: ["Redeem"],
+        summary: "The member's redeemed offers",
+        description: "The latest first, 10 a page, with `totalSaved` (redeemed ones, not voided).",
+        security: [{ bearerAuth: [] }],
+        parameters: [...PAGE_PARAMS],
+        responses: {
+          200: ok("Redemptions", {
+            type: "object",
+            properties: { items: { type: "array", items: REDEMPTION }, ...PAGE_PROPS, totalSaved: { type: "number", example: 70 }, currency: { type: "string", example: "QAR" } },
+          }),
           401: errors(401, TOKEN_ERRORS),
         },
       },
@@ -2245,12 +2664,23 @@ export const openApiSpec = {
           "**offers** (title, description, partner). Partial words match (\"ezdan\" finds \"Ezdan Mall\"); best matches first (starts " +
           "with the words, then a word starts with them, then contains them). `limit` items per type, `total` = all matches. Send " +
           "`save=true` only when the member pressed search or tapped a suggestion / trending chip (it goes into recent searches and " +
-          "trending); not while typing.",
+          "trending); not while typing.\n\n**One kind only:** `type=categories` (main categories), `subcategories`, `partners`, " +
+          "`branches` or `offers` answers `{ query, type, items, total, page, pageSize, hasMore }` (10 a page; `page` / `pageSize`). " +
+          "Without `type` (or empty): everything, as below.",
         security: [{ bearerAuth: [] }],
         parameters: [
           { name: "q", in: "query", required: true, schema: { type: "string", minLength: 1, maxLength: 80 }, example: "ezdan mall" },
           { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 20, default: 5 }, description: "Per type" },
           { name: "save", in: "query", required: false, schema: { type: "boolean" }, description: "true: save in recent searches" },
+          {
+            name: "type",
+            in: "query",
+            required: false,
+            schema: { type: "string", enum: ["categories", "subcategories", "partners", "branches", "offers"] },
+            description: "Search one kind only (empty: everything)",
+          },
+          { name: "page", in: "query", required: false, schema: { type: "integer", minimum: 1, default: 1 }, description: "With type" },
+          { name: "pageSize", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 100, default: 10 }, description: "With type" },
           ...NEAR_PARAMS,
         ],
         responses: {
@@ -2737,12 +3167,12 @@ export const openApiSpec = {
     "/api/v1/subscription-plans": {
       get: {
         tags: ["Profile"],
-        summary: "Subscription plans (memberships to buy)",
+        summary: "Subscription plans (every card type, with its details)",
         description:
-          "The memberships a member can buy — active **paid** card types (the Free card isn't a plan) — in the request's language and " +
-          "display order, like the dashboard's Subscription Plans. Each has its prices per period (actual price, discount %, price to " +
-          "pay) and what it includes. For the \"choose your membership\" screen after sign-up: send the chosen `key` and a " +
-          "`prices[].periodKey` to `POST /profile/membership`. No sign-in needed.",
+          "**Every active card type**, the Free card too (`isFree: true`, no prices), in the request's language and display order. " +
+          "Each has its prices per period (actual price, discount %, price to pay), its **benefits** (icon, title, detail), the main " +
+          "**categories** it opens, and how long an offer stays blocked after use (`offerBlockText`). To choose: send `key` and a " +
+          "`prices[].periodKey` to `POST /profile/membership` (or `/profile/membership/upgrade`). No sign-in needed.",
         responses: {
           200: ok(
             "Plans",
@@ -2777,6 +3207,16 @@ export const openApiSpec = {
                     type: "array",
                     items: { type: "object", properties: { icon: { type: "string" }, title: { type: "string" }, detail: { type: "string" } } },
                   },
+                  isFree: { type: "boolean" },
+                  benefitCount: { type: "integer" },
+                  categories: {
+                    type: "array",
+                    description: "The main categories this card opens",
+                    items: { type: "object", properties: { id: { type: "string" }, name: { type: "string" }, iconSvg: { type: "string", nullable: true } } },
+                  },
+                  offerBlockAmount: { type: "integer", example: 1, description: "0 = an offer can be used again straight away" },
+                  offerBlockUnit: { type: "string", enum: ["day", "week", "month", "year"] },
+                  offerBlockText: { type: "string", example: "Each offer once every 1 month" },
                 },
               },
             },
@@ -2911,7 +3351,7 @@ export const openApiSpec = {
   id: "0f3c2a1b-7e6d-4c5b-8a9f-1e2d3c4b5a60",
   kind: "card_approved",
   title: "Your Premium card is ready",
-  body: "Your TAM Elite membership is active (card TE000000976), valid until 23 December 2026.",
+  body: "Your TAM Elite membership is active (card 9010 0000 0976), valid until 23 December 2026.",
   data: { screen: "membership" },
   read: false,
   createdAt: "2026-09-24T12:00:00.000Z",
@@ -2934,7 +3374,7 @@ export const openApiSpec = {
   id: "0f3c2a1b-7e6d-4c5b-8a9f-1e2d3c4b5a60",
   kind: "card_approved",
   title: "Your Premium card is ready",
-  body: "Your TAM Elite membership is active (card TE000000976), valid until 23 December 2026.",
+  body: "Your TAM Elite membership is active (card 9010 0000 0976), valid until 23 December 2026.",
   data: { screen: "membership" },
   read: false,
   createdAt: "2026-09-24T12:00:00.000Z",
@@ -2951,6 +3391,80 @@ export const openApiSpec = {
         security: [{ bearerAuth: [] }],
         responses: {
           200: ok("How many were marked", { type: "object", properties: { markedRead: { type: "integer" } } }, { markedRead: 3 }),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/profile/photo": {
+      post: {
+        tags: ["Profile"],
+        summary: "Add or change the member's photo",
+        description:
+          "The member's own photo: printed on their physical card, shown in the profile and to the partner's staff when they scan the " +
+          "card. Send `multipart/form-data` with the file in the field **photo** (JPG, PNG, HEIC or WebP, under 8 MB, at least 200 × 200 " +
+          "px). It's checked, turned the right way up, stripped of its location data and saved in three sizes. A new photo replaces the " +
+          "old one.",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: { "multipart/form-data": { schema: { type: "object", required: ["photo"], properties: { photo: { type: "string", format: "binary" } } } } },
+        },
+        responses: {
+          200: ok("Saved", { type: "object", properties: { photo: { type: "object", properties: { small: { type: "string" }, medium: { type: "string" }, large: { type: "string" } } } } }),
+          400: errors(400, [["FILE_NOT_IMAGE", "Not a photo we can use"], ["PHOTO_TOO_SMALL", "Under 200 × 200 px"], ["FILE_TOO_LARGE", "Over 8 MB"], VALIDATION]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+      delete: {
+        tags: ["Profile"],
+        summary: "Remove the member's photo",
+        security: [{ bearerAuth: [] }],
+        responses: { 200: ok("Removed", { type: "object", properties: { photo: { type: "string", nullable: true, example: null } } }), 401: errors(401, TOKEN_ERRORS) },
+      },
+    },
+    "/api/v1/profile/membership/cancel": {
+      post: {
+        tags: ["Profile"],
+        summary: "Cancel the membership",
+        description:
+          "Back to the **Free** card at once: the paid membership ends today (no refund handling yet). Nothing is deleted: the history " +
+          "keeps it with the note \"Membership cancelled by the member (was VIP, 1 month): <reason>\", shown in the dashboard. The " +
+          "Free card can't be cancelled (`NO_MEMBERSHIP_TO_CANCEL`).",
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody(
+          { type: "object", required: ["confirm"], properties: { confirm: { type: "boolean", enum: [true] }, reason: { type: "string", maxLength: 300 } } },
+          { confirm: true, reason: "Too expensive" },
+        ),
+        responses: {
+          200: ok("The profile, now on the Free card", { $ref: "#/components/schemas/Profile" }),
+          400: errors(400, [["NO_MEMBERSHIP_TO_CANCEL", "Already on the Free card"], VALIDATION]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/profile/membership/upgrade": {
+      post: {
+        tags: ["Profile"],
+        summary: "Upgrade the membership",
+        description:
+          "A higher card type (e.g. Premium -> VIP; higher = a higher monthly price), starting **today** for the chosen period " +
+          "(`membershipPeriod`, one of the card's `periods[].key`; without it, the same period as now when the new card offers it). " +
+          "The current membership ends today, kept with the note \"Upgraded by the member from Premium to VIP\". A lower card is " +
+          "`NOT_AN_UPGRADE` (to go back to Free, cancel). Payment isn't handled yet: it starts right away.",
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody(
+          { type: "object", required: ["cardType"], properties: { cardType: { type: "string" }, membershipPeriod: { type: "string" } } },
+          { cardType: "vip", membershipPeriod: "1_month" },
+        ),
+        responses: {
+          200: ok("The profile with the new card", { $ref: "#/components/schemas/Profile" }),
+          400: errors(400, [
+            ["NOT_AN_UPGRADE", "Not higher than the current card"],
+            ["ALREADY_ON_THIS_CARD", "Already this card"],
+            ["CARD_TYPE_NOT_FOUND", "Not available"],
+            ["MEMBERSHIP_PERIOD_NOT_OFFERED", "This card isn't offered for that period"],
+            VALIDATION,
+          ]),
           401: errors(401, TOKEN_ERRORS),
         },
       },

@@ -5,6 +5,10 @@ import { contactChangeBody, contactChangeVerifyBody } from "@/modules/auth/auth.
 import { parseBody, route } from "@/middleware/route";
 import { chooseMembership, closeAccount, editProfile, getProfile } from "./profile.service";
 import { chooseMembershipBody, closeAccountBody, updateProfileBody } from "./profile.validation";
+import { cancelMembership, upgradeMembership } from "./membership-change";
+import { removeMemberPhoto, uploadMemberPhoto } from "./member-photo";
+import { z } from "zod";
+import type { MembershipPeriod } from "@/config/constants";
 
 // GET /api/v1/profile  (signed in)
 export const get = route(async ({ member, locale }) => ok(await getProfile(member.id, locale)), { empty: null });
@@ -55,3 +59,33 @@ export const emailVerify = route(async ({ req, member, locale }) => {
   await confirmContactChange(member, { email: body.email, code: body.code });
   return ok(await getProfile(member.id, locale));
 });
+
+const cancelBody = z.object({
+  confirm: z.literal(true, { errorMap: () => ({ message: "Send confirm: true to cancel the membership" }) }),
+  reason: z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? undefined : v), z.string().trim().max(300).optional()),
+});
+const upgradeBody = z.object({
+  cardType: z.string().trim().toLowerCase().min(1, "Choose a card type").max(40),
+  membershipPeriod: z.string().trim().min(1).max(40).optional(),
+});
+
+// POST /api/v1/profile/membership/cancel  (signed in)  { confirm: true, reason? }  -> the profile
+// Cancels the paid membership: back to the Free card at once; the history keeps it with a note.
+export const cancel = route(async ({ req, member, locale }) => {
+  const body = await parseBody(req, cancelBody);
+  return ok(await cancelMembership(member.id, body.reason ?? null, locale));
+});
+
+// POST /api/v1/profile/membership/upgrade  (signed in)  { cardType, membershipPeriod? }  -> the profile
+// A higher card type (e.g. Premium -> VIP), starting today.
+export const upgrade = route(async ({ req, member, locale }) => {
+  const body = await parseBody(req, upgradeBody);
+  return ok(await upgradeMembership(member.id, body.cardType, body.membershipPeriod as MembershipPeriod | undefined, locale));
+});
+
+// POST /api/v1/profile/photo  (signed in, multipart/form-data: "photo")  -> { photo: { small, medium, large } }
+// The member's own photo (printed on their card, shown to partner staff when they scan it). Replaces the old one.
+export const uploadPhoto = route(async ({ req, member }) => ok(await uploadMemberPhoto(member.id, req)));
+
+// DELETE /api/v1/profile/photo  (signed in) -> { photo: null }
+export const removePhoto = route(async ({ member }) => ok(await removeMemberPhoto(member.id)));

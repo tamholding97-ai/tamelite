@@ -84,8 +84,13 @@ Every protected endpoint needs `Authorization: Bearer <accessToken>` from login.
 | `GET /notifications/audience` | `notifications.send` | How many members a message would reach, and whether push is set up |
 | `POST /notifications/test` | `notifications.send` | A test push to one member's phones (not saved in the inbox), with Firebase's answer per phone |
 | `GET /notifications/types` · `PATCH /notifications/types/{key}` | `notifications.send` / `notifications.settings` | The notification types: on / off, members' default, the names the app shows |
-| `GET /partner-applications` · `/{id}` · `POST /{id}/approve` · `/{id}/reject` | `partnerApplications.manage` | Partner applications from the app; approving makes an inactive partner |
+| `GET /partner-applications` · `/{id}` · `POST /{id}/approve` · `/{id}/reject` | `partnerApplications.manage` | Partner applications from the app; approving makes an inactive partner (with its own 4-digit `code`, `fromApplication: true`) |
 | `GET` / `POST /support/articles` · `PATCH` / `DELETE /support/articles/{id}` · `PUT /support/articles/order` · `GET` / `PUT /support/contact` | `support.manage` | Help & Support in the app: the questions (delete = marked deleted, kept) and the Contact Support screen |
+| `GET /redemptions?status=redeemed|void|attempts&search=&partnerId=&dateFrom=&dateTo=` · `GET /redemptions/{id}` · `POST /redemptions/{id}/void` `{ reason }` | `redemptions.manage` | Offer redemptions from the app (who, what, where, when, device); voiding keeps the row and lets the member redeem the offer again |
+| `GET /redemptions/scans` · `GET /redemptions/partners` | `redemptions.manage` | Every partner app scan (any result); per partner: scans, redemptions, members' savings |
+| `GET` / `POST /partners/{id}/staff` · `PATCH` / `DELETE /partners/{id}/staff/{staffId}` | `partnerUsers.manage` | A partner's partner app accounts (email + password, optional branch); switched off, never deleted |
+| `GET /redemption-rules` · `PUT /redemption-rules/{cardTypeKey}` `{ amount, unit }` | `redemptionRules.manage` | How long an offer is blocked after redeeming, per card type (new card types: 1 month, added automatically) |
+| `GET /members/{id}/qr` · `POST /members/{id}/qr/replace` `{ reason }` | `members.view` / `members.manage` | The member's card QR; replacing it (lost card) keeps the old one, marked replaced |
 | `GET /trending-categories` · `PUT /trending-categories/{categoryId}` `{ mode: pinned / hidden / auto }` · `PUT /trending-categories/order` | `categories.manage` | Trending Categories: the last 30 days' opens, likes and score; pin (in order) or hide |
 | `POST /jobs/membership` | `members.manage` | Run the hourly membership job now (expiry, reminders) |
 

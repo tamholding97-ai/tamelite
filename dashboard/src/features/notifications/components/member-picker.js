@@ -8,13 +8,15 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useMembers } from "@/features/members/hooks/use-members";
+import { formatCardNumber } from "@/lib/card-number";
 
 /** Pick one member by name, email or card number. `value` is { id, name, email } or null. */
 export function MemberPicker({ id, value, onChange, invalid }) {
   const t = useTranslations("notificationsPage.compose");
   const [text, setText] = useState("");
   const search = useDebouncedValue(text.trim());
-  const cardLike = /^te\d/i.test(search);
+  // Card numbers are 12 digits starting with 90 (spaces allowed)
+  const cardLike = /^90[\d\s]*$/.test(search);
   const { data, isFetching } = useMembers(
     { page: 1, pageSize: 6, ...(cardLike ? { cardNumber: search } : search.includes("@") ? { email: search } : { name: search }) },
     { enabled: search.length >= 2 },
@@ -53,7 +55,7 @@ export function MemberPicker({ id, value, onChange, invalid }) {
                 <span className="font-medium">{m.name}</span>
                 <span className="truncate text-xs text-muted" dir="ltr">
                   {m.email ?? m.phone}
-                  {m.cardNumber ? ` · ${m.cardNumber}` : ""}
+                  {m.cardNumber ? ` · ${formatCardNumber(m.cardNumber)}` : ""}
                 </span>
               </button>
             </li>

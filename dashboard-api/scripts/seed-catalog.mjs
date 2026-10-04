@@ -186,7 +186,7 @@ const counts = await one(`SELECT
   (SELECT count(*) FROM categories)::int AS categories, (SELECT count(*) FROM partners)::int AS partners,
   (SELECT count(*) FROM partner_branches)::int AS branches, (SELECT count(*) FROM offers)::int AS offers,
   (SELECT count(*) FROM member_favorite_offers)::int AS liked,
-  (SELECT count(*) FROM member_favorite_partners)::int + (SELECT count(*) FROM member_favorite_branches)::int AS liked_places, (SELECT count(*) FROM member_usage_events WHERE kind = 'category')::int AS usage,
+  (SELECT count(*) FROM member_favorite_partners)::int + (SELECT count(*) FROM member_favorite_branches)::int AS liked_places, (SELECT count(*) FROM offer_redemptions)::int AS redemptions, (SELECT count(*) FROM qr_scans)::int AS scans, (SELECT count(*) FROM partner_users)::int AS partner_app_accounts, (SELECT count(*) FROM member_usage_events WHERE kind = 'category')::int AS usage,
   (SELECT count(*) FROM attachments WHERE owner_type IN ('category', 'offer', 'partner', 'branch'))::int AS pictures,
   (SELECT count(*) FROM partner_applications)::int AS applications`);
 console.log("Now in the database:", counts);
@@ -208,6 +208,13 @@ try {
   await client.query(`DELETE FROM member_favorite_partners`);
   // Partner applications point at the categories (a fresh catalog has none)
   await client.query(`DELETE FROM partner_applications`);
+  // Test redemptions point at the sample offers (shown in the counts above before anything is emptied)
+  // Scans and partner app accounts belong to the sample partners too
+  await client.query(`DELETE FROM qr_scans`);
+  await client.query(`DELETE FROM offer_redemptions`);
+  await client.query(`DELETE FROM partner_user_sign_ins`);
+  await client.query(`DELETE FROM partner_user_sessions`);
+  await client.query(`DELETE FROM partner_users`);
   await client.query(`DELETE FROM offer_branches`);
   await client.query(`DELETE FROM attachments WHERE owner_type IN ('category', 'offer', 'partner', 'branch')`);
   await client.query(`DELETE FROM offers`);

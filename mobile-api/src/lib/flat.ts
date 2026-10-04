@@ -73,6 +73,8 @@ type OfferCardLike = {
   currency: string;
   isLiked: boolean;
   isLocked: boolean;
+  isRedeemed?: boolean;
+  availableAgainAt?: string | null;
 };
 
 /** An offer: title, where (partner - branch), picture, prices and savings, distance. */
@@ -94,6 +96,9 @@ export function flatOffer(o: OfferCardLike) {
     distanceKm: o.branch?.distanceKm ?? null,
     isLiked: o.isLiked,
     isLocked: o.isLocked,
+    /** Redeemed in the last month; `availableAgainAt`: when it can be redeemed again */
+    isRedeemed: o.isRedeemed ?? false,
+    availableAgainAt: o.availableAgainAt ?? null,
   };
 }
 

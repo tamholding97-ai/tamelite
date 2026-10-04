@@ -6,6 +6,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { AlertCircle, Building2, ChevronRight, MapPin, MapPinOff, Pencil, Plus, PowerOff, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CategorySelect } from "@/components/ui/category-select";
 import { Dialog } from "@/components/ui/dialog";
@@ -219,6 +220,7 @@ export function PartnersView() {
                   <SortableTh column="name" {...sortProps}>
                     {t("partners.columns.partner")}
                   </SortableTh>
+                  <Th>{t("partners.columns.code")}</Th>
                   <SortableTh column="category" {...sortProps}>
                     {t("partners.columns.category")}
                   </SortableTh>
@@ -245,10 +247,20 @@ export function PartnersView() {
                     <Td>
                       <div className="flex items-center gap-3">
                         <PartnerLogo partner={partner} />
-                        <Link href={`/partners/${partner.id}`} className="hover:text-brand font-medium hover:underline">
-                          {partner.name}
-                        </Link>
+                        <div className="min-w-0">
+                          <Link href={`/partners/${partner.id}`} className="hover:text-brand font-medium hover:underline">
+                            {partner.name}
+                          </Link>
+                          {partner.fromApplication && (
+                            <p className="mt-0.5">
+                              <Badge tone="brand" className="whitespace-nowrap">{t("partners.fromApplication")}</Badge>
+                            </p>
+                          )}
+                        </div>
                       </div>
+                    </Td>
+                    <Td>
+                      <span className="bg-ink/6 text-ink rounded-md px-1.5 py-0.5 font-mono text-[13px] font-semibold tracking-widest" dir="ltr">{partner.code}</span>
                     </Td>
                     <Td className="text-[13px]">
                       {partner.category ? (
@@ -311,6 +323,8 @@ export function PartnersView() {
                             size="icon"
                             onClick={() => activate(partner)}
                             loading={update.isPending && update.variables?.id === partner.id}
+                            disabled={partner.branchCount === 0}
+                            tooltip={partner.branchCount === 0 ? t("partners.setup.needsBranch") : undefined}
                             aria-label={t("partners.activateLabel", { name: partner.name })}
                           >
                             <RotateCcw className="size-4" />

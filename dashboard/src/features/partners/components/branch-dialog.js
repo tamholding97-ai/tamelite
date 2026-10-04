@@ -120,6 +120,7 @@ export function BranchDialog({ open, partner, branch, onClose }) {
         try {
           await savePicture({ ownerType: "branch", ownerId: saved.id, purpose: "logo", current: branch?.logo, choice: logo });
           toast.success(t(branch ? "partners.branches.saved" : "partners.branches.added", { name: saved.name }));
+          if (saved.partnerActivated) toast.success(t("partners.setup.activatedByBranch"));
           close();
         } catch (error) {
           setError("root", { message: t("pictures.saveFailed", { reason: errorMessage(error) }) });

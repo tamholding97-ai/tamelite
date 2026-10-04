@@ -25,6 +25,7 @@ export interface MemberRow {
   card_number: string | null;
   membership_period: MembershipPeriod | null;
   membership_start: string | null; // YYYY-MM-DD
+  membership_note: string | null;
   membership_end: string | null;
   days_left: number | null;
   last_active_at: Date | null;
@@ -57,6 +58,8 @@ export interface Member {
   /** First and last valid day (YYYY-MM-DD); no end date for lifetime */
   membershipStart: string | null;
   membershipEnd: string | null;
+  /** What happened to the current membership (e.g. cancelled or upgraded by the member) */
+  membershipNote: string | null;
   /** Days until membershipEnd (0 = last day, negative = ended); null without an end date */
   daysLeft: number | null;
   /** Last signed-in request from the app; null if never */

@@ -42,7 +42,8 @@ export const createPartnerBody = z.object({
   email: contactEmail.default(null),
   descriptionEn: description.default(""),
   descriptionAr: description.default(""),
-  isActive: z.boolean().default(true),
+  // New partners start inactive: they need a branch before they can be made active
+  isActive: z.boolean().default(false),
 });
 
 export const updatePartnerBody = z

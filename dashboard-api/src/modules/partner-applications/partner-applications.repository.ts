@@ -20,13 +20,15 @@ export interface ApplicationRow {
   reviewed_at: Date | null;
   partner_id: string | null;
   partner_name: string | null;
+  partner_code: string | null;
+  partner_active: boolean | null;
   created_at: Date;
 }
 
 const SELECT = `
   SELECT a.id, a.member_id, mb.name AS member_name, a.business_name, a.category_id, a.locations_count, a.contact_name, a.phone,
          a.email, a.website, a.about, a.status, a.review_note, u.name AS reviewed_by_name, a.reviewed_at, a.partner_id,
-         p.name_en AS partner_name, a.created_at
+         p.name_en AS partner_name, p.code AS partner_code, p.status = 'active' AS partner_active, a.created_at
   FROM partner_applications a
   LEFT JOIN members mb ON mb.id = a.member_id
   LEFT JOIN users u ON u.id = a.reviewed_by

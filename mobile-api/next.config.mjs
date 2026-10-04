@@ -4,7 +4,7 @@ const nextConfig = {
   poweredByHeader: false,
   // Lets a second instance (e.g. for tests) build into its own folder
   distDir: process.env.NEXT_DIST_DIR || ".next",
-  serverExternalPackages: ["pg", "bcryptjs", "nodemailer"],
+  serverExternalPackages: ["pg", "bcryptjs", "nodemailer", "sharp"],
 };
 
 export default nextConfig;

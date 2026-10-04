@@ -5,6 +5,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { AlertCircle, AlertTriangle, Building2, ExternalLink, FileText, Heart, Mail, MapPin, MapPinOff, Pencil, Percent, Phone, Plus, PowerOff, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/cn";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -21,6 +22,8 @@ import { BranchDialog } from "./branch-dialog";
 import { BranchesMap } from "./branches-map";
 import { PartnerDialog } from "./partner-dialog";
 import { PartnerLogo } from "./partners-view";
+import { StaffPanel } from "./staff-panel";
+import { useAuth } from "@/features/auth/auth-provider";
 
 function Stat({ icon: Icon, label, value, href }) {
   const body = (
@@ -49,6 +52,7 @@ function Stat({ icon: Icon, label, value, href }) {
  * edit, close / open), and its offers. Never deleted: inactive hides its offers in the app.
  */
 export function PartnerDetailView({ id }) {
+  const { can } = useAuth();
   const t = useTranslations();
   const format = useFormatter();
   const errorMessage = useErrorMessage();
@@ -125,6 +129,8 @@ export function PartnerDetailView({ id }) {
     <>
       <Breadcrumbs items={crumbs} label={t("common.breadcrumb")} />
 
+      {!partner.isActive && <SetupNotice partner={partner} onActivate={activatePartner} activating={updatePartner.isPending} />}
+
       {/* The partner */}
       <Panel className="mb-5 overflow-hidden">
         {partner.cover && (
@@ -142,6 +148,11 @@ export function PartnerDetailView({ id }) {
               <Badge tone={partner.isActive ? "success" : "neutral"} dot>
                 {partner.isActive ? t("partners.active") : t("partners.inactive")}
               </Badge>
+              <span className="text-muted inline-flex items-center gap-1.5 text-[13px]">
+                {t("partners.codeLabel")}
+                <span className="bg-ink/6 text-ink rounded-md px-1.5 py-0.5 font-mono text-[13px] font-semibold tracking-widest" dir="ltr">{partner.code}</span>
+              </span>
+              {partner.fromApplication && <Badge tone="brand" className="whitespace-nowrap">{t("partners.fromApplication")}</Badge>}
               {partner.category ? (
                 <Link href={`/categories/${partner.category.id}`} className="hover:opacity-80">
                   <Badge tone="brand">{partner.category.name}</Badge>
@@ -186,7 +197,13 @@ export function PartnerDetailView({ id }) {
                 {t("categories.detail.deactivate")}
               </Button>
             ) : (
-              <Button variant="secondary" onClick={activatePartner} loading={updatePartner.isPending}>
+              <Button
+                variant="secondary"
+                onClick={activatePartner}
+                loading={updatePartner.isPending}
+                disabled={partner.branchCount === 0}
+                tooltip={partner.branchCount === 0 ? t("partners.setup.needsBranch") : undefined}
+              >
                 <RotateCcw className="size-4" aria-hidden />
                 {t("categories.detail.activate")}
               </Button>
@@ -341,6 +358,50 @@ export function PartnerDetailView({ id }) {
           </div>
         </Dialog>
       )}
+
+      {can("partnerUsers.manage") && <StaffPanel partner={partner} />}
     </>
+  );
+}
+
+/** An inactive partner isn't in the app: what to finish before making it active (a branch is required). */
+function SetupNotice({ partner, onActivate, activating }) {
+  const t = useTranslations();
+  const steps = [
+    { key: "pictures", done: Boolean(partner.logo && partner.cover), level: "recommended" },
+    { key: "branch", done: partner.branchCount > 0, level: "required" },
+    { key: "menu", done: Boolean(partner.menu), level: "optional" },
+  ];
+  const ready = partner.branchCount > 0;
+  return (
+    <div role="status" className="border-warning/40 bg-warning-soft/60 mb-5 rounded-xl border px-5 py-4">
+      <p className="text-ink font-semibold">{t("partners.setup.title")}</p>
+      <p className="text-ink/80 mt-0.5 text-sm">{t("partners.setup.text")}</p>
+      <ul className="mt-3 flex flex-col gap-1.5 text-sm">
+        {steps.map((s) => (
+          <li key={s.key} className="flex items-center gap-2">
+            <span
+              className={cn("grid size-5 place-items-center rounded-full text-[11px] font-bold text-white", s.done ? "bg-success" : s.level === "required" ? "bg-warning" : "bg-ink/25")}
+              aria-hidden
+            >
+              {s.done ? "✓" : "!"}
+            </span>
+            <span className={s.done ? "text-muted line-through" : "text-ink"}>{t(`partners.setup.steps.${s.key}`)}</span>
+            <span className="text-muted text-[12px]">{t(`partners.setup.${s.level}`)}</span>
+          </li>
+        ))}
+        <li className="flex items-center gap-2">
+          <span className="bg-ink/25 grid size-5 place-items-center rounded-full text-[11px] font-bold text-white" aria-hidden>
+            →
+          </span>
+          <span className="text-ink">{t("partners.setup.steps.offers")}</span>
+        </li>
+      </ul>
+      <div className="mt-3">
+        <Button onClick={onActivate} loading={activating} disabled={!ready} tooltip={ready ? undefined : t("partners.setup.needsBranch")}>
+          {t("partners.setup.activate")}
+        </Button>
+      </div>
+    </div>
   );
 }

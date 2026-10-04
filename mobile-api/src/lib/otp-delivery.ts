@@ -29,8 +29,9 @@ function smsProvider(): "brevo" | "twilio" | "webhook" | "log" | null {
     return "twilio";
   }
   if (e.SMS_PROVIDER === "webhook" && e.SMS_WEBHOOK_URL) return "webhook";
-  // Temporary: no SMS provider yet -> log, in production too (see above)
-  return "log";
+  // No SMS provider: codes by phone are switched off (email only). In development they go to the log.
+  if (e.SMS_PROVIDER === "log" || (!e.SMS_PROVIDER && !isProduction())) return "log";
+  return null;
 }
 
 /** Whether codes can be sent on this channel right now (checked before anything is looked up). */
@@ -39,7 +40,7 @@ export function assertChannelAvailable(channel: OtpChannel) {
   if (!available) {
     throw new AppError(
       "OTP_DELIVERY_UNAVAILABLE",
-      channel === "email" ? "Codes can't be sent by email right now." : "Codes can't be sent by SMS right now. Use your email instead.",
+      channel === "email" ? "Codes can't be sent by email right now." : "Signing in or up with a mobile number isn't available yet. Use your email.",
     );
   }
 }

@@ -34,6 +34,10 @@ async function present(rows: PartnerRow[], locale: Locale) {
     name: pick(row.name_en, row.name_ar, locale),
     nameEn: row.name_en,
     nameAr: row.name_ar,
+    /** Its own 4-digit code (given automatically, never reused) */
+    code: row.code,
+    /** Made by approving a partner application */
+    fromApplication: row.from_application,
     /** Its main category ({ id, name, path, isShown }); null for partners from before categories moved here */
     category: categories.present(row.category_id),
     /** Every branch (active and inactive), in order, each with its category */
@@ -85,7 +89,11 @@ export async function getPartner(id: string, locale: Locale) {
   return (await present([row], locale))[0];
 }
 
+const needsBranch = () => new AppError("PARTNER_NEEDS_BRANCH", "Add at least one active branch before making this partner active");
+
 export async function addPartner(input: CreatePartnerBody, userId: string, locale: Locale) {
+  // A new partner has no branches yet, so it starts inactive
+  if (input.isActive) throw needsBranch();
   checkCategory(await categoryLookup(locale), input.categoryId);
   return getPartner(await insertPartner(input, userId), locale);
 }
@@ -93,6 +101,8 @@ export async function addPartner(input: CreatePartnerBody, userId: string, local
 export async function editPartner(id: string, changes: UpdatePartnerBody, userId: string, locale: Locale) {
   const current = isUuid(id) ? await findPartner(id) : null;
   if (!current) throw notFound();
+  // Active only with at least one active branch (what members visit)
+  if (changes.isActive === true && current.status !== "active" && current.branch_count === 0) throw needsBranch();
   const newCategory = changes.categoryId && changes.categoryId !== current.category_id ? changes.categoryId : null;
   const categories = newCategory ? await categoryLookup(locale) : null;
   if (newCategory) checkCategory(categories!, newCategory);

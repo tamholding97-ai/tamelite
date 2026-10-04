@@ -45,7 +45,9 @@
       "cardTypes": "Card Types",
       "categoryUsage": "Category Usage",
       "partnerApplications": "Partner Applications",
-      "trendingCategories": "Trending Categories"
+      "trendingCategories": "Trending Categories",
+      "redemptions": "Redemptions",
+      "redemptionRules": "Redemption Rules"
     },
     "titles": {
       "overview": "Platform Overview"
@@ -182,10 +184,10 @@
     "CARD_REQUEST_NOT_EDITABLE": "Only pending card requests can be edited.",
     "CARD_REQUEST_DELETED": "This card request has been deleted.",
     "CARD_REQUEST_NOT_DELETABLE": "Approved card requests can't be deleted; they're the record of how the member joined.",
-    "MEMBER_NOT_FOUND": "This member no longer exists.",
+    "MEMBER_NOT_FOUND": "This member doesn't exist.",
     "ROUTE_NOT_FOUND": "This request isn’t supported.",
     "DATABASE_UNAVAILABLE": "The server can’t reach its database. Try again in a moment.",
-    "CARD_TYPE_NOT_FOUND": "This card type doesn't exist or is inactive.",
+    "CARD_TYPE_NOT_FOUND": "This card type doesn't exist.",
     "CARD_TYPE_ALREADY_EXISTS": "A card type with this name already exists.",
     "CARD_TYPE_IN_USE": "This card type is in use. Deactivate it instead of deleting it.",
     "MEMBER_SUSPENDED": "This member is suspended. Reactivate them before approving a card.",
@@ -250,7 +252,13 @@
     "PARTNER_NO_CATEGORY": "Set the partner's category first (Partners page).",
     "BRANCH_CATEGORY_OUTSIDE_PARTNER": "A branch can only be in its partner's category or a sub-category of it.",
     "CATEGORY_IN_USE": "This category is assigned to active partners. Move them to another category first, then make it inactive.",
-    "FILE_NOT_MENU": "Upload the menu as a PDF or a picture (JPG, PNG or WebP)."
+    "FILE_NOT_MENU": "Upload the menu as a PDF or a picture (JPG, PNG or WebP).",
+    "PARTNER_NEEDS_BRANCH": "Add at least one active branch first (the first branch makes a new partner active automatically).",
+    "LAST_ACTIVE_BRANCH": "This is the partner's only active branch. Add another branch, or make the partner inactive first.",
+    "REDEMPTION_NOT_FOUND": "This redemption doesn't exist.",
+    "REDEMPTION_NOT_REDEEMED": "Only redeemed offers can be voided.",
+    "PARTNER_USER_EMAIL_TAKEN": "Another partner app account uses this email.",
+    "PARTNER_USER_NOT_FOUND": "This account doesn't exist."
   },
   "overview": {
     "loadFailed": "Overview didn't load",
@@ -679,7 +687,9 @@
       "changeStatus": "Change status",
       "changeStatusLabel": "Change status of {name}",
       "twoFactorOff": "Turn off two-factor",
-      "twoFactorOffLabel": "Turn off two-factor for {name}"
+      "twoFactorOffLabel": "Turn off two-factor for {name}",
+      "qr": "Card QR",
+      "qrLabel": "Card QR of {name}"
     },
     "statusDialog": {
       "suspend": {
@@ -756,6 +766,25 @@
       "body": "Only do this after checking it's really {name} (for example, they lost their phone and backup codes). They'll sign in to the app without an authenticator code, and their backup codes stop working. They can turn it on again from Profile › Security.",
       "submit": "Turn off",
       "done": "Two-factor authentication turned off for {name}"
+    },
+    "qr": {
+      "title": "Card QR",
+      "imageLabel": "QR code of {name}",
+      "copy": "Copy",
+      "copied": "Copied",
+      "issued": "Issued {date}",
+      "scans": "{count, plural, =0 {not scanned yet} one {scanned once} other {scanned # times}}",
+      "hint": "Print the photo and this QR on the member's card. The app shows the same QR. Partner staff scan it, see the photo and pick the offer the member is using.",
+      "history": "Replaced QRs",
+      "replace": "Replace QR (lost card)",
+      "replaceExplain": "A new QR is made and the old one stops working at once (it's kept in the records). Print a new card.",
+      "reason": "Reason",
+      "reasonPlaceholder": "Card lost",
+      "reasonRequired": "Write why it's replaced",
+      "replaceConfirm": "Replace",
+      "replaced": "New QR made: print a new card",
+      "photoLabel": "Photo of {name}",
+      "noPhoto": "No photo yet: the member adds it in the app"
     }
   },
   "cardTypes": {
@@ -1389,7 +1418,8 @@
       "branches": "Branches",
       "category": "Category",
       "contact": "Contact",
-      "branchCount": "No. of branches"
+      "branchCount": "No. of branches",
+      "code": "Code"
     },
     "add": {
       "button": "Add partner",
@@ -1511,7 +1541,7 @@
       "outsideQatar": "This pin is outside Qatar. Check it isn't a mistake."
     },
     "filters": {
-      "name": "Name",
+      "name": "Name or code",
       "branch": "Branch or address",
       "any": "Any"
     },
@@ -1561,6 +1591,67 @@
       "willRemove": "The menu will be removed when you save",
       "wrongType": "Choose a PDF or a picture (JPG, PNG or WebP).",
       "tooLarge": "The file is too big. The limit is 10 MB."
+    },
+    "fromApplication": "From application",
+    "codeLabel": "Code",
+    "setup": {
+      "title": "This partner is inactive: members don't see it in the app yet",
+      "text": "Add its first branch and it becomes active automatically and shows in the app. A partner can't be active without an active branch.",
+      "steps": {
+        "pictures": "Add the logo and cover picture (Edit)",
+        "branch": "Add the first branch (location and opening hours): the partner becomes active automatically",
+        "menu": "Add the menu",
+        "offers": "After making it active, add its offers (Offers & Discounts)"
+      },
+      "required": "required",
+      "recommended": "recommended",
+      "activate": "Make active",
+      "needsBranch": "Add an active branch first",
+      "needsBranchShort": "needs an active branch first",
+      "newStartsInactive": "New partners start inactive. Save, then add the first branch: the partner becomes active automatically.",
+      "optional": "optional",
+      "activatedByBranch": "The partner is now active and shows in the app"
+    },
+    "staff": {
+      "title": "Partner app accounts",
+      "description": "Staff who scan members' QR codes in the partner app and redeem offers. They sign in with this email and password.",
+      "add": "Add account",
+      "empty": "No accounts yet",
+      "emptyHint": "Add one for each cashier or branch manager.",
+      "columns": {
+        "name": "Name",
+        "branch": "Branch",
+        "scans": "Scans",
+        "redemptions": "Redeemed",
+        "lastLogin": "Last sign-in",
+        "status": "Status"
+      },
+      "anyBranch": "Any branch (the app asks)",
+      "never": "Never",
+      "active": "Active",
+      "inactive": "Switched off",
+      "editLabel": "Edit {name}",
+      "deactivateLabel": "Switch off {name}",
+      "activateLabel": "Switch on {name}",
+      "deactivated": "{name} switched off and signed out",
+      "activated": "{name} switched on",
+      "addTitle": "Add a partner app account",
+      "editTitle": "Edit account",
+      "fields": {
+        "name": "Name",
+        "email": "Email (to sign in)",
+        "emailHint": "Each account needs its own email.",
+        "password": "Password",
+        "newPassword": "New password (optional)",
+        "passwordHint": "At least 8 characters with an uppercase and a lowercase letter, a number and a symbol. A new password signs them out.",
+        "branch": "Branch",
+        "branchHint": "Tie the account to one branch, or let it work at any of the partner's branches."
+      },
+      "nameRequired": "Enter the name",
+      "emailInvalid": "Enter a valid email",
+      "passwordRequired": "Set a password",
+      "added": "{name} can now sign in to the partner app",
+      "saved": "{name} saved"
     }
   },
   "offers": {
@@ -1714,15 +1805,26 @@
     },
     "approve": "Approve",
     "reject": "Reject",
-    "approveExplain": "A new partner (inactive) is made from this application. Add its branches, logo and offers in Partners, then make it active.",
+    "approveExplain": "A new partner (inactive) is made from this application, with its own 4-digit code. Add its branches, logo and offers in Partners (Inactive tab), then make it active.",
     "rejectExplain": "The applicant is told the application wasn't accepted.",
     "noteApprove": "Note (optional, internal)",
     "noteReject": "Reason (optional, sent to the applicant)",
     "confirmApprove": "Approve and create partner",
     "confirmReject": "Reject application",
-    "approvedToast": "{name} approved: a new partner was created",
+    "approvedToast": "{name} approved: new partner created with code {code}. It stays inactive until you add its branches and offers.",
     "rejectedToast": "{name} rejected",
-    "openPartner": "Open {name} in Partners"
+    "openPartner": "Open {name} in Partners",
+    "partnerCode": "Partner code",
+    "partnerInactive": "Inactive: not in the app yet",
+    "approvedTitle": "{name} approved",
+    "approvedText": "A new partner was created with code {code}. It's inactive, so it isn't in the app yet. Next:",
+    "approvedSteps": {
+      "pictures": "Add its logo and cover picture.",
+      "branch": "Add its first branch (location, phones, opening hours): the partner becomes active and shows in the app.",
+      "activate": "Check the partner page.",
+      "offers": "Add its offers."
+    },
+    "setUpPartner": "Set up the partner"
   },
   "support": {
     "title": "Help & Support",
@@ -1780,7 +1882,7 @@
     "loadFailed": "Couldn't load trending categories",
     "ranking": {
       "title": "Ranking",
-      "description": "Score = opens (the category, and partners, branches and offers in it) + 3 × likes, last 30 days. Greyed rows aren't shown in the app (beyond the top).",
+      "description": "Score = opens (the category, and partners, branches and offers in it) + 3 × likes + 5 × redemptions, last 30 days. Greyed rows aren't shown in the app (beyond the top).",
       "empty": "No categories yet"
     },
     "columns": {
@@ -1790,7 +1892,8 @@
       "likes": "Likes",
       "score": "Score",
       "how": "How",
-      "actions": "Actions"
+      "actions": "Actions",
+      "redeems": "Redemptions"
     },
     "mode": {
       "pinned": "Pinned",
@@ -1813,5 +1916,160 @@
       "empty": "Nothing hidden"
     },
     "noOffers": "No offers now: not shown unless pinned"
+  },
+  "redemptions": {
+    "title": "Redemptions",
+    "description": "Every offer redeemed by QR in the partner app: who, what, where, when and which staff member scanned it. The same offer is blocked for the member for the time set in Redemption Rules.",
+    "statusLabel": "Status",
+    "tabs": {
+      "redeemed": "Redeemed",
+      "void": "Voided",
+      "attempts": "Unfinished attempts",
+      "scans": "All scans",
+      "partners": "By partner"
+    },
+    "status": {
+      "redeemed": "Redeemed",
+      "void": "Voided",
+      "pending": "Waiting for code",
+      "expired": "Timed out",
+      "failed": "Wrong codes"
+    },
+    "from": "From",
+    "to": "To",
+    "searchPlaceholder": "Member, card no., offer, partner or reference",
+    "summary": "{count, plural, one {# redemption} other {# redemptions}} · {savings} saved",
+    "loadFailed": "Couldn't load redemptions",
+    "empty": {
+      "redeemed": "No redemptions yet",
+      "void": "Nothing voided",
+      "attempts": "No unfinished attempts",
+      "scans": "No scans yet",
+      "partners": "No partner has scanned yet"
+    },
+    "columns": {
+      "when": "When",
+      "member": "Member",
+      "offer": "Offer",
+      "where": "Where",
+      "savings": "Saved",
+      "device": "Device",
+      "status": "Status",
+      "how": "How · by",
+      "qr": "QR",
+      "staff": "Scanned by",
+      "result": "Result",
+      "partner": "Partner",
+      "scans": "Scans",
+      "refused": "Refused",
+      "redemptions": "Redeemed",
+      "membersSaved": "Members saved",
+      "staffCount": "Accounts",
+      "lastScan": "Last scan"
+    },
+    "openLabel": "Open redemption {reference}",
+    "distance": "{m, number} m away",
+    "dialogTitle": "Redemption {reference}",
+    "sections": {
+      "who": "Who",
+      "what": "What",
+      "where": "Where",
+      "when": "When",
+      "device": "Device",
+      "void": "Voided"
+    },
+    "fields": {
+      "member": "Member",
+      "cardNumber": "Card number",
+      "cardType": "Card type",
+      "email": "Email",
+      "phone": "Phone",
+      "offer": "Offer",
+      "offerAr": "Offer (Arabic)",
+      "prices": "Price",
+      "savings": "Saved",
+      "partner": "Partner",
+      "branch": "Branch",
+      "location": "Member's location",
+      "noLocation": "Not sent by the app",
+      "distance": "Distance from the branch",
+      "claimedAt": "Redeem tapped",
+      "redeemedAt": "Redeemed",
+      "availableAgainAt": "Can redeem again",
+      "codeAttempts": "Partner code tries",
+      "platform": "Phone",
+      "deviceId": "Device ID",
+      "ip": "IP address",
+      "language": "App language",
+      "key": "Idempotency key",
+      "voidedAt": "Voided",
+      "voidedBy": "By",
+      "voidReason": "Reason",
+      "source": "How",
+      "scannedBy": "Scanned by"
+    },
+    "void": {
+      "button": "Void this redemption",
+      "explain": "Voiding keeps the record, marks it voided and lets the member redeem this offer again now.",
+      "reason": "Reason (required)",
+      "reasonRequired": "Write why it's voided",
+      "confirm": "Void",
+      "done": "Redemption {reference} voided"
+    },
+    "source": {
+      "app_qr": "App QR",
+      "card_qr": "Card QR",
+      "code": "Partner code"
+    },
+    "qrKind": {
+      "app": "App QR",
+      "card": "Card QR",
+      "unknown": "Not ours"
+    },
+    "allResults": "All",
+    "scanRedeemed": "Redeemed",
+    "scanNotConfirmed": "Scanned, not confirmed",
+    "scanResult": {
+      "ok": "Scanned OK",
+      "invalid_qr": "Not a TAM Elite QR",
+      "replaced_qr": "Old card",
+      "member_inactive": "Member not active",
+      "claim_expired": "QR timed out",
+      "claim_used": "QR already used",
+      "other_partner": "Another partner's offer",
+      "offer_unavailable": "Offer not available",
+      "offer_locked": "Not in member's card",
+      "already_redeemed": "Already used (blocked)",
+      "partner_inactive": "Partner inactive",
+      "branch_required": "No branch chosen",
+      "qr_in_use": "Already being scanned",
+      "wrong_mode": "Wrong type (card / app)"
+    },
+    "partnersSummary": "{scans, number} scans · {redemptions, number} redeemed · {saved} saved by members"
+  },
+  "redemptionRules": {
+    "title": "Redemption Rules",
+    "description": "After a member redeems an offer, they can't redeem the same offer again for this long. Each card type has its own rule; new card types start at 1 month.",
+    "panelTitle": "Block after redeeming",
+    "panelDescription": "0 = the offer can be redeemed again straight away. A change applies to redemptions from now on.",
+    "loadFailed": "Couldn't load the rules",
+    "empty": "No card types yet",
+    "columns": {
+      "cardType": "Card type",
+      "block": "Blocked for",
+      "updated": "Last changed"
+    },
+    "units": {
+      "day": "{count, plural, one {day} other {days}}",
+      "week": "{count, plural, one {week} other {weeks}}",
+      "month": "{count, plural, one {month} other {months}}",
+      "year": "{count, plural, one {year} other {years}}"
+    },
+    "amountLabel": "How many for {name}",
+    "unitLabel": "Days, weeks, months or years for {name}",
+    "noBlock": "Not blocked",
+    "inactiveType": "Inactive card type",
+    "save": "Save",
+    "saved": "Rule for {name} saved"
   }
 }

@@ -61,8 +61,6 @@ import type {
 // Every one-time code is valid for 1 minute; "resend" is possible after the same minute
 const OTP_MINUTES = 1;
 const OTP_MAX_TRIES = 5;
-/** The code for every mobile number while SMS_OTP_BYPASS is on */
-const BYPASS_CODE = "000000";
 /** After forgot password step 2, the new password may be set for 10 minutes */
 const RESET_WINDOW_SECONDS = 10 * 60;
 const OTP_RESEND_SECONDS = 60;
@@ -142,9 +140,7 @@ async function sendCode(input: {
   appSignature?: string;
 }) {
   const { purpose, contact } = input;
-  // Temporary bypass (SMS_OTP_BYPASS): phone codes are always 000000 and nothing is texted
-  const bypass = contact.channel === "sms" && env().SMS_OTP_BYPASS;
-  const code = bypass ? BYPASS_CODE : newResetCode();
+  const code = newResetCode();
   const id = randomUUID();
   const waitSeconds = await withTransaction(async (tx) => {
     const stats = await otpSendStats(purpose, contact.destination, tx);
@@ -166,10 +162,6 @@ async function sendCode(input: {
     );
     return 0;
   });
-  if (bypass) {
-    console.info(`[otp] SMS_OTP_BYPASS: no SMS sent; ${purpose} code for ${contact.destination} is ${BYPASS_CODE}`);
-    return { ...sentAnswer(contact, waitSeconds || OTP_RESEND_SECONDS), bypass: true, code: BYPASS_CODE };
-  }
   if (waitSeconds > 0) return sentAnswer(contact, waitSeconds);
   await deliverOtp({
     channel: contact.channel,

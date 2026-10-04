@@ -289,7 +289,7 @@ export async function removePartnerFromMyList(memberId: string, partnerId: strin
 }
 
 /**
- * GET /partners/new ("New brands"): the partners that joined most recently (the day they first became
+ * GET /partners/new-brands ("New brands"): the partners that joined most recently (the day they first became
  * active), the newest first, as short items.
  */
 export async function getNewPartners(memberId: string, locale: Locale, limit: number) {

@@ -59,6 +59,8 @@ const present = (row: MemberRow, locale: Locale): Member => ({
   membershipPeriod: row.membership_period,
   membershipStart: row.membership_start,
   membershipEnd: row.membership_end,
+  /** What happened to the current membership (e.g. cancelled or upgraded by the member) */
+  membershipNote: row.membership_note,
   daysLeft: row.days_left,
   lastActiveAt: toIso(row.last_active_at),
   timeOnAppSeconds: row.app_time_seconds ?? 0,

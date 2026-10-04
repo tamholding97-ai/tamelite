@@ -59,6 +59,8 @@ const schema = z.object({
   STORAGE_DRIVER: z.preprocess(blankToUndefined, z.enum(["local"]).default("local")),
   UPLOADS_DIR: z.preprocess(blankToUndefined, z.string().trim().optional()),
   MEDIA_BASE_URL: z.preprocess(blankToUndefined, z.string().trim().url().default("http://localhost:4000/media")),
+  // The member's card QR = this address + their code (the same value as the Mobile API's MEMBER_QR_BASE_URL)
+  MEMBER_QR_BASE_URL: z.preprocess(blankToUndefined, z.string().trim().url().default("https://tamelite.com/m/")),
 });
 
 export type Env = z.infer<typeof schema>;

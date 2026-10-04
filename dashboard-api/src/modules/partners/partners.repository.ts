@@ -12,13 +12,16 @@ export interface PartnerRow {
   description_en: string;
   description_ar: string;
   status: "active" | "inactive";
+  code: string;
+  from_application: boolean;
   offer_count: number;
   branch_count: number;
   created_at: Date;
   updated_at: Date;
 }
 
-const SELECT = `SELECT p.id, p.name_en, p.name_ar, p.category_id, p.phone, p.email, p.description_en, p.description_ar, p.status, p.created_at, p.updated_at,
+const SELECT = `SELECT p.id, p.name_en, p.name_ar, p.category_id, p.phone, p.email, p.description_en, p.description_ar, p.status, p.code, p.created_at, p.updated_at,
+                       EXISTS (SELECT 1 FROM partner_applications a WHERE a.partner_id = p.id AND a.status = 'approved') AS from_application,
                        (SELECT count(*)::int FROM offers o WHERE o.partner_id = p.id AND o.status = 'active') AS offer_count,
                        (SELECT count(*)::int FROM partner_branches b WHERE b.partner_id = p.id AND b.status = 'active') AS branch_count
                 FROM partners p`;
@@ -41,7 +44,8 @@ export async function listPartners(filters: ListPartnersQuery, categoryIds: stri
   };
   if (filters.name) {
     const i = push(likePattern(filters.name));
-    where.push(`(p.name_en ILIKE $${i} OR p.name_ar ILIKE $${i})`);
+    const code = push(filters.name.trim());
+    where.push(`(p.name_en ILIKE $${i} OR p.name_ar ILIKE $${i} OR p.code = $${code})`);
   }
   if (filters.branch) {
     const i = push(likePattern(filters.branch));

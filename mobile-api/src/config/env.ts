@@ -50,16 +50,6 @@ const schema = z.object({
   // One-time codes by SMS: "twilio" sends through Twilio (TWILIO_*); "webhook" posts { to, message }
   // to SMS_WEBHOOK_URL; "log" (development only) writes them to the server log. Empty = log in
   // development, SMS unavailable in production.
-  // TEMPORARY (until SMS is set up): "true" = no SMS is sent and every code to a mobile number is
-  // 000000 (also returned in the "code sent" answer), so members can sign up / sign in by phone.
-  // Anyone could then use any number: turn it off as soon as SMS works.
-  SMS_OTP_BYPASS: z.preprocess(
-    blankToUndefined,
-    z
-      .enum(["true", "false"])
-      .default("false")
-      .transform((v) => v === "true"),
-  ),
   SMS_PROVIDER: z.preprocess(blankToUndefined, z.enum(["brevo", "twilio", "webhook", "log"]).optional()),
   // Brevo transactional SMS (SMS_PROVIDER=brevo): the API key (secret) and the sender name shown on
   // the phone (up to 11 letters / digits; it may need registering for Qatar). BREVO_API_URL only for tests.
@@ -92,6 +82,11 @@ const schema = z.object({
   STORE_URL_IOS: z.preprocess(blankToUndefined, z.string().url().optional()),
   // Public address of the uploaded pictures (the same value as the Dashboard API's MEDIA_BASE_URL)
   MEDIA_BASE_URL: z.preprocess(blankToUndefined, z.string().trim().url().default("http://localhost:4000/media")),
+  // Where uploaded files are kept: the same folder as the Dashboard API's UPLOADS_DIR (members' photos are
+  // saved there and served at MEDIA_BASE_URL). Default: uploads/ at the repo root.
+  UPLOADS_DIR: z.preprocess(blankToUndefined, z.string().trim().optional()),
+  // The member's card QR is this address + their code (a phone camera opens a page that shows nothing private)
+  MEMBER_QR_BASE_URL: z.preprocess(blankToUndefined, z.string().trim().url().default("https://tamelite.com/m/")),
   // Swagger UI / OpenAPI spec
   API_DOCS: onOff(process.env.NODE_ENV === "production" ? "off" : "on"),
 });

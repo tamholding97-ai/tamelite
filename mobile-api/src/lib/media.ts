@@ -1,7 +1,7 @@
 import { env } from "@/config/env";
 import { queryRows } from "@/lib/db";
 
-// Pictures uploaded in the dashboard (the `attachments` table). The files are served at
+// Pictures uploaded in the dashboard (the `attachments` table), and members' own photos (from the app). The files are served at
 // MEDIA_BASE_URL; each picture comes in three WebP widths. A partner's menu is a PDF or a picture.
 
 export interface Picture {
@@ -19,18 +19,18 @@ export interface MenuFile {
   url: string;
 }
 
-type OwnerType = "category" | "offer" | "partner" | "branch";
+type OwnerType = "category" | "offer" | "partner" | "branch" | "member";
 
 const mediaUrl = (key: string) => `${env().MEDIA_BASE_URL.replace(/\/$/, "")}/${key}`;
 
 /** ownerId -> { cover, logo, menu, gallery } for the active files of these owners. */
 export async function picturesFor(ownerType: OwnerType, ownerIds: string[]) {
-  const out = new Map<string, { cover: Picture | null; logo: Picture | null; menu: MenuFile | null; gallery: Picture[] }>();
-  for (const id of ownerIds) out.set(id, { cover: null, logo: null, menu: null, gallery: [] });
+  const out = new Map<string, { cover: Picture | null; logo: Picture | null; menu: MenuFile | null; gallery: Picture[]; photo: Picture | null }>();
+  for (const id of ownerIds) out.set(id, { cover: null, logo: null, menu: null, gallery: [], photo: null });
   if (ownerIds.length === 0) return out;
   const rows = await queryRows<{
     owner_id: string;
-    purpose: "cover" | "logo" | "gallery" | "menu";
+    purpose: "cover" | "logo" | "gallery" | "menu" | "photo";
     mime_type: string;
     storage_key: string;
     width: number | null;

@@ -18,6 +18,7 @@ import {
   unlikeOffer,
   type BranchRow,
   type OfferRow,
+  activeRedemptions,
 } from "./offers.repository";
 
 // Offers in the app: a category's offers (it and everything under it), one offer's details, and
@@ -103,14 +104,19 @@ async function isVisible(row: OfferRow | null, access: Access): Promise<boolean>
 }
 
 async function present(rows: OfferRow[], access: Access, locale: Locale, near: Near, detail = false, branchId: string | null = null) {
-  const [offerPictures, partnerPictures, allBranchRows] = await Promise.all([
+  const [offerPictures, partnerPictures, allBranchRows, redemptions] = await Promise.all([
     picturesFor(
       "offer",
       rows.map((r) => r.id),
     ),
     picturesFor("partner", [...new Set(rows.map((r) => r.partner_id))]),
     offerBranches(rows.map((r) => r.id)),
+    activeRedemptions(
+      access.memberId,
+      rows.map((r) => r.id),
+    ),
   ]);
+  const redeemed = new Map(redemptions.map((r) => [r.offer_id, r]));
   // Only branches in a shown category reach the app
   const branchRows = allBranchRows.filter((b) => b.category_id !== null && access.shown.get(b.category_id));
   const branchLogos = await picturesFor("branch", [...new Set(branchRows.map((b) => b.id))]);
@@ -163,6 +169,13 @@ async function present(rows: OfferRow[], access: Access, locale: Locale, near: N
        * show "Unlock Offer", which leads to the plans in `availableOn` */
       isLocked: categoryId ? access.isLocked(categoryId) : true,
       availableOn: categoryId ? access.availableOn(categoryId) : [],
+      /** The member redeemed it in the last month: show "Redeemed" and "Available again on {availableAgainAt}" */
+      isRedeemed: redeemed.has(row.id),
+      redeemedAt: redeemed.get(row.id)?.redeemed_at.toISOString() ?? null,
+      /** When it can be redeemed again (one month after redeeming); null when it can be redeemed now */
+      availableAgainAt: redeemed.get(row.id)?.available_again_at.toISOString() ?? null,
+      /** Show the "Redeem Offer" button: not locked by the plan and not redeemed in the last month */
+      canRedeem: !(categoryId ? access.isLocked(categoryId) : true) && !redeemed.has(row.id),
     };
     if (!detail) return card;
     // Details: `branches` holds every branch and its first one is the one shown, so no separate `branch`
@@ -269,6 +282,15 @@ export async function getOffers(
 }
 
 /** GET /offers/{id}: one live offer with everything about it. */
+/** For redeeming: the offer as the member sees it (with every branch it can be used at), or OFFER_NOT_FOUND. */
+export async function offerForRedeem(memberId: string, offerId: string, locale: Locale, near: Near, branchId: string | null) {
+  const row = await findOffer(memberId, offerId);
+  const access = await accessView(memberId, locale);
+  if (!(await isVisible(row, access))) throw notFound();
+  const [offer] = await present([row!], access, locale, near, true, branchId);
+  return { row: row!, offer: offer as Extract<typeof offer, { branches: unknown }> };
+}
+
 export async function getOffer(memberId: string, offerId: string, locale: Locale, near: Near = null, branchId: string | null = null) {
   const row = await findOffer(memberId, offerId);
   const access = await accessView(memberId, locale);

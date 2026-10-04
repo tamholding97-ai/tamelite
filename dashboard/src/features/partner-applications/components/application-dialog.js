@@ -17,7 +17,7 @@ import { useApproveApplication, useRejectApplication } from "../hooks/use-partne
 const TONE = { pending: "warning", approved: "success", rejected: "neutral" };
 
 /** One application: everything the business sent, and (while pending) approve or reject. */
-export function ApplicationDialog({ application: a, onClose }) {
+export function ApplicationDialog({ application, onClose }) {
   const t = useTranslations("partnerApplications");
   const tc = useTranslations("common");
   const format = useFormatter();
@@ -27,6 +27,9 @@ export function ApplicationDialog({ application: a, onClose }) {
   const [deciding, setDeciding] = useState(null); // "approve" | "reject"
   const [note, setNote] = useState("");
   const [error, setError] = useState(null);
+  // Just approved here: show what to do next instead of closing
+  const [approved, setApproved] = useState(null);
+  const a = approved ?? application;
 
   const decide = () => {
     const mutation = deciding === "approve" ? approve : reject;
@@ -34,7 +37,12 @@ export function ApplicationDialog({ application: a, onClose }) {
       { id: a.id, note: note.trim() },
       {
         onSuccess: (saved) => {
-          toast.success(t(deciding === "approve" ? "approvedToast" : "rejectedToast", { name: saved.businessName }));
+          if (deciding === "approve") {
+            setApproved(saved);
+            setDeciding(null);
+            return;
+          }
+          toast.success(t("rejectedToast", { name: saved.businessName }));
           onClose();
         },
         onError: (err) => setError(errorMessage(err)),
@@ -54,6 +62,22 @@ export function ApplicationDialog({ application: a, onClose }) {
   return (
     <Dialog open onClose={onClose} title={a.businessName} closeLabel={tc("close")} wide>
       <div className="flex flex-col gap-4">
+        {approved?.partner && (
+          <div role="status" className="border-success/40 bg-success-soft/60 rounded-xl border px-4 py-3">
+            <p className="text-ink font-semibold">{t("approvedTitle", { name: approved.businessName })}</p>
+            <p className="text-ink/80 mt-1 text-sm">{t("approvedText", { code: approved.partner.code ?? "—" })}</p>
+            <ol className="text-ink/80 mt-2 list-decimal ps-5 text-sm">
+              <li>{t("approvedSteps.pictures")}</li>
+              <li>{t("approvedSteps.branch")}</li>
+              <li>{t("approvedSteps.activate")}</li>
+              <li>{t("approvedSteps.offers")}</li>
+            </ol>
+            <Link href={`/partners/${approved.partner.id}`} className="text-brand mt-3 inline-flex items-center gap-1.5 text-sm font-semibold hover:underline">
+              <ExternalLink className="size-4" aria-hidden />
+              {t("setUpPartner")}
+            </Link>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={TONE[a.status]} dot>
             {t(`status.${a.status}`)}
@@ -83,14 +107,21 @@ export function ApplicationDialog({ application: a, onClose }) {
           {a.status !== "pending" && a.reviewNote && row(t("fields.note"), a.reviewNote)}
         </dl>
 
-        {a.status === "approved" && a.partner && (
-          <Link href={`/partners/${a.partner.id}`} className="text-brand inline-flex items-center gap-1.5 text-sm font-semibold hover:underline">
-            <ExternalLink className="size-4" aria-hidden />
-            {t("openPartner", { name: a.partner.name })}
-          </Link>
+        {a.status === "approved" && a.partner && !approved && (
+          <div className="border-line bg-brand-soft/30 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-3">
+            <span className="text-muted inline-flex items-center gap-1.5 text-sm">
+              {t("partnerCode")}
+              <span className="bg-ink/6 text-ink rounded-md px-1.5 py-0.5 font-mono text-[13px] font-semibold tracking-widest" dir="ltr">{a.partner.code ?? "—"}</span>
+            </span>
+            {!a.partner.isActive && <Badge tone="neutral">{t("partnerInactive")}</Badge>}
+            <Link href={`/partners/${a.partner.id}`} className="text-brand ms-auto inline-flex items-center gap-1.5 text-sm font-semibold hover:underline">
+              <ExternalLink className="size-4" aria-hidden />
+              {t("openPartner", { name: a.partner.name })}
+            </Link>
+          </div>
         )}
 
-        {a.status === "pending" &&
+        {a.status === "pending" && !approved &&
           (deciding ? (
             <div className="border-line bg-paper/50 flex flex-col gap-3 rounded-lg border p-4">
               <p className="text-ink text-sm font-medium">{t(deciding === "approve" ? "approveExplain" : "rejectExplain")}</p>

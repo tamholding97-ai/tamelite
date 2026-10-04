@@ -20,6 +20,11 @@ export function MembershipCell({ member }) {
     <div className="text-[13px] leading-snug">
       <p className="font-medium">{periodName(period)}</p>
       <p className="whitespace-nowrap text-muted">{t("since", { start: format.dateTime(toDate(start), dayFormat) })}</p>
+      {member.membershipNote && (
+        <p className="text-warning max-w-56 truncate text-xs" title={member.membershipNote}>
+          {member.membershipNote}
+        </p>
+      )}
     </div>
   );
 }

@@ -15,7 +15,9 @@ import { lockMemberCredentials, lockMemberPlan, revokeMemberSessions, setMemberP
 import { chooseCard } from "@/modules/auth/auth.service";
 import type { AuthMember } from "@/modules/auth/auth.types";
 import { deactivateMemberDevices } from "@/modules/devices/devices.repository";
+import { memberPhoto } from "./member-photo";
 import type { Profile, ProfileRow } from "./profile.types";
+import { formatCardNumber } from "@/lib/card-number";
 
 export function presentProfile(row: ProfileRow, locale: Locale): Profile {
   return {
@@ -30,7 +32,10 @@ export function presentProfile(row: ProfileRow, locale: Locale): Profile {
     source: row.source,
     sourceLabel: label("source", row.source, locale),
     card: {
+      /** 12 digits, e.g. "901000000017" */
       number: row.card_number,
+      /** As printed on the card: "9010 0000 0017" */
+      numberDisplay: formatCardNumber(row.card_number),
       type: row.plan
         ? { key: row.plan, name: row.card_type_name_en ? localized(row as unknown as Record<string, unknown>, "card_type_name", locale) : row.plan }
         : null,
@@ -59,7 +64,8 @@ export function presentProfile(row: ProfileRow, locale: Locale): Profile {
 export async function getProfile(memberId: string, locale: Locale, q?: Queryable) {
   const row = await findProfileRow(memberId, q);
   if (!row) throw new AppError("MEMBER_NOT_FOUND", "Member not found");
-  return presentProfile(row, locale);
+  /** The member's photo ({ small, medium, large } URLs), printed on their card; null when not added */
+  return { ...presentProfile(row, locale), photo: await memberPhoto(memberId) };
 }
 
 const phoneTaken = () => new AppError("PHONE_ALREADY_EXISTS", "An account with this mobile number already exists");

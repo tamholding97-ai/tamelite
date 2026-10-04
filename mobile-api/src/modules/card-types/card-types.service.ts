@@ -1,5 +1,6 @@
 import type { Locale } from "@/config/constants";
 import { queryRows } from "@/lib/db";
+import { loadTree } from "@/modules/categories/categories.service";
 import { localized } from "@/lib/locale";
 
 interface CardTypeRow {
@@ -100,29 +101,67 @@ export async function listCardTypes(locale: Locale, { paidOnly = false } = {}) {
 }
 
 /**
- * Subscription plans: the memberships a member can buy (active paid card types; the Free card isn't
- * a plan), in the request's language — the same list as the dashboard's Subscription Plans, with
- * the dashboard's field names. For the "choose your membership" screen after sign-up.
+ * Subscription plans: every card type a member can have (the Free card too, `isFree: true`), in the
+ * request's language, with everything the "choose / compare memberships" screens show: prices per
+ * period, its benefits, the main categories it opens, and how long an offer stays blocked after use.
  */
 export async function listSubscriptionPlans(locale: Locale) {
-  const cards = await listCardTypes(locale, { paidOnly: true });
-  return cards.map((card) => ({
-    key: card.key,
-    name: card.name,
-    tagline: card.tagline,
-    description: card.description,
-    icon: card.icon,
-    cardColor: card.color,
-    isPopular: card.isPopular,
-    fromPrice: card.fromPrice,
-    prices: card.periods.map((p) => ({
-      periodKey: p.key,
-      periodName: p.label,
-      months: p.months,
-      price: p.price,
-      discountPercent: p.discountPercent,
-      finalPrice: p.finalPrice,
-    })),
-    benefits: card.benefits,
-  }));
+  const [cards, tree, rules] = await Promise.all([
+    listCardTypes(locale),
+    loadTree(),
+    queryRows<{ card_type_key: string; block_amount: number; block_unit: string }>(`SELECT card_type_key, block_amount, block_unit FROM redemption_rules`),
+  ]);
+  const mains = tree.rows.filter((r) => !r.parent_id && tree.shown.get(r.id));
+  const rule = new Map(rules.map((r) => [r.card_type_key, r]));
+  return cards.map((card) => {
+    const block = rule.get(card.key);
+    const amount = block?.block_amount ?? 1;
+    const unit = block?.block_unit ?? "month";
+    return {
+      key: card.key,
+      name: card.name,
+      tagline: card.tagline,
+      description: card.description,
+      icon: card.icon,
+      cardColor: card.color,
+      isPopular: card.isPopular,
+      /** The Free card: nothing to pay, no period */
+      isFree: card.isFree,
+      fromPrice: card.fromPrice,
+      prices: card.periods.map((p) => ({
+        periodKey: p.key,
+        periodName: p.label,
+        months: p.months,
+        price: p.price,
+        discountPercent: p.discountPercent,
+        finalPrice: p.finalPrice,
+      })),
+      /** What the card includes: [{ icon, title, detail }] (set in the dashboard, Subscription Plans) */
+      benefits: card.benefits,
+      benefitCount: card.benefits.length,
+      /** The main categories this card opens (offers in others are locked) */
+      categories: mains
+        .filter((c) => (tree.effective.get(c.id) ?? []).includes(card.key))
+        .map((c) => ({ id: c.id, name: localized(c as unknown as Record<string, unknown>, "name", locale), iconSvg: c.icon_svg })),
+      /** After using an offer, the same offer can be used again after this long (0 = straight away) */
+      offerBlockAmount: amount,
+      offerBlockUnit: unit,
+      offerBlockText: blockText(amount, unit, locale),
+    };
+  });
+}
+
+const UNITS: Record<string, { en: [string, string]; ar: [string, string] }> = {
+  day: { en: ["day", "days"], ar: ["يوم", "أيام"] },
+  week: { en: ["week", "weeks"], ar: ["أسبوع", "أسابيع"] },
+  month: { en: ["month", "months"], ar: ["شهر", "أشهر"] },
+  year: { en: ["year", "years"], ar: ["سنة", "سنوات"] },
+};
+
+/** "Each offer once every 1 month" / "Offers can be used again straight away" */
+function blockText(amount: number, unit: string, locale: Locale) {
+  const u = UNITS[unit] ?? UNITS.month;
+  if (amount === 0) return locale === "ar" ? "يمكن استخدام العروض مجددًا فورًا" : "Offers can be used again straight away";
+  const word = (locale === "ar" ? u.ar : u.en)[amount === 1 ? 0 : 1];
+  return locale === "ar" ? `كل عرض مرة واحدة كل ${amount} ${word}` : `Each offer once every ${amount} ${word}`;
 }

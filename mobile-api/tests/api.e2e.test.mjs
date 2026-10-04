@@ -293,12 +293,12 @@ describe("register", () => {
     assert.equal(auth.tokenType, "Bearer");
     assert.ok(auth.accessToken && auth.refreshToken);
     assert.equal(auth.expiresIn, 900);
-    assert.ok(Date.parse(auth.refreshTokenExpiresAt) > Date.now() + 29 * 86_400_000);
+    assert.ok(Date.parse(auth.refreshTokenExpiresAt) > Date.now() + 6 * 86_400_000); // REFRESH_TOKEN_DAYS (7 by default)
     assert.equal(auth.mustChangePassword, false);
     assert.equal(auth.member.email, m.email);
     assert.equal(auth.member.status, "active");
     assert.equal(auth.member.source, "mobile_app");
-    assert.match(auth.member.card.number, /^TE\d{9}$/);
+    assert.match(auth.member.card.number, /^90\d{10}$/);
     assert.equal(auth.member.card.type.key, CARD);
     assert.equal(auth.member.membership.period, "none", "free cards have no period");
     assert.equal(auth.member.membership.periodLabel, "No period");
@@ -1703,7 +1703,7 @@ describe("category pages, offers and My List", { skip: !DATABASE_URL && "set TES
     assert.ok(byName.offers.items.some((o) => o.id === live));
     assert.deepEqual(
       Object.keys(byName.offers.items[0]).sort(),
-      ["branchId", "branchName", "currency", "distanceKm", "id", "image", "isLiked", "isLocked", "logo", "offerPrice", "originalPrice", "partnerId", "partnerName", "savings", "title"],
+      ["availableAgainAt", "branchId", "branchName", "currency", "distanceKm", "id", "image", "isLiked", "isLocked", "isRedeemed", "logo", "offerPrice", "originalPrice", "partnerId", "partnerName", "savings", "title"],
     );
     assert.ok(byName.offers.items.length <= 3 && byName.total >= 3);
     const byCategory = (await call("GET", `/api/v1/search?q=${encodeURIComponent(`Sushi ${stamp}`)}`, { token })).body.data;
@@ -1810,12 +1810,18 @@ describe("category pages, offers and My List", { skip: !DATABASE_URL && "set TES
 });
 
 describe("subscription plans", () => {
-  test("the paid memberships to buy, without the Free card, in the app's language", async () => {
+  test("every card type (Free too) with prices, benefits, the categories it opens and the offer block, in the app's language", async () => {
     const res = await call("GET", "/api/v1/subscription-plans");
     assert.equal(res.status, 200, JSON.stringify(res.body));
     const keys = res.body.data.map((p) => p.key);
     assert.ok(keys.includes("premium") && keys.includes("vip"), keys.join(","));
-    assert.ok(!keys.includes("free"), "the Free card isn't a plan");
+    const free = res.body.data.find((p) => p.key === "free");
+    assert.deepEqual([free.isFree, free.prices, free.fromPrice], [true, [], 0]);
+    for (const plan of res.body.data) {
+      assert.ok(Array.isArray(plan.benefits) && Array.isArray(plan.categories), plan.key);
+      assert.equal(plan.benefitCount, plan.benefits.length);
+      assert.ok(Number.isInteger(plan.offerBlockAmount) && plan.offerBlockUnit && plan.offerBlockText, plan.key);
+    }
     const premium = res.body.data.find((p) => p.key === "premium");
     const year = premium.prices.find((p) => p.periodKey === "1_year");
     assert.equal(year.months, 12);
@@ -1835,7 +1841,7 @@ describe("sign up on the Free card, then choose a membership (or skip)", () => {
     assert.equal(me.card.type.key, "free");
     assert.equal(me.membership.period, "none");
     assert.equal(me.membership.endDate, null);
-    assert.match(me.card.number, /^TE\d{9}$/);
+    assert.match(me.card.number, /^90\d{10}$/);
     const token = m.auth.accessToken;
     const url = "/api/v1/profile/membership";
 
@@ -2049,9 +2055,17 @@ describe("notification settings and partner applications", () => {
       website: "",
       about: "Boat trips around Doha",
     };
+    const mailsBefore = emailCount("sara@vela.qa");
     const sent = await call("POST", "/api/v1/partner-applications", { token, body });
     assert.equal(sent.status, 201, JSON.stringify(sent.body));
     assert.equal(sent.body.data.status, "pending");
+    // "We've received your application" goes to the contact email (English and Arabic)
+    for (let i = 0; i < 50 && emailCount("sara@vela.qa") === mailsBefore; i++) await new Promise((r) => setTimeout(r, 100));
+    const mail = inbox.filter((m) => m.to === "sara@vela.qa").at(-1).raw.replace(/=\r?\n/g, "");
+    assert.equal(emailCount("sara@vela.qa"), mailsBefore + 1);
+    for (const part of ["Hello Sara Ali,", "Vela Doha Marine", "What happens next", "Kind regards,", sent.body.data.id.slice(0, 8).toUpperCase()]) {
+      assert.ok(mail.includes(part), `the email has "${part}"`);
+    }
     const mine = (await call("GET", "/api/v1/partner-applications", { token })).body.data.items;
     assert.deepEqual([mine[0].id, mine[0].businessName, mine[0].status, mine[0].decidedAt], [sent.body.data.id, "Vela Doha Marine", "pending", null]);
     if (DATABASE_URL) {
@@ -2121,15 +2135,347 @@ describe("help & support, trending categories and new brands", () => {
       expectError(await call("GET", "/api/v1/categories/trending"), 401, "AUTH_REQUIRED");
 
       // New brands: the newest partner first, short items
-      const brands = (await call("GET", "/api/v1/partners/new?limit=5", { token })).body.data.items;
+      const brands = (await call("GET", "/api/v1/partners/new-brands?limit=5", { token })).body.data.items;
       assert.ok(brands.length <= 5);
       assert.deepEqual([brands[0].id, brands[0].name, brands[0].isNew, brands[0].offerCount, brands[0].branchCount, brands[0].isLiked], [partner, `Newest ${stamp}`, true, 2, 2, false]);
       assert.ok(Date.parse(brands[0].joinedAt) >= Date.parse(brands[1]?.joinedAt ?? 0));
       await sql(`UPDATE partners SET status = 'inactive' WHERE id = $1`, [partner]);
-      assert.ok(!(await call("GET", "/api/v1/partners/new", { token })).body.data.items.some((p) => p.id === partner), "inactive partners aren't listed");
+      assert.ok(!(await call("GET", "/api/v1/partners/new-brands", { token })).body.data.items.some((p) => p.id === partner), "inactive partners aren't listed");
     } finally {
       await sql(`UPDATE trending_category_settings SET mode = 'auto' WHERE category_id = ANY($1)`, [[pin, hot]]);
       await sql(`UPDATE partners SET status = 'inactive' WHERE id = $1`, [partner]);
     }
+  });
+});
+
+describe("redeeming offers by QR (partner app)", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, () => {
+  // A partner with two branches and two offers, and a staff account for it
+  async function setup() {
+    const stamp = unique();
+    const one = async (text, values) => (await sql(text, values))[0].id;
+    const category = await one(`INSERT INTO categories (name_en, name_ar) VALUES ($1, $1) RETURNING id`, [`Cafes ${stamp}`]);
+    const partner = await one(`INSERT INTO partners (name_en, name_ar, category_id) VALUES ($1, $1, $2) RETURNING id`, [`Beans ${stamp}`, category]);
+    const branch = (name, lat, lng) =>
+      one(`INSERT INTO partner_branches (partner_id, name_en, name_ar, latitude, longitude, category_id) VALUES ($1, $2, $2, $3, $4, $5) RETURNING id`, [partner, name, lat, lng, category]);
+    const pearl = await branch("Pearl", 25.3705, 51.5512);
+    const souq = await branch("Souq", 25.2867, 51.5333);
+    const offer = (title) =>
+      one(`INSERT INTO offers (partner_id, title_en, title_ar, original_price, offer_price, all_branches) VALUES ($1, $2, $2, 50, 30, true) RETURNING id`, [partner, title]);
+    const latte = await offer(`Latte ${stamp}`);
+    const cake = await offer(`Cake ${stamp}`);
+    const { default: bcrypt } = await import("bcryptjs");
+    const email = `cashier.${stamp}@beans.qa`;
+    const password = "Cashier#2026";
+    const staffId = await one(`INSERT INTO partner_users (partner_id, name, email, password_hash) VALUES ($1, 'Cashier One', $2, $3) RETURNING id`, [
+      partner,
+      email,
+      await bcrypt.hash(password, 4),
+    ]);
+    return { stamp, category, partner, pearl, souq, latte, cake, email, password, staffId, one };
+  }
+  const partnerAppHeaders = { "X-Device-Id": "till-1", "X-Platform": "android", "X-App-Version": "1.0.0" };
+  const m = (method, path, opts = {}) => call(method, `/api/v1/partner-app${path}`, { ...opts, headers: { ...partnerAppHeaders, ...(opts.headers ?? {}) } });
+
+  test("staff sign in with their own tokens: refresh rotates, a reused one ends the sign-in; member tokens don't work", async () => {
+    const s = await setup();
+    expectError(await m("POST", "/auth/login", { body: { email: s.email, password: "wrong" } }), 400, "INVALID_CREDENTIALS");
+    const login = await m("POST", "/auth/login", { body: { email: s.email.toUpperCase(), password: s.password } });
+    assert.equal(login.status, 200, JSON.stringify(login.body));
+    const auth = login.body.data;
+    assert.deepEqual([auth.user.partnerId, auth.user.branchId, auth.tokenType], [s.partner, null, "Bearer"]);
+    assert.equal((await m("GET", "/me", { token: auth.accessToken })).body.data.id, s.staffId);
+    // Not tied to a branch: the app asks which one
+    assert.deepEqual((await m("GET", "/branches", { token: auth.accessToken })).body.data.items.map((b) => b.id).sort(), [s.pearl, s.souq].sort());
+    // A member's token isn't a partner app token, and the other way round
+    const member = await registerMember({ phone: null });
+    assert.equal((await m("GET", "/me", { token: member.auth.accessToken })).status, 401);
+    assert.equal((await call("GET", "/api/v1/profile", { token: auth.accessToken })).status, 401);
+    // Refresh rotates; the old one used again ends the sign-in
+    const next = (await m("POST", "/auth/refresh", { body: { refreshToken: auth.refreshToken } })).body.data;
+    assert.ok(next.refreshToken && next.refreshToken !== auth.refreshToken);
+    expectError(await m("POST", "/auth/refresh", { body: { refreshToken: auth.refreshToken } }), 401, "TOKEN_INVALID");
+    expectError(await m("POST", "/auth/refresh", { body: { refreshToken: next.refreshToken } }), 401, "TOKEN_INVALID");
+    // Switched off: signed out at once
+    await sql(`UPDATE partner_users SET status = 'inactive' WHERE id = $1`, [s.staffId]);
+    expectError(await m("POST", "/auth/login", { body: { email: s.email, password: s.password } }), 400, "PARTNER_USER_INACTIVE");
+    assert.equal((await m("GET", "/me", { token: next.accessToken })).status, 401);
+    const [signIns] = await sql(`SELECT count(*)::int AS n FROM partner_user_sign_ins WHERE partner_user_id = $1`, [s.staffId]);
+    assert.equal(signIns.n, 3, "every sign-in attempt is kept");
+  });
+
+  test("the app QR: claim, scan, confirm once; blocked for the card type's time; every scan kept", async () => {
+    const s = await setup();
+    const member = await registerMember({ phone: null });
+    const token = member.auth.accessToken;
+    const staff = (await m("POST", "/auth/login", { body: { email: s.email, password: s.password } })).body.data.accessToken;
+    // Two branches: the member says where (the QR carries it)
+    expectError(await call("POST", `/api/v1/offers/${s.latte}/claim`, { token, body: {} }), 400, "BRANCH_REQUIRED");
+    const claim = (await call("POST", `/api/v1/offers/${s.latte}/claim`, { token, body: { branchId: s.souq } })).body.data;
+    assert.deepEqual([claim.branchId, claim.branchName, claim.offerId, claim.savings], [s.souq, "Souq", s.latte, 20]);
+    assert.match(claim.qr, /^TAMELITE-R:[0-9a-f-]{36}$/);
+    assert.equal(claim.expiresInSeconds, 300);
+    assert.equal((await call("GET", `/api/v1/offers/claims/${claim.idempotencyKey}`, { token })).body.data.status, "pending");
+
+    // First Card or App; for App the QR carries the branch (no dropdown)
+    expectError(await m("POST", "/scan", { token: staff, body: { qr: claim.qr } }), 400, "VALIDATION_ERROR");
+    expectError(await m("POST", "/scan", { token: staff, body: { mode: "app", branchId: s.pearl, qr: claim.qr } }), 400, "QR_OTHER_BRANCH");
+    const wrongMode = await m("POST", "/scan", { token: staff, body: { mode: "card", branchId: s.pearl, qr: claim.qr } });
+    expectError(wrongMode, 400, "WRONG_QR_TYPE");
+    assert.match(wrongMode.body.message, /choose App/);
+    expectError(await m("POST", "/scan", { token: staff, body: { mode: "app", qr: "hello", branchId: s.pearl } }), 400, "INVALID_QR");
+    const scan = await m("POST", "/scan", { token: staff, body: { mode: "app", qr: claim.qr } });
+    assert.equal(scan.status, 200, JSON.stringify(scan.body));
+    const d = scan.body.data;
+    assert.deepEqual([d.mode, d.offer.id, d.branchId, d.branchName, d.memberName, d.memberPhoto], ["app", s.latte, s.souq, "Souq", "App Member", null]);
+
+    // Confirmed twice at the same moment: redeemed once
+    const [a, b] = await Promise.all([
+      m("POST", "/redeem", { token: staff, body: { scanId: scan.body.data.scanId } }),
+      m("POST", "/redeem", { token: staff, body: { scanId: scan.body.data.scanId } }),
+    ]);
+    const done = [a, b].find((r) => r.status === 200);
+    const refused = [a, b].find((r) => r.status !== 200);
+    assert.ok(done && refused, JSON.stringify([a.body, b.body]));
+    expectError(refused, 400, "SCAN_ALREADY_USED");
+    const r = done.body.data;
+    assert.deepEqual([r.source, r.offerId, r.branchId, r.scannedBy, r.savings], ["app_qr", s.latte, s.souq, "Cashier One", 20]);
+
+    // The app sees it; the same QR can't be used again; the offer is blocked (1 month by default)
+    const status = (await call("GET", `/api/v1/offers/claims/${claim.idempotencyKey}`, { token })).body.data;
+    assert.deepEqual([status.status, status.redemption.id], ["redeemed", r.id]);
+    expectError(await m("POST", "/scan", { token: staff, body: { mode: "app", qr: claim.qr } }), 400, "CLAIM_ALREADY_USED");
+    const page = (await call("GET", `/api/v1/offers/${s.latte}`, { token })).body.data;
+    assert.deepEqual([page.isRedeemed, page.canRedeem], [true, false]);
+    const month = Date.parse(r.availableAgainAt) - Date.parse(r.redeemedAt);
+    assert.ok(month >= 28 * 86_400_000 && month <= 31 * 86_400_000, "1 month by default");
+    expectError(await call("POST", `/api/v1/offers/${s.latte}/claim`, { token, body: { branchId: s.pearl } }), 400, "OFFER_ALREADY_REDEEMED");
+
+    // The block follows the member's card type (Redemption Rules): 3 days for Free, from now on
+    const [plan] = await sql(`SELECT plan FROM members WHERE id = $1`, [member.auth.member.id]);
+    await sql(`UPDATE redemption_rules SET block_amount = 3, block_unit = 'day' WHERE card_type_key = $1`, [plan.plan]);
+    try {
+      const c2 = (await call("POST", `/api/v1/offers/${s.cake}/claim`, { token, body: { branchId: s.pearl } })).body.data;
+      const scan2 = (await m("POST", "/scan", { token: staff, body: { mode: "app", qr: c2.qr } })).body.data;
+      const r2 = (await m("POST", "/redeem", { token: staff, body: { scanId: scan2.scanId } })).body.data;
+      assert.equal(Date.parse(r2.availableAgainAt) - Date.parse(r2.redeemedAt), 3 * 86_400_000);
+    } finally {
+      await sql(`UPDATE redemption_rules SET block_amount = 1, block_unit = 'month' WHERE card_type_key = $1`, [plan.plan]);
+    }
+
+    // A QR that timed out, and another partner's staff
+    const other = await registerMember({ phone: null });
+    const late = (await call("POST", `/api/v1/offers/${s.latte}/claim`, { token: other.auth.accessToken, body: { branchId: s.pearl } })).body.data;
+    await sql(`UPDATE offer_redemptions SET expires_at = now() - interval '1 second' WHERE idempotency_key = $1`, [late.idempotencyKey]);
+    expectError(await m("POST", "/scan", { token: staff, body: { mode: "app", qr: late.qr } }), 400, "CLAIM_EXPIRED");
+    const elsewhere = await setup();
+    const otherStaff = (await m("POST", "/auth/login", { body: { email: elsewhere.email, password: elsewhere.password } })).body.data.accessToken;
+    const fresh = (await call("POST", `/api/v1/offers/${s.latte}/claim`, { token: other.auth.accessToken, body: { branchId: s.pearl } })).body.data;
+    expectError(await m("POST", "/scan", { token: otherStaff, body: { mode: "app", qr: fresh.qr } }), 400, "QR_OTHER_PARTNER");
+
+    // Every scan is kept with its result
+    const results = (await sql(`SELECT result FROM qr_scans WHERE partner_user_id = $1 ORDER BY scanned_at`, [s.staffId])).map((x) => x.result);
+    assert.deepEqual(results, ["other_branch", "wrong_mode", "invalid_qr", "ok", "claim_used", "ok", "claim_expired"]);
+    const history = (await m("GET", "/redemptions", { token: staff })).body.data;
+    assert.deepEqual([history.total, history.summary.redemptions, history.summary.membersSaved, history.summary.today], [2, 2, 40, 2]);
+    // One branch only
+    const atSouq = (await m("GET", `/redemptions?branchId=${s.souq}`, { token: staff })).body.data;
+    assert.deepEqual([atSouq.total, atSouq.items[0].branchId, atSouq.summary.today], [1, s.souq, 1]);
+    const atPearl = (await m("GET", `/redemptions?branchId=${s.pearl}`, { token: staff })).body.data;
+    assert.deepEqual([atPearl.total, atPearl.items[0].offerId], [1, s.cake]);
+    const notOurs = await m("GET", `/redemptions?branchId=${elsewhere.pearl}`, { token: staff });
+    assert.deepEqual([notOurs.body.success, notOurs.body.code], [false, "BRANCH_NOT_FOUND"]);
+  });
+
+  test("the card QR: the member's own QR, the staff pick the offer; a replaced card stops working", async () => {
+    const s = await setup();
+    const member = await registerMember({ phone: null });
+    const token = member.auth.accessToken;
+    const card = (await call("GET", "/api/v1/profile/card-qr", { token })).body.data;
+    assert.match(card.qr, /^https:\/\/tamelite\.com\/m\/[0-9a-f]{32}$/);
+    // Tied to the Pearl branch: no need to say which
+    await sql(`UPDATE partner_users SET branch_id = $2 WHERE id = $1`, [s.staffId, s.pearl]);
+    const staff = (await m("POST", "/auth/login", { body: { email: s.email, password: s.password } })).body.data.accessToken;
+
+    // Tied to Pearl: another branch is refused
+    expectError(await m("POST", "/scan", { token: staff, body: { mode: "card", branchId: s.souq, qr: card.qr } }), 400, "BRANCH_NOT_FOUND");
+    const scan = (await m("POST", "/scan", { token: staff, body: { mode: "card", branchId: s.pearl, qr: card.qr } })).body.data;
+    assert.deepEqual([scan.mode, scan.branchId, scan.cardNumber], ["card", s.pearl, card.cardNumber]);
+    assert.deepEqual(scan.offers.map((o) => [o.id, o.canRedeem]).sort(), [[s.latte, true], [s.cake, true]].sort());
+    expectError(await m("POST", "/redeem", { token: staff, body: { scanId: scan.scanId } }), 400, "OFFER_REQUIRED");
+    const r = (await m("POST", "/redeem", { token: staff, body: { scanId: scan.scanId, offerId: s.cake } })).body.data;
+    assert.deepEqual([r.source, r.offerId, r.branchId, r.cardNumber], ["card_qr", s.cake, s.pearl, card.cardNumber]);
+    // Scanned again: the used offer shows as used
+    const again = (await m("POST", "/scan", { token: staff, body: { mode: "card", branchId: s.pearl, qr: card.qr.split("/").pop() } })).body.data;
+    const cake = again.offers.find((o) => o.id === s.cake);
+    assert.deepEqual([cake.canRedeem, cake.isRedeemed, typeof cake.availableAgainAt], [false, true, "string"]);
+    expectError(await m("POST", "/redeem", { token: staff, body: { scanId: again.scanId, offerId: s.cake } }), 400, "OFFER_ALREADY_REDEEMED");
+    const [row] = await sql(`SELECT source, partner_user_id, scan_id, member_id, savings::int FROM offer_redemptions WHERE id = $1`, [r.id]);
+    assert.deepEqual([row.source, row.partner_user_id, row.scan_id, row.member_id, row.savings], ["card_qr", s.staffId, scan.scanId, member.auth.member.id, 20]);
+
+    // Lost card: a new QR; the old one is refused (and kept)
+    await sql(`UPDATE member_qr_codes SET status = 'replaced', replaced_at = now() WHERE member_id = $1 AND status = 'active'`, [member.auth.member.id]);
+    await sql(`INSERT INTO member_qr_codes (member_id) VALUES ($1)`, [member.auth.member.id]);
+    expectError(await m("POST", "/scan", { token: staff, body: { mode: "card", branchId: s.pearl, qr: card.qr } }), 400, "QR_REPLACED");
+    const renewed = (await call("GET", "/api/v1/profile/card-qr", { token })).body.data;
+    assert.notEqual(renewed.qr, card.qr);
+    assert.equal((await m("POST", "/scan", { token: staff, body: { mode: "card", branchId: s.pearl, qr: renewed.qr } })).status, 200);
+  });
+  test("one scan at a time per QR: another phone is refused while it's in progress; same phone resumes; cancel frees it", async () => {
+    const s = await setup();
+    const member = await registerMember({ phone: null });
+    const token = member.auth.accessToken;
+    const staff = (await m("POST", "/auth/login", { body: { email: s.email, password: s.password } })).body.data.accessToken;
+    const phone = (id) => ({ ...partnerAppHeaders, "X-Device-Id": id });
+    const modeOf = (qr) => (qr.startsWith("TAMELITE-R:") ? "app" : "card");
+    const scanOn = (id, qr, branchId = s.pearl) => call("POST", "/api/v1/partner-app/scan", { token: staff, body: { mode: modeOf(qr), qr, branchId }, headers: phone(id) });
+    const claim = (await call("POST", `/api/v1/offers/${s.latte}/claim`, { token, body: { branchId: s.pearl } })).body.data;
+
+    // No device id: refused
+    expectError(await call("POST", "/api/v1/partner-app/scan", { token: staff, body: { mode: "app", qr: claim.qr, branchId: s.pearl } }), 400, "INVALID_DEVICE_HEADERS");
+    // Two phones at the same moment: one gets it, the other is told it's in use
+    const [a, b] = await Promise.all([scanOn("till-a", claim.qr), scanOn("till-b", claim.qr)]);
+    const won = [a, b].find((r) => r.status === 200);
+    const lost = [a, b].find((r) => r.status !== 200);
+    assert.ok(won && lost, JSON.stringify([a.body, b.body]));
+    expectError(lost, 400, "QR_IN_USE");
+    assert.match(lost.body.message, /being scanned at Pearl/);
+    const winner = won === a ? "till-a" : "till-b";
+    const other = winner === "till-a" ? "till-b" : "till-a";
+    // The member's app sees it's being scanned
+    assert.equal((await call("GET", `/api/v1/offers/claims/${claim.idempotencyKey}`, { token })).body.data.status, "scanned");
+    // The same phone scanning again gets the same scan back
+    const again = (await scanOn(winner, claim.qr)).body.data;
+    assert.deepEqual([again.scanId, again.resumed], [won.body.data.scanId, true]);
+    // Only the phone that scanned can confirm or cancel
+    expectError(await call("POST", "/api/v1/partner-app/redeem", { token: staff, body: { scanId: again.scanId }, headers: phone(other) }), 400, "SCAN_NOT_FOUND");
+    expectError(await call("POST", `/api/v1/partner-app/scans/${again.scanId}/cancel`, { token: staff, headers: phone(other) }), 400, "SCAN_NOT_FOUND");
+    // Cancel frees the QR for the other phone; the cancelled scan can't be confirmed
+    assert.equal((await call("POST", `/api/v1/partner-app/scans/${again.scanId}/cancel`, { token: staff, headers: phone(winner) })).body.data.cancelled, true);
+    expectError(await call("POST", "/api/v1/partner-app/redeem", { token: staff, body: { scanId: again.scanId }, headers: phone(winner) }), 400, "SCAN_CANCELLED");
+    const taken = (await scanOn(other, claim.qr)).body.data;
+    assert.equal(taken.resumed, false);
+    const done = await call("POST", "/api/v1/partner-app/redeem", { token: staff, body: { scanId: taken.scanId }, headers: phone(other) });
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+    expectError(await scanOn(winner, claim.qr), 400, "CLAIM_ALREADY_USED");
+
+    // The card QR too, and an expired scan frees it by itself
+    const card = (await call("GET", "/api/v1/profile/card-qr", { token })).body.data;
+    const first = (await scanOn("till-a", card.qr)).body.data;
+    expectError(await scanOn("till-b", card.qr), 400, "QR_IN_USE");
+    await sql(`UPDATE qr_scans SET expires_at = now() - interval '1 second' WHERE id = $1`, [first.scanId]);
+    assert.equal((await scanOn("till-b", card.qr)).status, 200);
+    const results = (await sql(`SELECT result, count(*)::int AS n FROM qr_scans WHERE partner_user_id = $1 GROUP BY result`, [s.staffId])).reduce((o, r) => ({ ...o, [r.result]: r.n }), {});
+    assert.equal(results.qr_in_use, 2, "refused scans are kept");
+  });
+});
+
+describe("search one kind only", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, () => {
+  test("type = categories | subcategories | partners | branches | offers, in pages; none = everything", async () => {
+    const member = await registerMember({ phone: null });
+    const token = member.auth.accessToken;
+    const stamp = unique();
+    const one = async (text, values) => (await sql(text, values))[0].id;
+    const main = await one(`INSERT INTO categories (name_en, name_ar) VALUES ($1, $1) RETURNING id`, [`Zorb ${stamp}`]);
+    const sub = await one(`INSERT INTO categories (parent_id, name_en, name_ar) VALUES ($1, $2, $2) RETURNING id`, [main, `Zorb Kids ${stamp}`]);
+    const partner = await one(`INSERT INTO partners (name_en, name_ar, category_id) VALUES ($1, $1, $2) RETURNING id`, [`Zorb Park ${stamp}`, main]);
+    const branch = await one(`INSERT INTO partner_branches (partner_id, name_en, name_ar, category_id) VALUES ($1, $2, $2, $3) RETURNING id`, [partner, `Zorb Bay ${stamp}`, sub]);
+    const offer = await one(`INSERT INTO offers (partner_id, title_en, title_ar, all_branches) VALUES ($1, $2, $2, true) RETURNING id`, [partner, `Zorb ride ${stamp}`]);
+    const q = encodeURIComponent(`zorb ${stamp}`.split(" ")[0] + " " + stamp);
+    const find = (type, extra = "") => call("GET", `/api/v1/search?q=${encodeURIComponent(stamp)}${type ? `&type=${type}` : ""}${extra}`, { token });
+    const ids = async (type) => (await find(type)).body.data.items.map((i) => i.id);
+    assert.deepEqual(await ids("categories"), [main]);
+    assert.deepEqual(await ids("subcategories"), [sub]);
+    assert.deepEqual(await ids("partners"), [partner]);
+    assert.deepEqual(await ids("branches"), [branch]);
+    assert.deepEqual(await ids("offers"), [offer]);
+    const paged = (await find("categories", "&page=1&pageSize=1")).body.data;
+    assert.deepEqual([paged.type, paged.page, paged.pageSize, paged.total, paged.hasMore], ["categories", 1, 1, 1, false]);
+    const everything = (await find("")).body.data;
+    assert.deepEqual([everything.categories.total, everything.partners.total, everything.branches.total, everything.offers.total], [2, 1, 1, 1]);
+    const bad = await find("malls");
+    assert.deepEqual([bad.status, bad.body.success, bad.body.code], [200, false, "VALIDATION_ERROR"]);
+    assert.ok(q);
+  });
+});
+
+describe("cancel and upgrade the membership", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, () => {
+  test("upgrade to a higher card from today; never down; cancel goes back to Free with a note (kept)", async () => {
+    const m = await registerMember({ phone: null });
+    const token = m.auth.accessToken;
+    const stamp = unique();
+    // Two paid cards: Silver (QAR 50 / month) and Gold (QAR 120 / month), 1 month and 1 year
+    const card = async (name, monthly) => {
+      const key = `${name.toLowerCase()}-${stamp}`;
+      await sql(`INSERT INTO card_types (key, name_en, name_ar, price, is_free, is_active) VALUES ($1, $2, $2, $3, false, true)`, [key, `${name} ${stamp}`, monthly]);
+      await sql(
+        `INSERT INTO card_type_prices (card_type_key, period_key, price) VALUES ($1, '1_month', $2), ($1, '1_year', $3)`,
+        [key, monthly, monthly * 10],
+      );
+      return key;
+    };
+    const silver = await card("Silver", 50);
+    const gold = await card("Gold", 120);
+    try {
+      expectError(await call("POST", "/api/v1/profile/membership/cancel", { token, body: { confirm: true } }), 400, "NO_MEMBERSHIP_TO_CANCEL");
+      await call("POST", "/api/v1/profile/membership", { token, body: { cardType: gold, membershipPeriod: "1_month" } });
+      // Gold -> Silver is not an upgrade
+      expectError(await call("POST", "/api/v1/profile/membership/upgrade", { token, body: { cardType: silver } }), 400, "NOT_AN_UPGRADE");
+      expectError(await call("POST", "/api/v1/profile/membership/upgrade", { token, body: { cardType: gold } }), 400, "ALREADY_ON_THIS_CARD");
+      await sql(`UPDATE members SET plan = $2 WHERE id = $1`, [m.auth.member.id, silver]);
+      await sql(`UPDATE membership_periods SET card_type = $2 WHERE member_id = $1 AND source = 'app_signup'`, [m.auth.member.id, silver]);
+      // Silver -> Gold: from today, for the same period as now
+      const up = await call("POST", "/api/v1/profile/membership/upgrade", { token, body: { cardType: gold } });
+      assert.equal(up.status, 200, JSON.stringify(up.body));
+      assert.deepEqual([up.body.data.card.type.key, up.body.data.membership.period], [gold, "1_month"]);
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Qatar" }).format(new Date());
+      assert.equal(up.body.data.membership.startDate, today);
+
+      const cancel = await call("POST", "/api/v1/profile/membership/cancel", { token, body: { confirm: true, reason: "Too expensive" } });
+      assert.equal(cancel.status, 200, JSON.stringify(cancel.body));
+      const [{ is_free: isFree }] = await sql(`SELECT t.is_free FROM members m JOIN card_types t ON t.key = m.plan WHERE m.id = $1`, [m.auth.member.id]);
+      assert.equal(isFree, true, "back on the Free card");
+      assert.equal(cancel.body.data.membership.period, "none");
+      const history = await sql(`SELECT source, card_type, note, ended_early_at IS NOT NULL AS ended_early FROM membership_periods WHERE member_id = $1 ORDER BY created_at`, [m.auth.member.id]);
+      assert.deepEqual(history.map((h) => h.source), ["app_signup", "app_signup", "upgrade", "member_cancel"]);
+      assert.match(history[2].note, /Membership cancelled by the member \(was Gold .*\): Too expensive/);
+      assert.equal(history[2].ended_early, true);
+      assert.match(history[3].note, /Membership cancelled by the member/);
+      expectError(await call("POST", "/api/v1/profile/membership/cancel", { token, body: {} }), 400, "VALIDATION_ERROR");
+    } finally {
+      await sql(`UPDATE card_types SET is_active = false WHERE key = ANY($1)`, [[silver, gold]]);
+    }
+  });
+});
+
+describe("the member's photo (for the card)", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, () => {
+  test("upload (checked and resized), shown on the profile, the card QR and to partner staff; replace; remove (kept)", async () => {
+    const m = await registerMember({ phone: null });
+    const token = m.auth.accessToken;
+    const { default: sharp } = await import("sharp");
+    const png = await sharp({ create: { width: 900, height: 1200, channels: 3, background: { r: 30, g: 90, b: 120 } } }).png().toBuffer();
+    const send = (body, name = "me.png") => {
+      const form = new FormData();
+      form.append("photo", new Blob([body]), name);
+      return fetch(`${API_URL}/api/v1/profile/photo`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Accept-Language": "en" }, body: form }).then(async (res) => ({
+        status: res.status,
+        body: await res.json(),
+      }));
+    };
+    expectError(await send(Buffer.from("not a picture"), "x.png"), 400, "FILE_NOT_IMAGE");
+    const tiny = await sharp({ create: { width: 50, height: 50, channels: 3, background: "#fff" } }).png().toBuffer();
+    expectError(await send(tiny), 400, "PHOTO_TOO_SMALL");
+    const up = await send(png);
+    assert.equal(up.status, 200, JSON.stringify(up.body));
+    assert.match(up.body.data.photo.medium, /\/members\/\d{4}\/\d{2}\/[0-9a-f-]+-medium\.webp$/);
+    const profile = (await call("GET", "/api/v1/profile", { token })).body.data;
+    assert.equal(profile.photo.large, up.body.data.photo.large);
+    assert.equal((await call("GET", "/api/v1/profile/card-qr", { token })).body.data.photo, up.body.data.photo.medium);
+    // A new one replaces it; the old one is kept, marked removed
+    const again = (await send(png)).body.data;
+    assert.notEqual(again.photo.medium, up.body.data.photo.medium);
+    const rows = await sql(`SELECT status FROM attachments WHERE owner_type = 'member' AND owner_id = $1 ORDER BY created_at`, [m.auth.member.id]);
+    assert.deepEqual(rows.map((r) => r.status), ["removed", "active"]);
+    assert.equal((await call("DELETE", "/api/v1/profile/photo", { token })).body.data.photo, null);
+    assert.equal((await call("GET", "/api/v1/profile", { token })).body.data.photo, null);
   });
 });

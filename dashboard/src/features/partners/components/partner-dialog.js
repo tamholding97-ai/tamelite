@@ -20,7 +20,7 @@ import { useCreatePartner, useUpdatePartner } from "../hooks/use-partners";
 import { MenuPicker } from "./menu-picker";
 
 const textarea = cn(controlClass, "h-auto min-h-16 py-2");
-const EMPTY = { nameEn: "", nameAr: "", categoryId: "", phone: "", email: "", descriptionEn: "", descriptionAr: "", isActive: true };
+const EMPTY = { nameEn: "", nameAr: "", categoryId: "", phone: "", email: "", descriptionEn: "", descriptionAr: "", isActive: false };
 
 /**
  * Add (partner = null) or edit a partner: names, phone, logo, cover picture and menu (optional). Its places are
@@ -201,10 +201,15 @@ export function PartnerDialog({ open, partner, onClose, onAdded }) {
           <ImagePicker label={t("partners.fields.cover")} hint={t("partners.fields.coverHint")} current={partner?.cover} value={cover} onChange={setCover} />
         </div>
         <MenuPicker current={partner?.menu} value={menu} onChange={setMenu} />
-        <label className="flex items-center gap-2.5 text-sm">
-          <input type="checkbox" className="size-4 accent-[var(--color-brand)]" {...register("isActive")} />
-          {t("partners.fields.isActive")}
-        </label>
+        {partner ? (
+          <label className="flex items-center gap-2.5 text-sm">
+            <input type="checkbox" className="size-4 accent-[var(--color-brand)]" {...register("isActive")} disabled={!partner.isActive && partner.branchCount === 0} />
+            {t("partners.fields.isActive")}
+            {!partner.isActive && partner.branchCount === 0 && <span className="text-muted text-[13px]">({t("partners.setup.needsBranchShort")})</span>}
+          </label>
+        ) : (
+          <p className="bg-brand-soft/30 text-ink rounded-lg px-3 py-2 text-[13px]">{t("partners.setup.newStartsInactive")}</p>
+        )}
 
         {errors.root && (
           <p role="alert" className="text-danger text-sm">

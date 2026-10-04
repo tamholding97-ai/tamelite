@@ -192,3 +192,14 @@ export async function listPartnerOffers(
       : [];
   return { rows, total: total?.n ?? 0 };
 }
+
+/** Offers this member redeemed that can't be redeemed again yet (one month after redeeming). */
+export function activeRedemptions(memberId: string, offerIds: string[]) {
+  if (offerIds.length === 0) return Promise.resolve([] as { offer_id: string; redeemed_at: Date; available_again_at: Date }[]);
+  return queryRows<{ offer_id: string; redeemed_at: Date; available_again_at: Date }>(
+    `SELECT DISTINCT ON (offer_id) offer_id, redeemed_at, available_again_at FROM offer_redemptions
+     WHERE member_id = $1 AND offer_id = ANY($2::uuid[]) AND status = 'redeemed' AND available_again_at > now()
+     ORDER BY offer_id, available_again_at DESC`,
+    [memberId, offerIds],
+  );
+}

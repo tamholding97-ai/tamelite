@@ -75,6 +75,7 @@ export function TrendingView() {
                   <Th>{t("columns.category")}</Th>
                   <Th className="text-end">{t("columns.opens")}</Th>
                   <Th className="text-end">{t("columns.likes")}</Th>
+                  <Th className="text-end">{t("columns.redeems")}</Th>
                   <Th className="text-end">{t("columns.score")}</Th>
                   <Th>{t("columns.how")}</Th>
                   <Th className="text-end">{t("columns.actions")}</Th>
@@ -93,6 +94,7 @@ export function TrendingView() {
                       </Td>
                       <Td className="text-end tabular-nums">{format.number(item.opens)}</Td>
                       <Td className="text-end tabular-nums">{format.number(item.likes)}</Td>
+                      <Td className="text-end tabular-nums">{format.number(item.redeems)}</Td>
                       <Td className="text-end font-semibold tabular-nums">{format.number(item.score)}</Td>
                       <Td>
                         <Badge tone={item.mode === "pinned" ? "success" : "neutral"} dot={item.mode === "pinned"}>

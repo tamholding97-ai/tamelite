@@ -8,6 +8,7 @@ import { accessView, searchCategories, suggestedCategoryNames } from "@/modules/
 import { listLiveOffers } from "@/modules/offers/offers.repository";
 import { getOffers, offerCards, type Near } from "@/modules/offers/offers.service";
 import { getPartners } from "@/modules/partners/partners.service";
+import { pageOf } from "@/lib/list-options";
 import { listRecentSearches, recentlyViewedBranches, removeRecentSearches, saveRecentSearch, trendingSearches } from "./search.repository";
 
 // The app's Search screen and "near you": one search across categories, partners, branches (names
@@ -129,4 +130,46 @@ export async function getNearbyOffers(memberId: string, locale: Locale, near: No
     .sort((a, b) => ("branch" in a ? a.branch!.distanceKm! : 0) - ("branch" in b ? b.branch!.distanceKm! : 0));
   const items = close.slice((page - 1) * pageSize, page * pageSize).map((o) => flatOffer(o as Parameters<typeof flatOffer>[0]));
   return { items, total: close.length, page, pageSize, hasMore: page * pageSize < close.length, radiusKm };
+}
+
+export const SEARCH_TYPES = ["categories", "subcategories", "partners", "branches", "offers"] as const;
+export type SearchType = (typeof SEARCH_TYPES)[number];
+
+/**
+ * GET /search?q=&type=: search one kind only, best matches first, one page at a time.
+ * categories = main categories, subcategories = sub-categories, partners, branches, offers.
+ */
+export async function searchOneType(
+  memberId: string,
+  locale: Locale,
+  text: string,
+  type: SearchType,
+  page: number,
+  pageSize: number,
+  near: Near,
+  save: boolean,
+) {
+  const q = text.trim();
+  const query = { search: q, page: 1, pageSize: ALL, record: false };
+  const ranked = <T>(items: T[], names: (item: T) => (string | null)[]) => [...items].sort((a, b) => matchRank(q, ...names(a)) - matchRank(q, ...names(b)));
+  let all: unknown[];
+  let saved: { partnerId: string; offerId?: string }[] = [];
+  if (type === "categories" || type === "subcategories") {
+    all = (await searchCategories(memberId, locale, q, ALL, type === "categories" ? "main" : "sub")).items;
+  } else if (type === "partners") {
+    const items = ranked((await getPartners(memberId, locale, query, near)).items, (p) => [p.name]).map(flatPartner);
+    saved = items.slice(0, 10).map((p) => ({ partnerId: p.id }));
+    all = items;
+  } else if (type === "branches") {
+    all = ranked((await getBranches(memberId, locale, query, near)).items, (b) => [b.name, b.partner.name, b.address]).map(flatBranch);
+  } else {
+    const items = ranked((await getOffers(memberId, locale, query, near)).items, (o) => [o.title, o.partner.name]).map(flatOffer);
+    saved = items.slice(0, 10).map((o) => ({ partnerId: o.partnerId, offerId: o.id }));
+    all = items;
+  }
+  if (save) {
+    await saveRecentSearch(memberId, q.slice(0, 80), searchKey(q).slice(0, 80), all.length);
+    await recordSearch(memberId, q, saved);
+  }
+  return { query: q, type, ...pageOf(all, page, pageSize) };
 }

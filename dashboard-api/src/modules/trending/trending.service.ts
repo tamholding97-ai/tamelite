@@ -10,6 +10,7 @@ import { isUuid } from "@/utils/validation";
 // pin categories to the top (in their order) or hide some; the rest follow automatically.
 
 const LIKE_WEIGHT = 3;
+const REDEEM_WEIGHT = 5;
 export const TRENDING_SHOWN = 8;
 
 interface Row {
@@ -18,6 +19,7 @@ interface Row {
   sort_order: number;
   opens: number;
   likes: number;
+  redeems: number;
   mode: "pinned" | "hidden" | null;
   position: number | null;
   has_offers: boolean;
@@ -26,7 +28,7 @@ interface Row {
 /** Every category that can trend, with its numbers and the admin's choice. */
 function trendingRows() {
   return queryRows<Row>(
-    `SELECT c.id, c.parent_id, c.sort_order, COALESCE(t.opens, 0) AS opens, COALESCE(t.likes, 0) AS likes, s.mode, s.position,
+    `SELECT c.id, c.parent_id, c.sort_order, COALESCE(t.opens, 0) AS opens, COALESCE(t.likes, 0) AS likes, COALESCE(t.redeems, 0) AS redeems, s.mode, s.position,
             EXISTS (
               SELECT 1 FROM offer_places pl JOIN offers o ON o.id = pl.offer_id JOIN partners p ON p.id = o.partner_id
               WHERE pl.category_id = c.id AND pl.is_open AND o.status = 'active' AND p.status = 'active'
@@ -56,14 +58,16 @@ export async function getTrending(locale: Locale) {
   const [rows, categories] = await Promise.all([trendingRows(), categoryLookup(locale)]);
   const scored = rows
     .filter((r) => categories.shown.get(r.id))
-    .map((r) => ({ ...r, score: r.opens + LIKE_WEIGHT * r.likes }));
+    .map((r) => ({ ...r, score: r.opens + LIKE_WEIGHT * r.likes + REDEEM_WEIGHT * r.redeems }));
   const ordered = rankTrending(scored);
   const present = (r: (typeof scored)[number], position: number | null) => ({
     /** { id, name, path, isShown } */
     category: categories.present(r.id)!,
     opens: r.opens,
     likes: r.likes,
-    /** opens + 3 × likes (last 30 days) */
+    /** Offers redeemed in it (last 30 days) */
+    redeems: r.redeems,
+    /** opens + 3 × likes + 5 × redemptions (last 30 days) */
     score: r.score,
     /** pinned (fixed at the top) | hidden (never shown) | auto */
     mode: r.mode ?? "auto",

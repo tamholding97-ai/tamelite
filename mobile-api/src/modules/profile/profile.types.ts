@@ -45,6 +45,8 @@ export interface Profile {
   sourceLabel: string;
   card: {
     number: string | null;
+    /** As printed on the card: "9010 0000 0017" */
+    numberDisplay: string | null;
     type: { key: string; name: string } | null;
   };
   membership: {

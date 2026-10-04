@@ -2,10 +2,12 @@ import { z } from "zod";
 import type { Locale } from "@/config/constants";
 import { queryOne, queryRows } from "@/lib/db";
 import { AppError } from "@/lib/errors";
+import { sendMail } from "@/lib/mailer";
 import { hitRateLimit } from "@/lib/rate-limit";
 import { ok, created } from "@/lib/response";
 import { parseBody, route } from "@/middleware/route";
 import { accessView } from "@/modules/categories/categories.service";
+import { applicationReceivedEmail } from "./partner-applications.emails";
 
 // "Apply to Become a Partner": a member sends their business; the super admin approves or rejects
 // it in the dashboard (Partner Applications) and the member gets a notification with the decision.
@@ -32,6 +34,29 @@ async function categoryChoices(memberId: string, locale: Locale) {
 // GET /api/v1/partner-applications/categories  (signed in) -> { items: [{ id, name }] }   the Category dropdown
 export const categories = route(async ({ member, locale }) => ok({ items: await categoryChoices(member.id, locale) }), { empty: { items: [] } });
 
+async function sendReceivedEmail(id: string, body: z.infer<typeof applicationBody>) {
+  try {
+    const info = await queryOne<{ name_en: string; name_ar: string; support_email: string | null }>(
+      `SELECT c.name_en, c.name_ar, (SELECT email FROM support_contact WHERE id = 1) AS support_email FROM categories c WHERE c.id = $1`,
+      [body.categoryId],
+    );
+    await sendMail(
+      applicationReceivedEmail({
+        to: body.email,
+        contactName: body.contactName,
+        businessName: body.businessName,
+        category: { en: info?.name_en ?? "", ar: info?.name_ar ?? "" },
+        locationsCount: body.locationsCount,
+        phone: body.phone,
+        reference: id,
+        supportEmail: info?.support_email || "hello@tamelite.com",
+      }),
+    );
+  } catch (error) {
+    console.error("[partner-applications] the received email wasn't sent:", (error as Error).message);
+  }
+}
+
 // POST /api/v1/partner-applications  (signed in)
 //   { businessName, categoryId, locationsCount, contactName, phone, email, website?, about? } -> { id, status: "pending", submittedAt }
 export const submit = route(async ({ req, member, locale }) => {
@@ -47,6 +72,8 @@ export const submit = route(async ({ req, member, locale }) => {
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, created_at`,
     [member.id, body.businessName, body.categoryId, body.locationsCount, body.contactName, body.phone, body.email, body.website, body.about],
   );
+  // "We've received your application" to the contact email; not waited for, and a failed email never fails the application
+  void sendReceivedEmail(row!.id, body);
   return created({ id: row!.id, status: "pending", submittedAt: row!.created_at.toISOString() });
 });
 

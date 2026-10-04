@@ -6,7 +6,8 @@ import { categoryLookup } from "@/modules/categories/categories.service";
 import { isUuid } from "@/utils/validation";
 import { findBranch, insertBranch, listBranches, updateBranch, type BranchRow, type BranchValues } from "./branches.repository";
 import type { CreateBranchBody, UpdateBranchBody } from "./branches.validation";
-import { findPartner } from "./partners.repository";
+import { findPartner, updatePartner } from "./partners.repository";
+import { queryOne } from "@/lib/db";
 import { checkCategory } from "./partners.service";
 
 // Branches: a partner's places, each with its map pin. Never deleted: a closed branch becomes
@@ -93,12 +94,27 @@ export async function addBranch(partnerId: string, input: CreateBranchBody, user
   if (!partner.category_id) throw new AppError("PARTNER_NO_CATEGORY", "Set the partner's category first");
   const categoryId = input.categoryId ?? partner.category_id;
   if (input.categoryId) await checkBranchCategory(partner.category_id, input.categoryId, locale);
-  return getBranch(await insertBranch(partnerId, { ...input, categoryId }, userId), locale);
+  // A new partner (inactive, no branches yet) becomes active with its first branch, and shows in the app
+  const { n: branchesBefore } = (await queryOne<{ n: number }>(`SELECT count(*)::int AS n FROM partner_branches WHERE partner_id = $1`, [partnerId]))!;
+  const id = await insertBranch(partnerId, { ...input, categoryId }, userId);
+  let partnerActivated = false;
+  if (partner.status !== "active" && branchesBefore === 0 && input.isActive !== false) {
+    await updatePartner(partnerId, { status: "active" }, userId);
+    partnerActivated = true;
+  }
+  return { ...(await getBranch(id, locale)), /** The partner was switched to active by this first branch */ partnerActivated };
 }
 
 export async function editBranch(partnerId: string, id: string, changes: UpdateBranchBody, userId: string, locale: Locale) {
   const current = isUuid(id) ? await findBranch(id) : null;
   if (!current || current.partner_id !== partnerId) throw new AppError("BRANCH_NOT_FOUND", "Branch not found");
+  // An active partner keeps at least one active branch
+  if (changes.isActive === false && current.status === "active") {
+    const partner = await findPartner(partnerId);
+    if (partner?.status === "active" && partner.branch_count <= 1) {
+      throw new AppError("LAST_ACTIVE_BRANCH", "This is the partner's only active branch. Add another branch, or make the partner inactive first.");
+    }
+  }
   const values: BranchValues = {
     nameEn: changes.nameEn ?? current.name_en,
     nameAr: changes.nameAr ?? current.name_ar,
