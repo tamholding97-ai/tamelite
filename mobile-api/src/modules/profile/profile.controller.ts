@@ -3,10 +3,9 @@ import { ok } from "@/lib/response";
 import { confirmContactChange, sendContactChangeCode } from "@/modules/auth/auth.service";
 import { contactChangeBody, contactChangeVerifyBody } from "@/modules/auth/auth.validation";
 import { parseBody, route } from "@/middleware/route";
-import { chooseMembership, closeAccount, editProfile, getProfile } from "./profile.service";
+import { closeAccount, editProfile, getProfile } from "./profile.service";
 import { chooseMembershipBody, closeAccountBody, updateProfileBody } from "./profile.validation";
-import { cancelMembership, upgradeMembership } from "./membership-change";
-import { removeMemberPhoto, uploadMemberPhoto } from "./member-photo";
+import { cancelMembership, cancelOpenRequest, chooseMembership, getOpenRequest, renewMembership, upgradeMembership } from "./membership-change";
 import { z } from "zod";
 import type { MembershipPeriod } from "@/config/constants";
 
@@ -83,9 +82,18 @@ export const upgrade = route(async ({ req, member, locale }) => {
   return ok(await upgradeMembership(member.id, body.cardType, body.membershipPeriod as MembershipPeriod | undefined, locale));
 });
 
-// POST /api/v1/profile/photo  (signed in, multipart/form-data: "photo")  -> { photo: { small, medium, large } }
-// The member's own photo (printed on their card, shown to partner staff when they scan it). Replaces the old one.
-export const uploadPhoto = route(async ({ req, member }) => ok(await uploadMemberPhoto(member.id, req)));
+const renewBody = z.object({ membershipPeriod: z.string().trim().min(1).max(40).optional() });
 
-// DELETE /api/v1/profile/photo  (signed in) -> { photo: null }
-export const removePhoto = route(async ({ member }) => ok(await removeMemberPhoto(member.id)));
+// POST /api/v1/profile/membership/renew  (signed in)  { membershipPeriod? }  -> the profile
+// The member's paid card again: after it expired, from today; while it still runs, from the day after it ends.
+// Without a period: the same as last time (when still offered).
+export const renew = route(async ({ req, member, locale }) => {
+  const body = await parseBody(req, renewBody);
+  return ok(await renewMembership(member.id, body.membershipPeriod as MembershipPeriod | undefined, locale));
+});
+
+// GET /api/v1/profile/membership/request  (signed in) -> { request }   the membership request waiting for payment, or null
+export const openRequest = route(async ({ member }) => ok(await getOpenRequest(member.id)), { empty: { request: null } });
+
+// DELETE /api/v1/profile/membership/request  (signed in) -> { request }   cancels the request waiting for payment
+export const cancelRequest = route(async ({ member }) => ok(await cancelOpenRequest(member.id)));

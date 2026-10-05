@@ -1,6 +1,7 @@
 import type { Locale } from "@/config/constants";
-import { withTransaction } from "@/lib/db";
+import { queryOne, withTransaction } from "@/lib/db";
 import { AppError } from "@/lib/errors";
+import { sendMail } from "@/lib/mailer";
 import { categoryLookup } from "@/modules/categories/categories.service";
 import { notifyMember } from "@/modules/notifications/notifications.service";
 import { findPartner } from "@/modules/partners/partners.repository";
@@ -14,11 +15,13 @@ import {
   lockPendingApplication,
   type ApplicationRow,
 } from "./partner-applications.repository";
+import { applicationApprovedEmail } from "./partner-applications.emails";
 import type { ApproveBody, ListApplicationsQuery, RejectBody } from "./partner-applications.validation";
 
 // "Apply to Become a Partner" (from the app): the super admin approves or rejects each application.
 // Approving makes a new, inactive partner from it (to finish in Partners), or links an existing one.
-// Never deleted; the applicant gets a notification with the decision.
+// Never deleted; the applicant gets a notification with the decision, and an approval also emails a
+// "Welcome to TAM Elite" to the application's contact email.
 
 const notFound = () => new AppError("APPLICATION_NOT_FOUND", "Application not found");
 
@@ -94,6 +97,37 @@ async function decide(id: string, userId: string, work: (a: ApplicationRow, tx: 
   }
 }
 
+/** "Welcome to TAM Elite" to the contact email; never throws, and a failed email never undoes the approval. */
+async function sendApprovedEmail(id: string) {
+  try {
+    const r = await queryOne<{
+      email: string; contact_name: string; business_name: string; category_en: string | null; category_ar: string | null;
+      partner_code: string | null; reviewed_at: Date; support_email: string | null;
+    }>(
+      `SELECT a.email, a.contact_name, a.business_name, c.name_en AS category_en, c.name_ar AS category_ar, p.code AS partner_code,
+              a.reviewed_at, (SELECT email FROM support_contact WHERE id = 1) AS support_email
+       FROM partner_applications a LEFT JOIN categories c ON c.id = a.category_id LEFT JOIN partners p ON p.id = a.partner_id
+       WHERE a.id = $1 AND a.status = 'approved'`,
+      [id],
+    );
+    if (!r?.email) return;
+    await sendMail(
+      applicationApprovedEmail({
+        to: r.email,
+        contactName: r.contact_name,
+        businessName: r.business_name,
+        category: { en: r.category_en ?? "", ar: r.category_ar ?? "" },
+        partnerCode: r.partner_code,
+        approvedAt: r.reviewed_at,
+        reference: id,
+        supportEmail: r.support_email || "hello@tamelite.com",
+      }),
+    );
+  } catch (error) {
+    console.error("[partner-applications] the approved email wasn't sent:", (error as Error).message);
+  }
+}
+
 /** Approve: a new inactive partner is made from it (or `partnerId` links an existing partner). */
 export async function approveApplication(id: string, input: ApproveBody, userId: string, locale: Locale) {
   if (input.partnerId && !(await findPartner(input.partnerId))) throw new AppError("PARTNER_NOT_FOUND", "Partner not found");
@@ -102,6 +136,8 @@ export async function approveApplication(id: string, input: ApproveBody, userId:
     note: input.note,
     partnerId: input.partnerId ?? (await insertPartnerFromApplication(a, userId, tx)),
   }));
+  // Not waited for: the admin's screen doesn't wait on the mail server
+  void sendApprovedEmail(id);
   return getApplication(id, locale);
 }
 

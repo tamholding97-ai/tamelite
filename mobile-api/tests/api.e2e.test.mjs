@@ -1821,6 +1821,7 @@ describe("subscription plans", () => {
       assert.ok(Array.isArray(plan.benefits) && Array.isArray(plan.categories), plan.key);
       assert.equal(plan.benefitCount, plan.benefits.length);
       assert.ok(Number.isInteger(plan.offerBlockAmount) && plan.offerBlockUnit && plan.offerBlockText, plan.key);
+      assert.ok("frontImageUrl" in plan && "backImageUrl" in plan, plan.key);
     }
     const premium = res.body.data.find((p) => p.key === "premium");
     const year = premium.prices.find((p) => p.periodKey === "1_year");
@@ -1858,10 +1859,10 @@ describe("sign up on the Free card, then choose a membership (or skip)", () => {
     assert.deepEqual([p.status, p.card.type.key, p.card.number, p.membership.period], ["active", "premium", me.card.number, "1_year"]);
     assert.equal(p.membership.startDate, me.membership.startDate);
     assert.ok(p.membership.endDate > p.membership.startDate);
-    // A paid membership is changed through TAM Elite, not the app
+    // A running paid membership is changed by upgrading it, not chosen again
     const again = await call("POST", url, { token, body: { cardType: "vip", membershipPeriod: "1_month" } });
     expectError(again, 400, "MEMBERSHIP_ALREADY_CHOSEN");
-    assert.equal(again.body.message, "You already have a membership. To change it, please contact us.");
+    assert.equal(again.body.message, "You already have a membership. To change it, upgrade it.");
   });
 
   test("Google sign-up without a card type starts on Free", { skip: !GOOGLE_PORT && "set TEST_GOOGLE_PORT" }, async () => {
@@ -1902,8 +1903,8 @@ describe("card types and who can sign in", () => {
     assert.ok(m.auth.member.membership.endDate);
   });
 
-  test("only active members can sign in or stay signed in", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, async () => {
-    for (const [status, code] of [["expired", "ACCOUNT_EXPIRED"], ["suspended", "ACCOUNT_SUSPENDED"], ["deactivated", "ACCOUNT_DEACTIVATED"], ["waiting", "ACCOUNT_NOT_ACTIVE"]]) {
+  test("only active (or expired: as Free) members can sign in or stay signed in", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, async () => {
+    for (const [status, code] of [["suspended", "ACCOUNT_SUSPENDED"], ["deactivated", "ACCOUNT_DEACTIVATED"], ["waiting", "ACCOUNT_NOT_ACTIVE"]]) {
       const m = await registerMember({ phone: null });
       await sql("UPDATE members SET status = $2 WHERE id = $1", [m.auth.member.id, status]);
       expectError(await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: PASSWORD } }), 400, code);
@@ -2226,7 +2227,7 @@ describe("redeeming offers by QR (partner app)", { skip: !DATABASE_URL && "set T
     const scan = await m("POST", "/scan", { token: staff, body: { mode: "app", qr: claim.qr } });
     assert.equal(scan.status, 200, JSON.stringify(scan.body));
     const d = scan.body.data;
-    assert.deepEqual([d.mode, d.offer.id, d.branchId, d.branchName, d.memberName, d.memberPhoto], ["app", s.latte, s.souq, "Souq", "App Member", null]);
+    assert.deepEqual([d.mode, d.offer.id, d.branchId, d.branchName, d.memberName], ["app", s.latte, s.souq, "Souq", "App Member"]);
 
     // Confirmed twice at the same moment: redeemed once
     const [a, b] = await Promise.all([
@@ -2303,6 +2304,11 @@ describe("redeeming offers by QR (partner app)", { skip: !DATABASE_URL && "set T
     assert.deepEqual(scan.offers.map((o) => [o.id, o.canRedeem]).sort(), [[s.latte, true], [s.cake, true]].sort());
     expectError(await m("POST", "/redeem", { token: staff, body: { scanId: scan.scanId } }), 400, "OFFER_REQUIRED");
     const r = (await m("POST", "/redeem", { token: staff, body: { scanId: scan.scanId, offerId: s.cake } })).body.data;
+    // The member gets a receipt by email (English and Arabic)
+    for (let i = 0; i < 50 && !inbox.some((x) => x.to === member.email.toLowerCase() && x.raw.includes("Offer redeemed")); i++) await new Promise((res) => setTimeout(res, 100));
+    const receipt = inbox.filter((x) => x.to === member.email.toLowerCase() && x.raw.includes("Offer redeemed")).at(-1)?.raw.replace(/=\r?\n/g, "");
+    assert.ok(receipt, "redemption email sent");
+    for (const part of [`Cake ${s.stamp}`, "Pearl", r.reference, "QAR 20", "Your membership card", "Kind regards,"]) assert.ok(receipt.includes(part), `the email has "${part}"`);
     assert.deepEqual([r.source, r.offerId, r.branchId, r.cardNumber], ["card_qr", s.cake, s.pearl, card.cardNumber]);
     // Scanned again: the used offer shows as used
     const again = (await m("POST", "/scan", { token: staff, body: { mode: "card", branchId: s.pearl, qr: card.qr.split("/").pop() } })).body.data;
@@ -2447,35 +2453,143 @@ describe("cancel and upgrade the membership", { skip: !DATABASE_URL && "set TEST
   });
 });
 
-describe("the member's photo (for the card)", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, () => {
-  test("upload (checked and resized), shown on the profile, the card QR and to partner staff; replace; remove (kept)", async () => {
+describe("the personalised card (front and back photos)", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, () => {
+  test("upload, save the framing (both sides at once), restore after signing in again, signed private links, reset", async () => {
     const m = await registerMember({ phone: null });
     const token = m.auth.accessToken;
     const { default: sharp } = await import("sharp");
-    const png = await sharp({ create: { width: 900, height: 1200, channels: 3, background: { r: 30, g: 90, b: 120 } } }).png().toBuffer();
-    const send = (body, name = "me.png") => {
+    const photo = (w, h) => sharp({ create: { width: w, height: h, channels: 3, background: { r: 30, g: 90, b: 120 } } }).jpeg().toBuffer();
+    const upload = async (side, body) => {
       const form = new FormData();
-      form.append("photo", new Blob([body]), name);
-      return fetch(`${API_URL}/api/v1/profile/photo`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Accept-Language": "en" }, body: form }).then(async (res) => ({
-        status: res.status,
-        body: await res.json(),
-      }));
+      if (side) form.append("side", side);
+      form.append("file", new Blob([body]), "card.jpg");
+      const res = await fetch(`${API_URL}/api/v1/profile/card-design/photos`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
+      return { status: res.status, body: await res.json() };
     };
-    expectError(await send(Buffer.from("not a picture"), "x.png"), 400, "FILE_NOT_IMAGE");
-    const tiny = await sharp({ create: { width: 50, height: 50, channels: 3, background: "#fff" } }).png().toBuffer();
-    expectError(await send(tiny), 400, "PHOTO_TOO_SMALL");
-    const up = await send(png);
-    assert.equal(up.status, 200, JSON.stringify(up.body));
-    assert.match(up.body.data.photo.medium, /\/members\/\d{4}\/\d{2}\/[0-9a-f-]+-medium\.webp$/);
-    const profile = (await call("GET", "/api/v1/profile", { token })).body.data;
-    assert.equal(profile.photo.large, up.body.data.photo.large);
-    assert.equal((await call("GET", "/api/v1/profile/card-qr", { token })).body.data.photo, up.body.data.photo.medium);
-    // A new one replaces it; the old one is kept, marked removed
-    const again = (await send(png)).body.data;
-    assert.notEqual(again.photo.medium, up.body.data.photo.medium);
-    const rows = await sql(`SELECT status FROM attachments WHERE owner_type = 'member' AND owner_id = $1 ORDER BY created_at`, [m.auth.member.id]);
-    assert.deepEqual(rows.map((r) => r.status), ["removed", "active"]);
-    assert.equal((await call("DELETE", "/api/v1/profile/photo", { token })).body.data.photo, null);
-    assert.equal((await call("GET", "/api/v1/profile", { token })).body.data.photo, null);
+    // Nothing yet: both sides show the card type's default artwork
+    let design = (await call("GET", "/api/v1/profile/card-design", { token })).body.data;
+    assert.deepEqual([design.front, design.back, design.holderName, design.cardNumber], [null, null, "App Member", m.auth.member.card.number]);
+    assert.match(design.qr, /\/m\/[0-9a-f]{32}$/, "the card QR, not the card number");
+    assert.ok("defaultFrontUrl" in design && "defaultBackUrl" in design);
+
+    expectError(await upload(null, await photo(1600, 1200)), 400, "VALIDATION_ERROR");
+    expectError(await upload("front", Buffer.from("nope")), 400, "FILE_NOT_IMAGE");
+    const front = await upload("front", await photo(3000, 2000));
+    assert.equal(front.status, 201, JSON.stringify(front.body));
+    assert.deepEqual([front.body.data.width, front.body.data.height, front.body.data.side], [3000, 2000, "front"]);
+    const back = (await upload("back", await photo(1200, 900))).body.data;
+
+    // The photo is private: only the signed link works, and only unchanged
+    const got = await fetch(front.body.data.url);
+    assert.deepEqual([got.status, got.headers.get("content-type")], [200, "image/webp"]);
+    assert.equal((await fetch(front.body.data.url.replace(/sig=[0-9a-f]+/, "sig=" + "0".repeat(64)))).status, 401);
+    assert.equal((await fetch(front.body.data.url.replace(/expires=\d+/, "expires=1"))).status, 401);
+
+    // Crops must have the card's shape and stay inside the photo
+    const card = 816 / 514;
+    const cropFor = (p, w) => ({ x: 0.1, y: 0.1, w, h: (w * p.width) / card / p.height });
+    const frontCrop = cropFor(front.body.data, 0.5);
+    expectError(await call("PUT", "/api/v1/profile/card-design", { token, body: { front: { photoId: front.body.data.photoId, crop: { x: 0, y: 0, w: 1, h: 1 } }, back: null } }), 400, "CROP_INVALID");
+    expectError(await call("PUT", "/api/v1/profile/card-design", { token, body: { front: { photoId: front.body.data.photoId, crop: { ...frontCrop, x: 0.8 } }, back: null } }), 400, "CROP_INVALID");
+    const other = await registerMember({ phone: null });
+    expectError(await call("PUT", "/api/v1/profile/card-design", { token: other.auth.accessToken, body: { front: { photoId: front.body.data.photoId, crop: frontCrop }, back: null } }), 400, "PHOTO_NOT_FOUND");
+    const saved = await call("PUT", "/api/v1/profile/card-design", {
+      token,
+      body: { front: { photoId: front.body.data.photoId, crop: frontCrop }, back: { photoId: back.photoId, crop: cropFor(back, 0.6) } },
+    });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.deepEqual([saved.body.data.front.photoId, saved.body.data.front.lowResolution, saved.body.data.back.lowResolution], [front.body.data.photoId, false, true]);
+
+    // Signing in again (another phone): the same design and framing come back
+    const again = await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: m.password } });
+    design = (await call("GET", "/api/v1/profile/card-design", { token: again.body.data.accessToken })).body.data;
+    assert.deepEqual([design.front.photoId, design.front.crop, design.back.photoId], [front.body.data.photoId, frontCrop, back.photoId]);
+
+    // Reset: both sides back to the default; the photos are kept, marked removed
+    const reset = (await call("DELETE", "/api/v1/profile/card-design", { token })).body.data;
+    assert.deepEqual([reset.front, reset.back], [null, null]);
+    const rows = await sql(`SELECT status FROM attachments WHERE id = ANY($1::uuid[])`, [[front.body.data.photoId, back.photoId]]);
+    assert.deepEqual(rows.map((r) => r.status), ["removed", "removed"]);
+  });
+});
+
+describe("an expired membership and renewing it", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, () => {
+  test("after it ends the member still signs in (as Free), sees it expired, and renews it from the app", async () => {
+    const m = await registerMember({ phone: null });
+    const token = m.auth.accessToken;
+    const stamp = unique();
+    const key = `gold-${stamp}`;
+    await sql(`INSERT INTO card_types (key, name_en, name_ar, price, is_free, is_active) VALUES ($1, $2, $2, 120, false, true)`, [key, `Gold ${stamp}`]);
+    await sql(`INSERT INTO card_type_prices (card_type_key, period_key, price) VALUES ($1, '1_month', 120), ($1, '1_year', 1200)`, [key]);
+    try {
+      expectError(await call("POST", "/api/v1/profile/membership/renew", { token, body: {} }), 400, "NOTHING_TO_RENEW");
+      assert.equal((await call("GET", "/api/v1/profile", { token })).body.data.membershipState.status, "none");
+      await call("POST", "/api/v1/profile/membership", { token, body: { cardType: key, membershipPeriod: "1_month" } });
+      let state = (await call("GET", "/api/v1/profile", { token })).body.data.membershipState;
+      assert.deepEqual([state.status, state.canRenew, state.renewCardType], ["active", false, key]);
+
+      // It ends: the daily job's way (back to the Free card, still active)
+      await sql(`UPDATE membership_periods SET start_date = CURRENT_DATE - 31, end_date = CURRENT_DATE - 1 WHERE member_id = $1 AND card_type = $2`, [m.auth.member.id, key]);
+      await sql(`UPDATE members SET plan = 'free', membership_period = 'none', membership_start = CURRENT_DATE, membership_end = NULL WHERE id = $1`, [m.auth.member.id]);
+      await sql(`INSERT INTO membership_periods (member_id, period, start_date, card_type, source) VALUES ($1, 'none', CURRENT_DATE, 'free', 'ended_to_free')`, [m.auth.member.id]);
+      state = (await call("GET", "/api/v1/profile", { token })).body.data.membershipState;
+      assert.deepEqual([state.status, state.endedMembership.cardType, state.endedMembership.period, state.canRenew], ["expired", key, "1_month", true]);
+
+      // Even with the "expired" status (no Free card to move to) the member signs in
+      await sql(`UPDATE members SET status = 'expired' WHERE id = $1`, [m.auth.member.id]);
+      const again = await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: m.password } });
+      assert.equal(again.status, 200, JSON.stringify(again.body));
+
+      // Renew: the same card and period, from today; active again
+      const renewed = await call("POST", "/api/v1/profile/membership/renew", { token: again.body.data.accessToken, body: {} });
+      assert.equal(renewed.status, 200, JSON.stringify(renewed.body));
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Qatar" }).format(new Date());
+      assert.deepEqual([renewed.body.data.status, renewed.body.data.card.type.key, renewed.body.data.membership.period, renewed.body.data.membership.startDate], ["active", key, "1_month", today]);
+      assert.equal(renewed.body.data.membershipState.status, "active");
+      assert.equal(renewed.body.data.request.status, "completed", "payments not connected: completes at once");
+      const t2 = again.body.data.accessToken;
+      // While it runs: not yet (more than 15 days left)
+      const tooEarly = await call("POST", "/api/v1/profile/membership/renew", { token: t2, body: {} });
+      expectError(tooEarly, 400, "RENEWAL_NOT_OPEN");
+      assert.match(tooEarly.body.message, /You can renew from \d{4}-\d{2}-\d{2}/);
+      state = (await call("GET", "/api/v1/profile", { token: t2 })).body.data.membershipState;
+      assert.deepEqual([state.canRenew, typeof state.renewOpensOn], [false, "string"]);
+      // In its last 15 days: once; the next period starts the day after it ends
+      await sql(`UPDATE members SET membership_end = CURRENT_DATE + 10 WHERE id = $1`, [m.auth.member.id]);
+      assert.equal((await call("GET", "/api/v1/profile", { token: t2 })).body.data.membershipState.canRenew, true);
+      const early = (await call("POST", "/api/v1/profile/membership/renew", { token: t2, body: { membershipPeriod: "1_year" } })).body.data;
+      assert.ok(early.membership.startDate > today, "starts after the current one ends");
+      expectError(await call("POST", "/api/v1/profile/membership/renew", { token: t2, body: {} }), 400, "ALREADY_RENEWED");
+      state = (await call("GET", "/api/v1/profile", { token: t2 })).body.data.membershipState;
+      assert.deepEqual([state.canRenew, state.renewed], [false, true]);
+      const [last] = await sql(`SELECT source, note FROM membership_periods WHERE member_id = $1 ORDER BY created_at DESC LIMIT 1`, [m.auth.member.id]);
+      assert.deepEqual([last.source, last.note], ["renewal", "Renewed by the member in the app"]);
+
+      // A request waiting for payment blocks any other until it's paid, cancelled or expired
+      await sql(
+        `INSERT INTO membership_requests (member_id, kind, card_type_key, period_key, amount, status, expires_at) VALUES ($1, 'upgrade', $2, '1_month', 120, 'pending_payment', now() + interval '30 minutes')`,
+        [m.auth.member.id, key],
+      );
+      expectError(await call("POST", "/api/v1/profile/membership/cancel", { token: t2, body: { confirm: true } }).then(async (r) => {
+        // (cancelling the membership itself isn't a payment request: allowed)
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        return call("POST", "/api/v1/profile/membership", { token: t2, body: { cardType: key, membershipPeriod: "1_month" } });
+      }), 400, "REQUEST_PENDING");
+      const open = (await call("GET", "/api/v1/profile/membership/request", { token: t2 })).body.data.request;
+      assert.deepEqual([open.status, open.kind, open.amount], ["pending_payment", "upgrade", 120]);
+      assert.equal((await call("GET", "/api/v1/profile", { token: t2 })).body.data.membershipState.pendingRequest.id, open.id);
+      assert.equal((await call("DELETE", "/api/v1/profile/membership/request", { token: t2 })).body.data.request.status, "cancelled");
+      expectError(await call("DELETE", "/api/v1/profile/membership/request", { token: t2 }), 400, "NO_PENDING_REQUEST");
+      const chosen = await call("POST", "/api/v1/profile/membership", { token: t2, body: { cardType: key, membershipPeriod: "1_month" } });
+      assert.deepEqual([chosen.status, chosen.body.data.request.amount, chosen.body.data.request.kind], [200, 120, "choose"]);
+      // Only one pending request per member, enforced by the database
+      await sql(`INSERT INTO membership_requests (member_id, kind, card_type_key, period_key, amount, status, expires_at) VALUES ($1, 'renew', $2, '1_month', 120, 'pending_payment', now() + interval '30 minutes')`, [m.auth.member.id, key]);
+      await assert.rejects(
+        sql(`INSERT INTO membership_requests (member_id, kind, card_type_key, period_key, amount, status, expires_at) VALUES ($1, 'renew', $2, '1_month', 120, 'pending_payment', now() + interval '30 minutes')`, [m.auth.member.id, key]),
+        /membership_requests_one_pending/,
+      );
+    } finally {
+      await sql(`UPDATE card_types SET is_active = false WHERE key = $1`, [key]);
+    }
   });
 });

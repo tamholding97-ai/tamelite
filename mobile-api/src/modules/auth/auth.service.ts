@@ -313,11 +313,11 @@ function assertCanSignIn(member: MemberCredentials) {
 export function inactiveError(status: string, httpStatus: 400 | 401 = 400) {
   switch (status) {
     case "active":
+    // The membership ended (with no Free card to move to): still signs in, treated as on the Free card
+    case "expired":
       return null;
     case "suspended":
       return new AppError("ACCOUNT_SUSPENDED", "This account is suspended. Please contact support.", httpStatus);
-    case "expired":
-      return new AppError("ACCOUNT_EXPIRED", "Your membership has ended. Please contact us to renew it.", httpStatus);
     case "deactivated":
       return new AppError("ACCOUNT_DEACTIVATED", "This account has been deactivated. Please contact us.", httpStatus);
     case "deleted":

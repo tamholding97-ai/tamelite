@@ -1,16 +1,19 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
+import { useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
+import { ImagePicker } from "@/components/ui/image-picker";
 import { controlClass, Input } from "@/components/ui/input";
+import { savePicture } from "@/services/attachments.service";
 import { useErrorMessage } from "@/hooks/use-error-message";
 import { cn } from "@/lib/cn";
 import { usePeriods } from "@/features/periods/hooks/use-periods";
@@ -59,6 +62,11 @@ export function CardTypeDialog({ open, cardType, onClose }) {
   const create = useCreateCardType();
   const update = useUpdateCardType();
   const mutation = cardType ? update : create;
+  const queryClient = useQueryClient();
+  // The default card artwork (front and back) shown when a member hasn't put their own photo
+  const [front, setFront] = useState({});
+  const [back, setBack] = useState({});
+  const [savingPictures, setSavingPictures] = useState(false);
   const { data: allPeriods, isSuccess: periodsReady } = usePeriods({ enabled: open });
   const periods = (allPeriods ?? []).filter((p) => p.isActive && !p.isSystem);
 
@@ -143,6 +151,8 @@ export function CardTypeDialog({ open, cardType, onClose }) {
 
   const close = () => {
     mutation.reset();
+    setFront({});
+    setBack({});
     onClose();
   };
 
@@ -155,9 +165,19 @@ export function CardTypeDialog({ open, cardType, onClose }) {
           .map((p) => ({ periodKey: p.periodKey, price: Number(p.price), discountPercent: Number(p.discountPercent || 0) }));
     const payload = { ...values, prices };
     mutation.mutate(cardType ? { id: cardType.id, ...payload } : payload, {
-      onSuccess: (saved) => {
-        toast.success(t(cardType ? "cardTypes.editDialog.saved" : "cardTypes.add.saved", { name: saved.name }));
-        close();
+      onSuccess: async (saved) => {
+        setSavingPictures(true);
+        try {
+          await savePicture({ ownerType: "card_type", ownerId: saved.id, purpose: "card_front", current: cardType?.frontImage, choice: front });
+          await savePicture({ ownerType: "card_type", ownerId: saved.id, purpose: "card_back", current: cardType?.backImage, choice: back });
+          await queryClient.invalidateQueries({ queryKey: ["card-types"] });
+          toast.success(t(cardType ? "cardTypes.editDialog.saved" : "cardTypes.add.saved", { name: saved.name }));
+          close();
+        } catch (error) {
+          setError("root", { message: t("pictures.saveFailed", { reason: errorMessage(error) }) });
+        } finally {
+          setSavingPictures(false);
+        }
       },
       onError: (error) =>
         setError(
@@ -259,6 +279,15 @@ export function CardTypeDialog({ open, cardType, onClose }) {
           />
         </Field>
 
+        <fieldset className="flex flex-col gap-2">
+          <legend className="text-ink mb-1 text-sm font-medium">{t("cardTypes.artwork.title")}</legend>
+          <p className="text-muted text-[13px]">{t("cardTypes.artwork.hint")}</p>
+          <div className="flex flex-wrap gap-4">
+            <ImagePicker label={t("cardTypes.artwork.front")} current={cardType?.frontImage} value={front} onChange={setFront} aspect="aspect-[1.586/1]" width="w-64" />
+            <ImagePicker label={t("cardTypes.artwork.back")} current={cardType?.backImage} value={back} onChange={setBack} aspect="aspect-[1.586/1]" width="w-64" />
+          </div>
+        </fieldset>
+
         <label className="flex items-center gap-2.5 text-sm">
           <input type="checkbox" className="size-4 accent-[var(--color-brand)]" {...register("isPopular")} />
           {t("cardTypes.fields.isPopular")}
@@ -274,7 +303,7 @@ export function CardTypeDialog({ open, cardType, onClose }) {
           <Button variant="secondary" onClick={close}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" loading={mutation.isPending}>
+          <Button type="submit" loading={mutation.isPending || savingPictures}>
             {cardType ? t("cardTypes.editDialog.submit") : t("cardTypes.add.submit")}
           </Button>
         </div>

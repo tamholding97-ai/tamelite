@@ -5,6 +5,7 @@
 //
 // They create data (an invited admin, a card request), so point them at a disposable database.
 import http from "node:http";
+import net from "node:net";
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
@@ -1767,7 +1768,9 @@ describe("notification types, offer notifications and partner applications", { s
     pool ??= new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 2 });
     return (await pool.query(text, values)).rows;
   };
-  const anyMember = async () => (await sql("SELECT id FROM members WHERE status = 'active' ORDER BY created_at LIMIT 1"))[0].id;
+  // A member of its own (the database may have none)
+  const anyMember = async () =>
+    (await sql(`INSERT INTO members (name, email, status) VALUES ('Notify Member', $1, 'active') RETURNING id`, [`notify.${Date.now()}.${Math.random()}@example.com`]))[0].id;
 
   test("the super admin switches types on / off; messages skip members who turned their type off", async () => {
     const types = (await call("GET", "/api/v1/notifications/types", { token: admin })).body.data.items;
@@ -1848,7 +1851,7 @@ describe("notification types, offer notifications and partner applications", { s
       (
         await sql(
           `INSERT INTO partner_applications (business_name, category_id, locations_count, contact_name, phone, email, website, about)
-           VALUES ($1, $2, 3, 'Sara Ali', '+974 5512 3344', 'sara@vela.qa', 'www.vela.qa', 'Boat trips around Doha') RETURNING id`,
+           VALUES ($1, $2, 3, 'Sara Ali', '+974 5512 3344', 'sara@vela.example', 'www.vela.qa', 'Boat trips around Doha') RETURNING id`,
           [name, category.id],
         )
       )[0].id;
@@ -1864,7 +1867,7 @@ describe("notification types, offer notifications and partner applications", { s
     const partner = (await call("GET", `/api/v1/partners/${approved.partner.id}`, { token: admin })).body.data;
     assert.deepEqual(
       [partner.nameEn, partner.isActive, partner.category.id, partner.email, partner.descriptionEn],
-      [`Vela Doha Marine ${stamp}`, false, category.id, "sara@vela.qa", "Boat trips around Doha"],
+      [`Vela Doha Marine ${stamp}`, false, category.id, "sara@vela.example", "Boat trips around Doha"],
     );
     // Its own 4-digit code; listed in Partners (inactive tab), marked as from an application, found by its code
     assert.match(partner.code, /^\d{4}$/);
@@ -2057,7 +2060,10 @@ describe("offer redemptions", { skip: !process.env.TEST_DATABASE_URL && "set TES
   };
 
   test("listed with who, what, where and when; searched; voided once (kept) with a reason", async () => {
-    const [m] = await sql("SELECT id, name, card_number FROM members WHERE status = 'active' AND card_number IS NOT NULL ORDER BY created_at LIMIT 1");
+    const [m] = await sql(
+      `INSERT INTO members (name, email, status, card_number) VALUES ('Redeem Member', $1, 'active', next_card_number()) RETURNING id, name, card_number`,
+      [`redeem.${Date.now()}@example.com`],
+    );
     const [o] = await sql("SELECT o.id, o.title_en, o.partner_id, p.name_en FROM offers o JOIN partners p ON p.id = o.partner_id ORDER BY o.created_at LIMIT 1");
     const stamp = Date.now();
     const [r] = await sql(
@@ -2147,8 +2153,38 @@ describe("QR redeeming: staff accounts, block rules, member QR, reports", { skip
     assert.equal(new Date(until).toISOString(), "2026-01-15T00:00:00.000Z");
   });
 
+  const upload = async (token, fields, file) => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(fields)) form.set(k, v);
+    if (file) form.set("file", file);
+    const res = await fetch(`${API_URL}/api/v1/attachments`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
+    return { status: res.status, body: await res.json() };
+  };
+  const picture = async (width = 1200, height = 800) => {
+    const { default: sharp } = await import("sharp");
+    const png = await sharp({ create: { width, height, channels: 3, background: { r: 150, g: 70, b: 60 } } }).png().toBuffer();
+    return new File([png], "picture.png", { type: "image/png" });
+  };
+
+  test("each card type's default card artwork: front and back pictures, replaced (kept)", async () => {
+    const type = (await call("POST", "/api/v1/card-types", { token: admin, body: { nameEn: `Art ${Date.now()}`, nameAr: "تصميم", isFree: true } })).body.data;
+    expectError(await upload(limited, { ownerType: "card_type", ownerId: type.id, purpose: "card_front" }, await picture(1200, 760)), 400, "PERMISSION_DENIED");
+    expectError(await upload(admin, { ownerType: "card_type", ownerId: type.id, purpose: "cover" }, await picture(1200, 760)), 400, "VALIDATION_ERROR");
+    const front = await upload(admin, { ownerType: "card_type", ownerId: type.id, purpose: "card_front" }, await picture(1200, 760));
+    assert.equal(front.status, 201, JSON.stringify(front.body));
+    await upload(admin, { ownerType: "card_type", ownerId: type.id, purpose: "card_back" }, await picture(1200, 760));
+    const listed = (await call("GET", "/api/v1/card-types", { token: admin })).body.data.find((t) => t.id === type.id);
+    assert.deepEqual([listed.frontImage.id, Boolean(listed.backImage?.id)], [front.body.data.id, true]);
+    // A new front replaces the old one (kept, marked removed)
+    const newer = (await upload(admin, { ownerType: "card_type", ownerId: type.id, purpose: "card_front" }, await picture(1200, 760))).body.data;
+    assert.equal((await call("GET", "/api/v1/card-types", { token: admin })).body.data.find((t) => t.id === type.id).frontImage.id, newer.id);
+    const rows = await sql("SELECT status FROM attachments WHERE owner_type = 'card_type' AND owner_id = $1 AND purpose = 'card_front' ORDER BY created_at", [type.id]);
+    assert.deepEqual(rows.map((r) => r.status), ["removed", "active"]);
+  });
+
   test("each member has one QR; replacing it keeps the old one (marked replaced)", async () => {
-    const [m] = await sql("SELECT id FROM members WHERE status = 'active' ORDER BY created_at DESC LIMIT 1");
+    // A member of its own (gets a QR automatically when created)
+    const [m] = await sql(`INSERT INTO members (name, email, status) VALUES ('QR Member', $1, 'active') RETURNING id`, [`qr.${Date.now()}@example.com`]);
     const qr = (await call("GET", `/api/v1/members/${m.id}/qr`, { token: admin })).body.data;
     assert.match(qr.qr, /\/m\/[0-9a-f]{32}$/);
     expectError(await call("POST", `/api/v1/members/${m.id}/qr/replace`, { token: limited, body: { reason: "Lost card" } }), 400, "PERMISSION_DENIED");
@@ -2168,5 +2204,97 @@ describe("QR redeeming: staff accounts, block rules, member QR, reports", { skip
     assert.ok(partners.totals.scans >= 0 && Array.isArray(partners.items));
     if (partners.items[0]) assert.deepEqual(Object.keys(partners.items[0]).sort(), ["lastScanAt", "membersSaved", "partner", "redemptions", "refused", "scans", "staff"]);
     expectError(await call("GET", "/api/v1/redemptions/scans", { token: limited }), 400, "PERMISSION_DENIED");
+  });
+});
+
+// The "Welcome to TAM Elite" email on approval, against a mail catcher: run the API with
+//   SMTP_HOST=127.0.0.1 SMTP_PORT=$TEST_SMTP_PORT
+// and pass TEST_SMTP_PORT (and TEST_DATABASE_URL) here.
+describe("partner application approved email (mail catcher)", { skip: (!process.env.TEST_SMTP_PORT || !process.env.TEST_DATABASE_URL) && "set TEST_SMTP_PORT and TEST_DATABASE_URL" }, () => {
+  const inbox = []; // { to, raw }
+  let server;
+  let admin;
+  let pool;
+  const sql = async (text, values) => {
+    const { default: pg } = await import("pg");
+    pool ??= new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 2 });
+    return (await pool.query(text, values)).rows;
+  };
+
+  before(async () => {
+    server = net.createServer((socket) => {
+      let buffer = "";
+      let inData = false;
+      let to = "";
+      socket.write("220 test\r\n");
+      socket.on("data", (chunk) => {
+        buffer += chunk.toString("utf8");
+        for (;;) {
+          if (inData) {
+            const end = buffer.indexOf("\r\n.\r\n");
+            if (end === -1) return;
+            inbox.push({ to, raw: buffer.slice(0, end) });
+            buffer = buffer.slice(end + 5);
+            inData = false;
+            socket.write("250 ok\r\n");
+            continue;
+          }
+          const nl = buffer.indexOf("\r\n");
+          if (nl === -1) return;
+          const line = buffer.slice(0, nl);
+          buffer = buffer.slice(nl + 2);
+          const cmd = line.slice(0, 4).toUpperCase();
+          if (cmd === "EHLO") socket.write("250-test\r\n250 8BITMIME\r\n");
+          else if (cmd === "RCPT") {
+            to = (line.match(/<([^>]+)>/) || [])[1]?.toLowerCase() ?? "";
+            socket.write("250 ok\r\n");
+          } else if (cmd === "DATA") {
+            inData = true;
+            socket.write("354 go\r\n");
+          } else if (cmd === "QUIT") {
+            socket.write("221 bye\r\n");
+            socket.end();
+          } else socket.write("250 ok\r\n");
+        }
+      });
+    });
+    await new Promise((resolve) => server.listen(Number(process.env.TEST_SMTP_PORT), "127.0.0.1", resolve));
+    admin = await login(SUPER);
+  });
+  after(async () => {
+    server?.close();
+    await pool?.end();
+  });
+
+  test("approving emails the contact a welcome with the partner code; rejecting sends none", async () => {
+    const stamp = Date.now();
+    const email = `owner.${stamp}@vela.example`;
+    const category = (await call("POST", "/api/v1/categories", { token: admin, body: { nameEn: `Yachts ${stamp}`, nameAr: `يخوت ${stamp}` } })).body.data;
+    const apply = async (name, to) =>
+      (
+        await sql(
+          `INSERT INTO partner_applications (business_name, category_id, locations_count, contact_name, phone, email, about)
+           VALUES ($1, $2, 2, 'Omar Khalid', '+974 5512 3344', $3, 'Yacht trips') RETURNING id`,
+          [name, category.id, to],
+        )
+      )[0].id;
+    const id = await apply(`Pearl Yachts ${stamp}`, email);
+    const approved = (await call("POST", `/api/v1/partner-applications/${id}/approve`, { token: admin, body: {} })).body.data;
+    assert.equal(approved.status, "approved");
+
+    for (let i = 0; i < 50 && !inbox.some((m) => m.to === email); i++) await new Promise((r) => setTimeout(r, 100));
+    const mails = inbox.filter((m) => m.to === email);
+    assert.equal(mails.length, 1, "one welcome email");
+    const raw = mails[0].raw.replace(/=\r?\n/g, "");
+    assert.ok(raw.includes("Welcome to TAM Elite!"), "the welcome title");
+    for (const part of ["Hello Omar Khalid", `Pearl Yachts ${stamp}`, `Yachts ${stamp}`, approved.partner.code, id.slice(0, 8).toUpperCase(), "What happens next", "Kind regards,"]) {
+      assert.ok(raw.includes(part), `the email has ${part}`);
+    }
+
+    const other = `no.${stamp}@vela.example`;
+    const second = await apply(`Rejected ${stamp}`, other);
+    await call("POST", `/api/v1/partner-applications/${second}/reject`, { token: admin, body: {} });
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(inbox.filter((m) => m.to === other).length, 0, "no welcome email on reject");
   });
 });

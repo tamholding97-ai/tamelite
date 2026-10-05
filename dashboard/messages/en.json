@@ -774,7 +774,7 @@
       "copied": "Copied",
       "issued": "Issued {date}",
       "scans": "{count, plural, =0 {not scanned yet} one {scanned once} other {scanned # times}}",
-      "hint": "Print the photo and this QR on the member's card. The app shows the same QR. Partner staff scan it, see the photo and pick the offer the member is using.",
+      "hint": "This QR goes on the back of the member's card. The app shows the same QR. Partner staff scan it and pick the offer the member is using.",
       "history": "Replaced QRs",
       "replace": "Replace QR (lost card)",
       "replaceExplain": "A new QR is made and the old one stops working at once (it's kept in the records). Print a new card.",
@@ -782,9 +782,7 @@
       "reasonPlaceholder": "Card lost",
       "reasonRequired": "Write why it's replaced",
       "replaceConfirm": "Replace",
-      "replaced": "New QR made: print a new card",
-      "photoLabel": "Photo of {name}",
-      "noPhoto": "No photo yet: the member adds it in the app"
+      "replaced": "New QR made: print a new card"
     }
   },
   "cardTypes": {
@@ -860,7 +858,13 @@
       "finalTooHigh": "Can't be more than the actual price"
     },
     "emptyInactive": "No inactive card types",
-    "emptyInactiveHint": "Card types you deactivate appear here, and can be activated again."
+    "emptyInactiveHint": "Card types you deactivate appear here, and can be activated again.",
+    "artwork": {
+      "title": "Card artwork (default)",
+      "hint": "The card's front and back as members see them when they haven't put their own photo. Card shape (85.6 × 54 mm): at least 1083 × 709 px.",
+      "front": "Front",
+      "back": "Back"
+    }
   },
   "membership": {
     "periods": {

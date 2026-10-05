@@ -1,9 +1,12 @@
 import type { Locale } from "@/config/constants";
 import { queryRows } from "@/lib/db";
 import { loadTree } from "@/modules/categories/categories.service";
+import { pictureUrl } from "@/lib/flat";
+import { picturesFor } from "@/lib/media";
 import { localized } from "@/lib/locale";
 
 interface CardTypeRow {
+  id: string;
   key: string;
   name_en: string;
   name_ar: string;
@@ -46,7 +49,7 @@ const discounted = (price: number, percent: number) => Math.round(price * (100 -
  */
 export async function listCardTypes(locale: Locale, { paidOnly = false } = {}) {
   const rows = await queryRows<CardTypeRow>(
-    `SELECT key, name_en, name_ar, tagline_en, tagline_ar, description_en, description_ar, is_free,
+    `SELECT id, key, name_en, name_ar, tagline_en, tagline_ar, description_en, description_ar, is_free,
             icon, card_color, is_popular
      FROM card_types WHERE is_active ${paidOnly ? "AND NOT is_free" : ""} ORDER BY sort_order, name_en`,
   );
@@ -79,6 +82,7 @@ export async function listCardTypes(locale: Locale, { paidOnly = false } = {}) {
             finalPrice: discounted(p.price, p.discount_percent),
           }));
     return {
+      id: row.id,
       key: row.key,
       name: localized(r, "name", locale),
       tagline: localized(r, "tagline", locale),
@@ -106,10 +110,14 @@ export async function listCardTypes(locale: Locale, { paidOnly = false } = {}) {
  * period, its benefits, the main categories it opens, and how long an offer stays blocked after use.
  */
 export async function listSubscriptionPlans(locale: Locale) {
-  const [cards, tree, rules] = await Promise.all([
-    listCardTypes(locale),
+  const cards = await listCardTypes(locale);
+  const [tree, rules, art] = await Promise.all([
     loadTree(),
     queryRows<{ card_type_key: string; block_amount: number; block_unit: string }>(`SELECT card_type_key, block_amount, block_unit FROM redemption_rules`),
+    picturesFor(
+      "card_type",
+      cards.map((c) => c.id),
+    ),
   ]);
   const mains = tree.rows.filter((r) => !r.parent_id && tree.shown.get(r.id));
   const rule = new Map(rules.map((r) => [r.card_type_key, r]));
@@ -127,6 +135,9 @@ export async function listSubscriptionPlans(locale: Locale) {
       isPopular: card.isPopular,
       /** The Free card: nothing to pay, no period */
       isFree: card.isFree,
+      /** The card's default artwork, front and back (null until the admin uploads it) */
+      frontImageUrl: pictureUrl(art.get(card.id)?.card_front ?? null),
+      backImageUrl: pictureUrl(art.get(card.id)?.card_back ?? null),
       fromPrice: card.fromPrice,
       prices: card.periods.map((p) => ({
         periodKey: p.key,

@@ -5,13 +5,13 @@ import { queryOne, queryRows, withTransaction, type Queryable } from "@/lib/db";
 import { requireDevice } from "@/lib/client-info";
 import { AppError } from "@/lib/errors";
 import { pictureUrl } from "@/lib/flat";
-import { picturesFor } from "@/lib/media";
 import { pageOf } from "@/lib/list-options";
 import { readQr } from "@/lib/qr";
 import { accessView } from "@/modules/categories/categories.service";
 import { listPartnerOffers } from "@/modules/offers/offers.repository";
 import { offerCards } from "@/modules/offers/offers.service";
 import type { PartnerUser } from "./partner-app.auth";
+import { sendRedemptionEmail } from "./redemption-email";
 import { formatCardNumber } from "@/lib/card-number";
 
 // Scanning and redeeming in the partner app.
@@ -91,13 +91,11 @@ async function memberCard(memberId: string, locale: Locale) {
      FROM members m LEFT JOIN card_types t ON t.key = m.plan WHERE m.id = $1`,
     [memberId],
   );
-  const photo = (await picturesFor("member", [memberId])).get(memberId)?.photo ?? null;
   return {
     status: m?.status ?? "deleted",
     plan: m?.plan ?? null,
     info: {
       name: m?.name ?? "",
-      photo: pictureUrl(photo),
       cardNumber: m?.card_number ?? null,
       cardType: m?.plan ? { key: m.plan, name: (locale === "ar" ? m.type_ar || m.type_en : m.type_en) ?? m.plan } : null,
     },
@@ -301,8 +299,6 @@ function scanHead(slot: { scan: { id: string; expires_at: Date }; reused: boolea
     branchId: branch.id,
     branchName: branch.name,
     memberName: member.name,
-    /** The member's photo (as on their card), to check it's them; null when they haven't added one */
-    memberPhoto: member.photo,
     cardNumber: member.cardNumber,
     /** As printed on the card: "9010 0000 0017" */
     cardNumberDisplay: formatCardNumber(member.cardNumber),
@@ -368,14 +364,15 @@ export async function confirmRedeem(partnerUser: PartnerUser, scanId: string, of
     chosen = claim.offer_id;
   }
   if (!chosen) throw new AppError("OFFER_REQUIRED", "Choose the offer the member is using");
-  const blocked = await blockedReason(memberId, chosen, partnerUser, branch, locale);
-  if (blocked) throw refuse(blocked);
   const offerId_ = chosen;
 
   const redemptionId = await withTransaction(async (tx) => {
     const { rows: scans } = await tx.query<ScanRow>(`SELECT id, used_at, released_at, expires_at <= now() AS is_expired FROM qr_scans WHERE id = $1 FOR UPDATE`, [scanId]);
     if (scans[0].used_at) throw new AppError("SCAN_ALREADY_USED", "This scan was already confirmed");
     if (scans[0].released_at) throw new AppError("SCAN_CANCELLED", "This scan was cancelled. Scan the QR again.");
+    // Checked once this scan is locked, so a second tap on the same scan always answers SCAN_ALREADY_USED
+    const blocked = await blockedReason(memberId, offerId_, partnerUser, branch, locale);
+    if (blocked) throw refuse(blocked);
     if (scans[0].is_expired) throw new AppError("SCAN_EXPIRED", "This scan timed out. Scan the QR again.");
     // One redemption at a time per member and offer
     await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`redeem:${memberId}:${offerId_}`]);
@@ -420,6 +417,8 @@ export async function confirmRedeem(partnerUser: PartnerUser, scanId: string, of
     await tx.query(`UPDATE qr_scans SET used_at = now(), redemption_id = $2, offer_id = $3 WHERE id = $1`, [scanId, id, offerId_]);
     return id;
   });
+  // The member gets a receipt by email (not waited for; a failed email never fails the redemption)
+  void sendRedemptionEmail(redemptionId);
   return (await partnerAppRedemptions(partnerUser, { id: redemptionId, page: 1, pageSize: 1 }, locale)).items[0];
 }
 

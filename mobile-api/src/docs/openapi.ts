@@ -640,6 +640,7 @@ export const openApiSpec = {
     { name: "Devices", description: "Push notification (FCM) registration" },
     { name: "Notifications", description: "The member's in-app inbox (every push is also saved here)" },
     { name: "App", description: "Version check and error reports from the app" },
+    { name: "Card", description: "The member's personalised card: their own photos on the front and back, or the card type's default artwork" },
     { name: "Help & Support", description: "The questions and the Contact Support screen (managed in the dashboard)" },
     { name: "Offers & My List", description: "A category's offers, one offer, and the member's liked offers (the heart)" },
     { name: "Redeem", description: "Redeem Offer: a one-time QR (or the member's card QR) scanned by the partner's staff in the partner app" },
@@ -980,13 +981,24 @@ export const openApiSpec = {
         type: "object",
         properties: {
           id: { type: "string", format: "uuid" },
-          name: { type: "string" },
-          photo: {
+          membershipState: {
             type: "object",
-            nullable: true,
-            description: "The member's photo (printed on their card): POST /profile/photo",
-            properties: { small: { type: "string" }, medium: { type: "string" }, large: { type: "string" } },
+            description: "The paid membership's state: show \"Membership expired\" and the Renew button",
+            properties: {
+              status: { type: "string", enum: ["active", "expired", "cancelled", "none"], description: "expired: it ended, the member is on the Free card" },
+              endedMembership: {
+                type: "object",
+                nullable: true,
+                properties: { cardType: { type: "string" }, cardTypeName: { type: "string" }, period: { type: "string" }, periodName: { type: "string" }, endedOn: { type: "string", format: "date", nullable: true } },
+              },
+              canRenew: { type: "boolean", description: "After it ended, or in the last 15 days of the current one (once)" },
+              renewOpensOn: { type: "string", format: "date", nullable: true, description: "While it runs: the first day renewing is possible" },
+              renewed: { type: "boolean", description: "The next period is already booked" },
+              renewCardType: { type: "string", nullable: true },
+              pendingRequest: { type: "object", nullable: true, description: "A membership request waiting for payment (GET / DELETE /profile/membership/request)" },
+            },
           },
+          name: { type: "string" },
           email: { type: "string", format: "email", nullable: true, description: "Null for members who signed up with a mobile number" },
           phone: { type: "string", nullable: true, example: "+97455123344", description: "Digits and a leading +, no spaces" },
           emailVerified: { type: "boolean", description: "A code sent to the email was entered (or Google confirmed it)" },
@@ -2044,7 +2056,7 @@ export const openApiSpec = {
         responses: {
           200: ok(
             "Card QR",
-            { type: "object", properties: { qr: { type: "string" }, cardNumber: { type: "string", nullable: true }, photo: { type: "string", nullable: true, description: "The member's photo" }, issuedAt: { type: "string", format: "date-time" } } },
+            { type: "object", properties: { qr: { type: "string" }, cardNumber: { type: "string", nullable: true }, issuedAt: { type: "string", format: "date-time" } } },
             { qr: "https://tamelite.com/m/802cbca0632d478e8fe93938896c1a2b", cardNumber: "901000000017", cardNumberDisplay: "9010 0000 0017", issuedAt: "2026-10-04T08:00:00.000Z" },
           ),
           401: errors(401, TOKEN_ERRORS),
@@ -2138,7 +2150,6 @@ export const openApiSpec = {
               branchId: { type: "string", format: "uuid" },
               branchName: { type: "string" },
               memberName: { type: "string" },
-              memberPhoto: { type: "string", nullable: true, description: "The member's photo (as on their card): check it's them" },
               cardNumber: { type: "string", nullable: true },
               cardType: { type: "string", nullable: true },
               cardTypeName: { type: "string", nullable: true },
@@ -2173,7 +2184,7 @@ export const openApiSpec = {
       post: {
         tags: ["Partner app"],
         summary: "Confirm the redemption",
-        description: "Once per scan (a second tap is `SCAN_ALREADY_USED`, even at the same moment). Card QR: send the `offerId` picked. App QR: the offer is known.",
+        description: "Once per scan (a second tap is `SCAN_ALREADY_USED`, even at the same moment). Card QR: send the `offerId` picked. App QR: the offer is known. The member is then emailed a receipt in English and Arabic (saved amount, offer, partner · branch, time, reference, available-again date); members without an email are skipped, and a failed email never fails the redemption.",
         security: [{ partnerAppAuth: [] }],
         requestBody: jsonBody(
           { type: "object", required: ["scanId"], properties: { scanId: { type: "string", format: "uuid" }, offerId: { type: "string", format: "uuid", nullable: true } } },
@@ -3208,6 +3219,8 @@ export const openApiSpec = {
                     items: { type: "object", properties: { icon: { type: "string" }, title: { type: "string" }, detail: { type: "string" } } },
                   },
                   isFree: { type: "boolean" },
+                  frontImageUrl: { type: "string", nullable: true, description: "The card's default front artwork" },
+                  backImageUrl: { type: "string", nullable: true, description: "The card's default back artwork" },
                   benefitCount: { type: "integer" },
                   categories: {
                     type: "array",
@@ -3395,31 +3408,294 @@ export const openApiSpec = {
         },
       },
     },
-    "/api/v1/profile/photo": {
-      post: {
-        tags: ["Profile"],
-        summary: "Add or change the member's photo",
+    "/api/v1/profile/card-design": {
+      get: {
+        tags: ["Card"],
+        summary: "The member's card (both sides) and everything to draw it",
         description:
-          "The member's own photo: printed on their physical card, shown in the profile and to the partner's staff when they scan the " +
-          "card. Send `multipart/form-data` with the file in the field **photo** (JPG, PNG, HEIC or WebP, under 8 MB, at least 200 × 200 " +
-          "px). It's checked, turned the right way up, stripped of its location data and saved in three sizes. A new photo replaces the " +
-          "old one.",
+          "Call after sign-in, on a new phone, and when Membership opens. Each side is the member's photo framed by them (`crop`), " +
+          "or null: show the card type's default artwork (`defaultFrontUrl` / `defaultBackUrl`). Draw the details on top: name, " +
+          "number, valid thru, card type, and on the back the card QR (`qr`). Photo links are private and valid for 1 hour: " +
+          "download them into the app's cache.",
+        security: [{ bearerAuth: [] }],
+        responses: { 200: ok("The card", {
+        type: "object",
+        properties: {
+          front: {
+            type: "object",
+            nullable: true,
+            description: "The member's photo on this side, or null: show the default artwork",
+            properties: {
+              photoId: { type: "string", format: "uuid" },
+              url: { type: "string", description: "The photo (up to 3000 px), signed link valid 1 hour" },
+              previewUrl: { type: "string", description: "Smaller copy (up to 1200 px), signed link valid 1 hour" },
+              width: { type: "integer" },
+              height: { type: "integer" },
+              crop: { type: "object", properties: { x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, h: { type: "number" } } },
+              lowResolution: { type: "boolean", description: "Under ~1000 px across the visible part: may print blurry" },
+            },
+          },
+          back: {
+            type: "object",
+            nullable: true,
+            description: "The member's photo on this side, or null: show the default artwork",
+            properties: {
+              photoId: { type: "string", format: "uuid" },
+              url: { type: "string", description: "The photo (up to 3000 px), signed link valid 1 hour" },
+              previewUrl: { type: "string", description: "Smaller copy (up to 1200 px), signed link valid 1 hour" },
+              width: { type: "integer" },
+              height: { type: "integer" },
+              crop: { type: "object", properties: { x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, h: { type: "number" } } },
+              lowResolution: { type: "boolean", description: "Under ~1000 px across the visible part: may print blurry" },
+            },
+          },
+          defaultFrontUrl: { type: "string", nullable: true, description: "The card type's default front artwork (set in the dashboard)" },
+          defaultBackUrl: { type: "string", nullable: true },
+          holderName: { type: "string" },
+          cardNumber: { type: "string", nullable: true, example: "901000000017" },
+          cardNumberDisplay: { type: "string", nullable: true, example: "9010 0000 0017" },
+          validThru: { type: "string", nullable: true, example: "12/26", description: "MM/YY; null without an end date" },
+          cardType: { type: "string", nullable: true, example: "vip" },
+          cardTypeName: { type: "string", nullable: true, example: "VIP" },
+          qr: { type: "string", nullable: true, description: "The card QR for the back (the member's QR, never the card number)" },
+          updatedAt: { type: "string", format: "date-time", nullable: true },
+        },
+      }), 401: errors(401, TOKEN_ERRORS) },
+      },
+      put: {
+        tags: ["Card"],
+        summary: "Save the card (both sides at once)",
+        description:
+          "\"Save Changes\": both sides together. A side with `{ photoId, crop }` shows that photo (uploaded first with " +
+          "`POST /profile/card-design/photos`); null shows the default artwork. Only reframed (same photo)? Send the same `photoId` " +
+          "with the new crop, no upload. A photo no longer used is kept, marked removed.",
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody(
+          { type: "object", required: ["front", "back"], properties: { front: {
+                type: "object",
+                nullable: true,
+                required: ["photoId", "crop"],
+                properties: {
+                  photoId: { type: "string", format: "uuid" },
+                  crop: {
+                    type: "object",
+                    description: "The visible part, as fractions (0-1) of the uploaded photo; the card's shape (816 : 514), ±2%",
+                    properties: { x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, h: { type: "number" } },
+                  },
+                },
+              }, back: {
+                type: "object",
+                nullable: true,
+                required: ["photoId", "crop"],
+                properties: {
+                  photoId: { type: "string", format: "uuid" },
+                  crop: {
+                    type: "object",
+                    description: "The visible part, as fractions (0-1) of the uploaded photo; the card's shape (816 : 514), ±2%",
+                    properties: { x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, h: { type: "number" } },
+                  },
+                },
+              } } },
+          { front: { photoId: "8f2c1e3a-0000-4000-8000-000000000001", crop: { x: 0.12, y: 0.3, w: 0.55, h: 0.2311 } }, back: null },
+        ),
+        responses: {
+          200: ok("Saved", {
+        type: "object",
+        properties: {
+          front: {
+            type: "object",
+            nullable: true,
+            description: "The member's photo on this side, or null: show the default artwork",
+            properties: {
+              photoId: { type: "string", format: "uuid" },
+              url: { type: "string", description: "The photo (up to 3000 px), signed link valid 1 hour" },
+              previewUrl: { type: "string", description: "Smaller copy (up to 1200 px), signed link valid 1 hour" },
+              width: { type: "integer" },
+              height: { type: "integer" },
+              crop: { type: "object", properties: { x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, h: { type: "number" } } },
+              lowResolution: { type: "boolean", description: "Under ~1000 px across the visible part: may print blurry" },
+            },
+          },
+          back: {
+            type: "object",
+            nullable: true,
+            description: "The member's photo on this side, or null: show the default artwork",
+            properties: {
+              photoId: { type: "string", format: "uuid" },
+              url: { type: "string", description: "The photo (up to 3000 px), signed link valid 1 hour" },
+              previewUrl: { type: "string", description: "Smaller copy (up to 1200 px), signed link valid 1 hour" },
+              width: { type: "integer" },
+              height: { type: "integer" },
+              crop: { type: "object", properties: { x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, h: { type: "number" } } },
+              lowResolution: { type: "boolean", description: "Under ~1000 px across the visible part: may print blurry" },
+            },
+          },
+          defaultFrontUrl: { type: "string", nullable: true, description: "The card type's default front artwork (set in the dashboard)" },
+          defaultBackUrl: { type: "string", nullable: true },
+          holderName: { type: "string" },
+          cardNumber: { type: "string", nullable: true, example: "901000000017" },
+          cardNumberDisplay: { type: "string", nullable: true, example: "9010 0000 0017" },
+          validThru: { type: "string", nullable: true, example: "12/26", description: "MM/YY; null without an end date" },
+          cardType: { type: "string", nullable: true, example: "vip" },
+          cardTypeName: { type: "string", nullable: true, example: "VIP" },
+          qr: { type: "string", nullable: true, description: "The card QR for the back (the member's QR, never the card number)" },
+          updatedAt: { type: "string", format: "date-time", nullable: true },
+        },
+      }),
+          400: errors(400, [["CROP_INVALID", "Outside the photo, or not the card's shape"], ["PHOTO_NOT_FOUND", "Not this member's uploaded photo"], VALIDATION]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+      delete: {
+        tags: ["Card"],
+        summary: "Reset the card (both sides back to the default)",
+        security: [{ bearerAuth: [] }],
+        responses: { 200: ok("Reset", {
+        type: "object",
+        properties: {
+          front: {
+            type: "object",
+            nullable: true,
+            description: "The member's photo on this side, or null: show the default artwork",
+            properties: {
+              photoId: { type: "string", format: "uuid" },
+              url: { type: "string", description: "The photo (up to 3000 px), signed link valid 1 hour" },
+              previewUrl: { type: "string", description: "Smaller copy (up to 1200 px), signed link valid 1 hour" },
+              width: { type: "integer" },
+              height: { type: "integer" },
+              crop: { type: "object", properties: { x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, h: { type: "number" } } },
+              lowResolution: { type: "boolean", description: "Under ~1000 px across the visible part: may print blurry" },
+            },
+          },
+          back: {
+            type: "object",
+            nullable: true,
+            description: "The member's photo on this side, or null: show the default artwork",
+            properties: {
+              photoId: { type: "string", format: "uuid" },
+              url: { type: "string", description: "The photo (up to 3000 px), signed link valid 1 hour" },
+              previewUrl: { type: "string", description: "Smaller copy (up to 1200 px), signed link valid 1 hour" },
+              width: { type: "integer" },
+              height: { type: "integer" },
+              crop: { type: "object", properties: { x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, h: { type: "number" } } },
+              lowResolution: { type: "boolean", description: "Under ~1000 px across the visible part: may print blurry" },
+            },
+          },
+          defaultFrontUrl: { type: "string", nullable: true, description: "The card type's default front artwork (set in the dashboard)" },
+          defaultBackUrl: { type: "string", nullable: true },
+          holderName: { type: "string" },
+          cardNumber: { type: "string", nullable: true, example: "901000000017" },
+          cardNumberDisplay: { type: "string", nullable: true, example: "9010 0000 0017" },
+          validThru: { type: "string", nullable: true, example: "12/26", description: "MM/YY; null without an end date" },
+          cardType: { type: "string", nullable: true, example: "vip" },
+          cardTypeName: { type: "string", nullable: true, example: "VIP" },
+          qr: { type: "string", nullable: true, description: "The card QR for the back (the member's QR, never the card number)" },
+          updatedAt: { type: "string", format: "date-time", nullable: true },
+        },
+      }), 401: errors(401, TOKEN_ERRORS) },
+      },
+    },
+    "/api/v1/profile/card-design/photos": {
+      post: {
+        tags: ["Card"],
+        summary: "Upload a photo for the card",
+        description:
+          "`multipart/form-data`: `side` (front or back) and `file` (JPG, PNG, HEIC or WebP, under 10 MB; send the original, up to " +
+          "about 3000 px). It's turned the right way up, its location data removed, and kept private. Uploading doesn't change the " +
+          "card: save it with PUT /profile/card-design. Crops are fractions of the returned `width` / `height`.",
         security: [{ bearerAuth: [] }],
         requestBody: {
           required: true,
-          content: { "multipart/form-data": { schema: { type: "object", required: ["photo"], properties: { photo: { type: "string", format: "binary" } } } } },
+          content: {
+            "multipart/form-data": {
+              schema: { type: "object", required: ["side", "file"], properties: { side: { type: "string", enum: ["front", "back"] }, file: { type: "string", format: "binary" } } },
+            },
+          },
         },
         responses: {
-          200: ok("Saved", { type: "object", properties: { photo: { type: "object", properties: { small: { type: "string" }, medium: { type: "string" }, large: { type: "string" } } } } }),
-          400: errors(400, [["FILE_NOT_IMAGE", "Not a photo we can use"], ["PHOTO_TOO_SMALL", "Under 200 × 200 px"], ["FILE_TOO_LARGE", "Over 8 MB"], VALIDATION]),
+          201: ok("Uploaded", {
+            type: "object",
+            properties: {
+              photoId: { type: "string", format: "uuid" },
+              side: { type: "string", enum: ["front", "back"] },
+              url: { type: "string" },
+              previewUrl: { type: "string" },
+              width: { type: "integer" },
+              height: { type: "integer" },
+            },
+          }),
+          400: errors(400, [["FILE_NOT_IMAGE", "Not a photo we can use"], ["FILE_TOO_LARGE", "Over 10 MB"], VALIDATION]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/profile/membership/renew": {
+      post: {
+        tags: ["Profile"],
+        summary: "Renew the membership",
+        description:
+          "The Renew button (show it when `membershipState.canRenew`). Renews the member's paid card (`membershipState.renewCardType`). " +
+          "**While it runs:** only in its last 15 days (`membershipState.renewOpensOn`), and once: the new period starts the day after " +
+          "it ends. **After it ended:** any time, from today. `membershipPeriod`: one of the card's `prices[].periodKey`; without it, " +
+          "the same period as last time. Like choose and upgrade it's a **membership request** (`request` in the answer): until " +
+          "payments are connected it completes at once; then it waits for the payment, and no other request can be sent meanwhile.",
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody({ type: "object", properties: { membershipPeriod: { type: "string" } } }, { membershipPeriod: "1_month" }),
+        responses: {
+          200: ok("The profile, with the renewed membership", { $ref: "#/components/schemas/Profile" }),
+          400: errors(400, [
+            ["NOTHING_TO_RENEW", "No paid membership yet: choose one (POST /profile/membership)"],
+            ["RENEWAL_NOT_OPEN", "More than 15 days left (the message has the date it opens)"],
+            ["ALREADY_RENEWED", "The next period is already booked"],
+            ["REQUEST_PENDING", "Another membership request is waiting for payment"],
+            ["MEMBERSHIP_IS_LIFETIME", "Never ends"],
+            ["CARD_TYPE_NOT_FOUND", "That card isn't offered any more"],
+            ["MEMBERSHIP_PERIOD_NOT_OFFERED", "Not offered for that period"],
+            VALIDATION,
+          ]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/profile/membership/request": {
+      get: {
+        tags: ["Profile"],
+        summary: "The membership request waiting for payment",
+        description:
+          "Choose, upgrade and renew are membership requests with their price. Once payments are connected, a request waits for the " +
+          "payment (30 minutes) and **no other can be sent** until it's paid, cancelled or expired (`REQUEST_PENDING`). " +
+          "`request` is null when nothing is waiting.",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: ok("The request", {
+            type: "object",
+            properties: {
+              request: {
+                type: "object",
+                nullable: true,
+                properties: {
+                  id: { type: "string", format: "uuid" },
+                  kind: { type: "string", enum: ["choose", "upgrade", "renew"] },
+                  cardType: { type: "string" },
+                  period: { type: "string" },
+                  amount: { type: "number", example: 199 },
+                  currency: { type: "string", example: "QAR" },
+                  status: { type: "string", enum: ["pending_payment", "completed", "cancelled", "expired", "failed"] },
+                  startsOn: { type: "string", format: "date", nullable: true },
+                  expiresAt: { type: "string", format: "date-time", nullable: true },
+                  createdAt: { type: "string", format: "date-time" },
+                },
+              },
+            },
+          }),
           401: errors(401, TOKEN_ERRORS),
         },
       },
       delete: {
         tags: ["Profile"],
-        summary: "Remove the member's photo",
+        summary: "Cancel the request waiting for payment",
         security: [{ bearerAuth: [] }],
-        responses: { 200: ok("Removed", { type: "object", properties: { photo: { type: "string", nullable: true, example: null } } }), 401: errors(401, TOKEN_ERRORS) },
+        responses: { 200: ok("Cancelled", { type: "object", properties: { request: { type: "object" } } }), 400: errors(400, [["NO_PENDING_REQUEST", "Nothing waiting"]]), 401: errors(401, TOKEN_ERRORS) },
       },
     },
     "/api/v1/profile/membership/cancel": {
@@ -3450,7 +3726,9 @@ export const openApiSpec = {
           "A higher card type (e.g. Premium -> VIP; higher = a higher monthly price), starting **today** for the chosen period " +
           "(`membershipPeriod`, one of the card's `periods[].key`; without it, the same period as now when the new card offers it). " +
           "The current membership ends today, kept with the note \"Upgraded by the member from Premium to VIP\". A lower card is " +
-          "`NOT_AN_UPGRADE` (to go back to Free, cancel). Payment isn't handled yet: it starts right away.",
+          "`NOT_AN_UPGRADE` (to go back to Free, cancel). The member pays the **full price** of the new card; the days left on the " +
+          "old card aren't carried over. It's a membership request (`request` in the answer): until payments are connected it " +
+          "completes at once.",
         security: [{ bearerAuth: [] }],
         requestBody: jsonBody(
           { type: "object", required: ["cardType"], properties: { cardType: { type: "string" }, membershipPeriod: { type: "string" } } },

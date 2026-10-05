@@ -5,7 +5,6 @@ import { AppError } from "@/lib/errors";
 import { ok } from "@/lib/response";
 import { parseBody, route } from "@/middleware/route";
 import { isUuid } from "@/utils/validation";
-import { mediaUrl } from "@/lib/storage";
 
 // Each member's own QR (printed on the physical card, shown in the app). Replacing it (lost card)
 // stops the old one working; the old one is kept, marked replaced.
@@ -26,15 +25,7 @@ async function view(memberId: string) {
     [memberId],
   );
   const active = rows.find((r) => r.status === "active");
-  // The member's own photo (added in the app), for printing on the card
-  const photo = await queryOne<{ variants: Record<string, { key: string }> }>(
-    `SELECT variants FROM attachments WHERE owner_type = 'member' AND owner_id = $1 AND purpose = 'photo' AND status = 'active' LIMIT 1`,
-    [memberId],
-  );
-  const photoKey = photo?.variants.large?.key ?? photo?.variants.medium?.key;
   return {
-    /** The member's photo (largest size) to print on the card; null when they haven't added one in the app */
-    photo: photoKey ? mediaUrl(photoKey) : null,
     /** What to print as the QR on the card (and what the app shows) */
     qr: active ? qrText(active.token) : null,
     issuedAt: active?.issued_at.toISOString() ?? null,

@@ -1,7 +1,7 @@
 import { db, queryOne, queryRows, type Queryable } from "@/lib/db";
 
-export type OwnerType = "category" | "offer" | "partner" | "branch";
-export type Purpose = "cover" | "gallery" | "logo" | "menu";
+export type OwnerType = "category" | "offer" | "partner" | "branch" | "card_type";
+export type Purpose = "cover" | "gallery" | "logo" | "menu" | "card_front" | "card_back";
 
 export interface AttachmentRow {
   id: string;
@@ -47,7 +47,7 @@ export async function countActive(ownerType: OwnerType, ownerId: string, purpose
   return row?.n ?? 0;
 }
 
-const TABLES: Record<OwnerType, string> = { category: "categories", offer: "offers", partner: "partners", branch: "partner_branches" };
+const TABLES: Record<OwnerType, string> = { category: "categories", offer: "offers", partner: "partners", branch: "partner_branches", card_type: "card_types" };
 
 /** Whether the owner exists (any status: pictures can be set on inactive ones too). */
 export async function ownerExists(ownerType: OwnerType, ownerId: string, q: Queryable = db) {

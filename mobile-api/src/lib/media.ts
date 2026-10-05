@@ -1,7 +1,7 @@
 import { env } from "@/config/env";
 import { queryRows } from "@/lib/db";
 
-// Pictures uploaded in the dashboard (the `attachments` table), and members' own photos (from the app). The files are served at
+// Pictures uploaded in the dashboard (the `attachments` table). Members' private card photos are in modules/card-design. The files are served at
 // MEDIA_BASE_URL; each picture comes in three WebP widths. A partner's menu is a PDF or a picture.
 
 export interface Picture {
@@ -19,18 +19,18 @@ export interface MenuFile {
   url: string;
 }
 
-type OwnerType = "category" | "offer" | "partner" | "branch" | "member";
+type OwnerType = "category" | "offer" | "partner" | "branch" | "member" | "card_type";
 
 const mediaUrl = (key: string) => `${env().MEDIA_BASE_URL.replace(/\/$/, "")}/${key}`;
 
 /** ownerId -> { cover, logo, menu, gallery } for the active files of these owners. */
 export async function picturesFor(ownerType: OwnerType, ownerIds: string[]) {
-  const out = new Map<string, { cover: Picture | null; logo: Picture | null; menu: MenuFile | null; gallery: Picture[]; photo: Picture | null }>();
-  for (const id of ownerIds) out.set(id, { cover: null, logo: null, menu: null, gallery: [], photo: null });
+  const out = new Map<string, { cover: Picture | null; logo: Picture | null; menu: MenuFile | null; gallery: Picture[]; card_front: Picture | null; card_back: Picture | null }>();
+  for (const id of ownerIds) out.set(id, { cover: null, logo: null, menu: null, gallery: [], card_front: null, card_back: null });
   if (ownerIds.length === 0) return out;
   const rows = await queryRows<{
     owner_id: string;
-    purpose: "cover" | "logo" | "gallery" | "menu" | "photo";
+    purpose: "cover" | "logo" | "gallery" | "menu" | "card_front" | "card_back";
     mime_type: string;
     storage_key: string;
     width: number | null;
@@ -38,7 +38,7 @@ export async function picturesFor(ownerType: OwnerType, ownerIds: string[]) {
     variants: Record<string, { key: string }>;
   }>(
     `SELECT owner_id, purpose, mime_type, storage_key, width, height, variants FROM attachments
-     WHERE owner_type = $1 AND owner_id = ANY($2::uuid[]) AND status = 'active'
+     WHERE owner_type = $1 AND owner_id = ANY($2::uuid[]) AND status = 'active' AND storage <> 'private_local'
      ORDER BY sort_order, created_at`,
     [ownerType, ownerIds],
   );

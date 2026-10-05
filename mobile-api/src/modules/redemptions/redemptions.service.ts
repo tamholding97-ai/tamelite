@@ -4,7 +4,6 @@ import { queryOne, queryRows, withTransaction } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { pageOf } from "@/lib/list-options";
 import { appQr, cardQr } from "@/lib/qr";
-import { memberPhoto } from "@/modules/profile/member-photo";
 import { hitRateLimit } from "@/lib/rate-limit";
 import { offerForRedeem, type Near } from "@/modules/offers/offers.service";
 import { formatCardNumber } from "@/lib/card-number";
@@ -321,8 +320,6 @@ export async function getCardQr(memberId: string) {
     cardNumber: row.card_number,
     /** As printed: "9010 0000 0017" */
     cardNumberDisplay: formatCardNumber(row.card_number),
-    /** The member's photo (medium URL), as on the card; null when not added */
-    photo: (await memberPhoto(memberId))?.medium ?? null,
     issuedAt: row.issued_at.toISOString(),
   };
 }

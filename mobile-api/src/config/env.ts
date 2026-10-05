@@ -85,6 +85,13 @@ const schema = z.object({
   // Where uploaded files are kept: the same folder as the Dashboard API's UPLOADS_DIR (members' photos are
   // saved there and served at MEDIA_BASE_URL). Default: uploads/ at the repo root.
   UPLOADS_DIR: z.preprocess(blankToUndefined, z.string().trim().optional()),
+  // Members' card photos (private): a folder NOT served by nginx. Default: uploads-private/ at the repo root.
+  PRIVATE_UPLOADS_DIR: z.preprocess(blankToUndefined, z.string().trim().optional()),
+  // The API's public address for signed photo links (e.g. https://api.tamelite.com). Empty: taken from the request.
+  PUBLIC_API_URL: z.preprocess(blankToUndefined, z.string().trim().url().optional()),
+  // Membership payments: "true" once a payment gateway is connected. Until then a membership request
+  // (choose, upgrade, renew) completes at once; with it on, it waits for the payment (30 minutes).
+  PAYMENTS_ENABLED: z.preprocess(blankToUndefined, z.enum(["true", "false"]).default("false").transform((v) => v === "true")),
   // The member's card QR is this address + their code (a phone camera opens a page that shows nothing private)
   MEMBER_QR_BASE_URL: z.preprocess(blankToUndefined, z.string().trim().url().default("https://tamelite.com/m/")),
   // Swagger UI / OpenAPI spec

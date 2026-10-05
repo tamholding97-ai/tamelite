@@ -45,8 +45,15 @@ export function memberCategoryUsage(memberId: string) {
   );
 }
 
+/** The card type that decides what the member can open; an expired member counts as on the Free card. */
 export async function memberPlan(memberId: string) {
-  const row = await queryOne<{ plan: string | null }>(`SELECT plan FROM members WHERE id = $1`, [memberId]);
+  const row = await queryOne<{ plan: string | null }>(
+    `SELECT CASE WHEN status = 'expired'
+                 THEN (SELECT key FROM card_types WHERE is_active AND is_free ORDER BY sort_order, created_at LIMIT 1)
+                 ELSE plan END AS plan
+     FROM members WHERE id = $1`,
+    [memberId],
+  );
   return row?.plan ?? null;
 }
 

@@ -20,6 +20,7 @@ import {
 } from "./card-types.repository";
 import type { Benefit, BenefitRow, CardType, CardTypeRow, PlanPrice, PriceRow, SubscriptionPlan } from "./card-types.types";
 import type { CreateBenefitBody, CreateCardTypeBody, UpdateBenefitBody, UpdateCardTypeBody } from "./card-types.validation";
+import { picturesFor } from "@/modules/attachments/attachments.service";
 
 const notFound = () => new AppError("CARD_TYPE_NOT_FOUND", "Card type not found");
 const benefitNotFound = () => new AppError("BENEFIT_NOT_FOUND", "Benefit not found");
@@ -94,15 +95,24 @@ function keyFromName(name: string) {
   return slug || `type-${Date.now().toString(36)}`;
 }
 
+/** Adds each card type's default card artwork (front and back pictures; null until uploaded). */
+async function withArtwork<T extends { id: string }>(types: T[]) {
+  const pictures = await picturesFor(
+    "card_type",
+    types.map((t) => t.id),
+  );
+  return types.map((t) => ({ ...t, frontImage: pictures.get(t.id)?.card_front ?? null, backImage: pictures.get(t.id)?.card_back ?? null }));
+}
+
 export async function getCardTypes(locale: Locale, includeInactive: boolean) {
   const rows = await listCardTypes({ includeInactive });
   const prices = await listPrices(rows.map((r) => r.key));
-  return rows.map((row) => presentCardType(row, locale, prices));
+  return withArtwork(rows.map((row) => presentCardType(row, locale, prices)));
 }
 
 async function cardTypeById(id: string, locale: Locale) {
   const row = (await findCardTypeById(id))!;
-  return presentCardType(row, locale, await listPrices([row.key]));
+  return (await withArtwork([presentCardType(row, locale, await listPrices([row.key]))]))[0];
 }
 
 /** A paid card needs at least one offered period, each an existing active period. */

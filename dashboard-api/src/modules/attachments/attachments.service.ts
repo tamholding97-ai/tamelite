@@ -29,11 +29,19 @@ const ALLOWED: Record<OwnerType, Purpose[]> = {
   partner: ["logo", "cover", "menu"],
   // Its own logo; without one the app shows the partner's
   branch: ["logo"],
+  // The card type's default card artwork, front and back (when a member hasn't put their own photo)
+  card_type: ["card_front", "card_back"],
 };
-const PERMISSION: Record<OwnerType, string> = { category: "categories.manage", offer: "offers.manage", partner: "partners.manage", branch: "partners.manage" };
+const PERMISSION: Record<OwnerType, string> = {
+  category: "categories.manage",
+  offer: "offers.manage",
+  partner: "partners.manage",
+  branch: "partners.manage",
+  card_type: "cardTypes.manage",
+};
 const MAX_GALLERY = 10;
 const PDF = "application/pdf";
-const FOLDER: Record<OwnerType, string> = { category: "categories", offer: "offers", partner: "partners", branch: "branches" };
+const FOLDER: Record<OwnerType, string> = { category: "categories", offer: "offers", partner: "partners", branch: "branches", card_type: "card-types" };
 
 export function presentAttachment(row: AttachmentRow) {
   const url = (name: string) => (row.variants[name] ? mediaUrl(row.variants[name].key) : null);
@@ -55,13 +63,20 @@ export function presentAttachment(row: AttachmentRow) {
 }
 
 export type Picture = ReturnType<typeof presentAttachment>;
-export type Pictures = { cover: Picture | null; logo: Picture | null; menu: Picture | null; gallery: Picture[] };
+export type Pictures = {
+  cover: Picture | null;
+  logo: Picture | null;
+  menu: Picture | null;
+  gallery: Picture[];
+  card_front: Picture | null;
+  card_back: Picture | null;
+};
 
 /** Pictures of many owners at once: ownerId -> { cover, logo, gallery }. */
 export async function picturesFor(ownerType: OwnerType, ownerIds: string[]) {
   const rows = await listActiveFor(ownerType, ownerIds);
   const out = new Map<string, Pictures>();
-  for (const id of ownerIds) out.set(id, { cover: null, logo: null, menu: null, gallery: [] });
+  for (const id of ownerIds) out.set(id, { cover: null, logo: null, menu: null, gallery: [], card_front: null, card_back: null });
   for (const row of rows) {
     const entry = out.get(row.owner_id);
     if (!entry) continue;
@@ -76,7 +91,7 @@ export async function uploadAttachment(form: FormData, user: AuthUser) {
   const ownerId = String(form.get("ownerId") ?? "");
   const purpose = String(form.get("purpose") ?? "") as Purpose;
   const file = form.get("file");
-  if (!Object.hasOwn(ALLOWED, ownerType)) throw new AppError("VALIDATION_ERROR", "ownerType: category, offer, partner or branch");
+  if (!Object.hasOwn(ALLOWED, ownerType)) throw new AppError("VALIDATION_ERROR", "ownerType: category, offer, partner, branch or card_type");
   if (!ALLOWED[ownerType].includes(purpose)) throw new AppError("VALIDATION_ERROR", `purpose: ${ALLOWED[ownerType].join(" or ")}`);
   requirePermission(user, PERMISSION[ownerType]);
   if (!isUuid(ownerId) || !(await ownerExists(ownerType, ownerId))) {

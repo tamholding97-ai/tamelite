@@ -48,15 +48,7 @@ export function MemberQrDialog({ member, canManage, onClose }) {
         </div>
       ) : (
         <div className="flex flex-col items-center gap-3">
-          <div className="flex items-start justify-center gap-4">
-            {data.photo ? (
-              // eslint-disable-next-line @next/next/no-img-element -- the member's uploaded photo from the media address
-              <img src={data.photo} alt={t("photoLabel", { name: member.name })} className="h-[220px] w-[170px] rounded-lg object-cover" />
-            ) : (
-              <div className="bg-ink/5 text-muted grid h-[220px] w-[170px] place-items-center rounded-lg px-3 text-center text-[12px]">{t("noPhoto")}</div>
-            )}
-            {data.qr && <QrImage value={data.qr} label={t("imageLabel", { name: member.name })} />}
-          </div>
+          {data.qr && <QrImage value={data.qr} label={t("imageLabel", { name: member.name })} />}
           <div className="flex w-full items-center gap-2">
             <code className="bg-ink/5 text-ink min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-[12px]" dir="ltr">
               {data.qr}
