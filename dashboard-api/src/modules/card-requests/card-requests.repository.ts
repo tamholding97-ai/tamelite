@@ -84,7 +84,7 @@ export function lockCardRequest(id: string, q: Queryable) {
 
 
 /** Whether this email / phone is already on a pending card request (other than `exceptId`). */
-export async function findPendingConflict(email: string, phone: string, exceptId: string | null = null, q: Queryable = db) {
+export async function findPendingConflict(email: string, phone: string | null, exceptId: string | null = null, q: Queryable = db) {
   const row = await queryOne<{ email: boolean; phone: boolean }>(
     `SELECT bool_or(lower(email) = lower($1)) AS email, bool_or(${PHONE_KEY("phone")} = ${PHONE_KEY("$2")}) AS phone
      FROM card_requests WHERE status = 'pending' AND ($3::uuid IS NULL OR id <> $3)`,
@@ -98,7 +98,7 @@ export async function insertCardRequest(input: {
   memberId?: string;
   name: string;
   email: string;
-  phone?: string;
+  phone?: string | null;
   cardType: string;
   membershipPeriod: MembershipPeriod;
   note?: string;
@@ -123,7 +123,7 @@ export async function insertCardRequest(input: {
 
 export async function updateCardRequest(
   id: string,
-  values: { name: string; email: string; phone: string; cardType: string; membershipPeriod: MembershipPeriod; note?: string },
+  values: { name: string; email: string; phone: string | null; cardType: string; membershipPeriod: MembershipPeriod; note?: string },
   q: Queryable,
 ) {
   await q.query(

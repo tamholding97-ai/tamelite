@@ -8,7 +8,6 @@ export interface ApprovedMailInput {
   contactName: string;
   businessName: string;
   category: { en: string; ar: string };
-  partnerCode: string | null;
   approvedAt: Date;
   reference: string;
   supportEmail: string;
@@ -33,8 +32,7 @@ const T = {
     introText: (business: string) =>
       `Congratulations! Your application has been approved and ${business} is now officially part of the TAM Elite partner network. We're delighted to have you with us.`,
     summary: "Your partnership",
-    rows: { business: "Business", category: "Category", code: "Partner code", approved: "Approved on", reference: "Application reference" },
-    codeNote: "Keep your partner code: quote it whenever you contact us.",
+    rows: { business: "Business", category: "Category", approved: "Approved on", reference: "Application reference" },
     nextTitle: "What happens next",
     steps: [
       "Our partnerships team contacts you to set up your branches, logo and offers.",
@@ -55,8 +53,7 @@ const T = {
       `تهانينا! تمت الموافقة على طلبك وأصبح <strong>${business}</strong> رسميًا جزءًا من شبكة شركاء TAM Elite. يسعدنا انضمامك إلينا.`,
     introText: (business: string) => `تهانينا! تمت الموافقة على طلبك وأصبح ${business} رسميًا جزءًا من شبكة شركاء TAM Elite. يسعدنا انضمامك إلينا.`,
     summary: "تفاصيل الشراكة",
-    rows: { business: "النشاط التجاري", category: "الفئة", code: "رمز الشريك", approved: "تاريخ الموافقة", reference: "رقم مرجع الطلب" },
-    codeNote: "احتفظ برمز الشريك واذكره عند التواصل معنا.",
+    rows: { business: "النشاط التجاري", category: "الفئة", approved: "تاريخ الموافقة", reference: "رقم مرجع الطلب" },
     nextTitle: "الخطوات التالية",
     steps: [
       "يتواصل معك فريق الشراكات لإعداد فروعك وشعارك وعروضك.",
@@ -112,11 +109,9 @@ export function applicationApprovedEmail(input: ApprovedMailInput): Mail {
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse">
           ${row(t.rows.business, e.business)}
           ${row(t.rows.category, e.category[lang])}
-          ${input.partnerCode ? row(t.rows.code, input.partnerCode, true) : ""}
           ${row(t.rows.approved, qatarDate(input.approvedAt, lang))}
           ${row(t.rows.reference, reference, true)}
         </table>
-        ${input.partnerCode ? `<p style="margin:4px 0 6px;font-size:13px;color:${MUTED}">${t.codeNote}</p>` : ""}
       </div>
       <h2 style="margin:0 0 8px;font-size:17px;color:${BRAND}">${t.nextTitle}</h2>
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:0 0 16px">${steps}
@@ -158,10 +153,8 @@ export function applicationApprovedEmail(input: ApprovedMailInput): Mail {
       `${t.summary}:`,
       `- ${t.rows.business}: ${input.businessName}`,
       `- ${t.rows.category}: ${lang === "ar" ? input.category.ar || input.category.en : input.category.en}`,
-      ...(input.partnerCode ? [`- ${t.rows.code}: ${input.partnerCode}`] : []),
       `- ${t.rows.approved}: ${qatarDate(input.approvedAt, lang)}`,
       `- ${t.rows.reference}: ${reference}`,
-      ...(input.partnerCode ? [t.codeNote] : []),
       "",
       `${t.nextTitle}:`,
       ...t.steps.map((s, i) => `${i + 1}. ${s}`),

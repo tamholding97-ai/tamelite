@@ -220,7 +220,6 @@ export function PartnersView() {
                   <SortableTh column="name" {...sortProps}>
                     {t("partners.columns.partner")}
                   </SortableTh>
-                  <Th>{t("partners.columns.code")}</Th>
                   <SortableTh column="category" {...sortProps}>
                     {t("partners.columns.category")}
                   </SortableTh>
@@ -258,9 +257,6 @@ export function PartnersView() {
                           )}
                         </div>
                       </div>
-                    </Td>
-                    <Td>
-                      <span className="bg-ink/6 text-ink rounded-md px-1.5 py-0.5 font-mono text-[13px] font-semibold tracking-widest" dir="ltr">{partner.code}</span>
                     </Td>
                     <Td className="text-[13px]">
                       {partner.category ? (

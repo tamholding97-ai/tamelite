@@ -20,7 +20,6 @@ export interface ApplicationRow {
   reviewed_at: Date | null;
   partner_id: string | null;
   partner_name: string | null;
-  partner_code: string | null;
   partner_active: boolean | null;
   created_at: Date;
 }
@@ -28,7 +27,7 @@ export interface ApplicationRow {
 const SELECT = `
   SELECT a.id, a.member_id, mb.name AS member_name, a.business_name, a.category_id, a.locations_count, a.contact_name, a.phone,
          a.email, a.website, a.about, a.status, a.review_note, u.name AS reviewed_by_name, a.reviewed_at, a.partner_id,
-         p.name_en AS partner_name, p.code AS partner_code, p.status = 'active' AS partner_active, a.created_at
+         p.name_en AS partner_name, p.status = 'active' AS partner_active, a.created_at
   FROM partner_applications a
   LEFT JOIN members mb ON mb.id = a.member_id
   LEFT JOIN users u ON u.id = a.reviewed_by
@@ -85,8 +84,8 @@ export async function decideApplication(
 /** A new partner made from an application: inactive until it's finished (branches, logo, offers). */
 export async function insertPartnerFromApplication(a: ApplicationRow, userId: string, q: Queryable) {
   const row = await queryOne<{ id: string }>(
-    `INSERT INTO partners (name_en, name_ar, category_id, phone, email, description_en, status, created_by, updated_by)
-     VALUES ($1, $1, $2, $3, $4, $5, 'inactive', $6, $6) RETURNING id`,
+    `INSERT INTO partners (name_en, name_ar, category_id, phone, email, description_en, status, inactive_reason, created_by, updated_by)
+     VALUES ($1, $1, $2, $3, $4, $5, 'inactive', 'no_branches', $6, $6) RETURNING id`,
     [a.business_name, a.category_id, a.phone, a.email.toLowerCase(), a.about.slice(0, 2000), userId],
     q,
   );

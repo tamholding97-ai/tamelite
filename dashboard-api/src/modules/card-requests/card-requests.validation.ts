@@ -29,7 +29,8 @@ export const listCardRequestsQuery = z.object({
 export const createCardRequestBody = z.object({
   name: personName,
   email,
-  phone,
+  // Optional: empty or left out = no phone number
+  phone: z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? null : v), phone.nullable().default(null)),
   cardType: cardTypeKey,
   // Not needed for free card types (no period); required for paid ones (checked in the service)
   membershipPeriod: z.string().trim().min(1, "Choose a membership period").max(40).optional(),

@@ -148,10 +148,6 @@ export function PartnerDetailView({ id }) {
               <Badge tone={partner.isActive ? "success" : "neutral"} dot>
                 {partner.isActive ? t("partners.active") : t("partners.inactive")}
               </Badge>
-              <span className="text-muted inline-flex items-center gap-1.5 text-[13px]">
-                {t("partners.codeLabel")}
-                <span className="bg-ink/6 text-ink rounded-md px-1.5 py-0.5 font-mono text-[13px] font-semibold tracking-widest" dir="ltr">{partner.code}</span>
-              </span>
               {partner.fromApplication && <Badge tone="brand" className="whitespace-nowrap">{t("partners.fromApplication")}</Badge>}
               {partner.category ? (
                 <Link href={`/categories/${partner.category.id}`} className="hover:opacity-80">
@@ -269,8 +265,8 @@ export function PartnerDetailView({ id }) {
                           {b.name}
                         </Link>
                         {!b.isActive && (
-                          <Badge tone="neutral" dot>
-                            {t("partners.detail.closed")}
+                          <Badge tone={b.inactiveReason === "no_offers" ? "warning" : "neutral"} dot>
+                            {b.inactiveReason === "no_offers" ? t("partners.branches.noOffers") : t("partners.detail.closed")}
                           </Badge>
                         )}
                       </p>
@@ -323,6 +319,8 @@ export function PartnerDetailView({ id }) {
                           loading={(updateBranch.isPending || deactivateBranch.isPending) && (updateBranch.variables?.id ?? deactivateBranch.variables?.id) === b.id}
                           aria-label={t(b.isActive ? "partners.branches.deactivateLabel" : "partners.branches.activateLabel", { name: b.name })}
                           className={b.isActive ? "text-warning hover:bg-warning-soft" : undefined}
+                          disabled={!b.isActive && !b.hasOffer}
+                          tooltip={!b.isActive && !b.hasOffer ? t("partners.branches.needsOffer") : undefined}
                         >
                           {b.isActive ? <PowerOff className="size-4" /> : <RotateCcw className="size-4" />}
                         </Button>
@@ -369,7 +367,8 @@ function SetupNotice({ partner, onActivate, activating }) {
   const t = useTranslations();
   const steps = [
     { key: "pictures", done: Boolean(partner.logo && partner.cover), level: "recommended" },
-    { key: "branch", done: partner.branchCount > 0, level: "required" },
+    { key: "branch", done: partner.branches.length > 0, level: "required" },
+    { key: "offers", done: partner.branchCount > 0, level: "required" },
     { key: "menu", done: Boolean(partner.menu), level: "optional" },
   ];
   const ready = partner.branchCount > 0;
@@ -390,18 +389,15 @@ function SetupNotice({ partner, onActivate, activating }) {
             <span className="text-muted text-[12px]">{t(`partners.setup.${s.level}`)}</span>
           </li>
         ))}
-        <li className="flex items-center gap-2">
-          <span className="bg-ink/25 grid size-5 place-items-center rounded-full text-[11px] font-bold text-white" aria-hidden>
-            →
-          </span>
-          <span className="text-ink">{t("partners.setup.steps.offers")}</span>
-        </li>
       </ul>
-      <div className="mt-3">
-        <Button onClick={onActivate} loading={activating} disabled={!ready} tooltip={ready ? undefined : t("partners.setup.needsBranch")}>
-          {t("partners.setup.activate")}
-        </Button>
-      </div>
+      {/* Made inactive by an admin: switched back on here. Otherwise it goes active by itself */}
+      {partner.inactiveReason === "manual" && (
+        <div className="mt-3">
+          <Button onClick={onActivate} loading={activating} disabled={!ready} tooltip={ready ? undefined : t("partners.setup.needsBranch")}>
+            {t("partners.setup.activate")}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

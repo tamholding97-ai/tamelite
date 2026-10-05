@@ -186,7 +186,7 @@ const counts = await one(`SELECT
   (SELECT count(*) FROM categories)::int AS categories, (SELECT count(*) FROM partners)::int AS partners,
   (SELECT count(*) FROM partner_branches)::int AS branches, (SELECT count(*) FROM offers)::int AS offers,
   (SELECT count(*) FROM member_favorite_offers)::int AS liked,
-  (SELECT count(*) FROM member_favorite_partners)::int + (SELECT count(*) FROM member_favorite_branches)::int AS liked_places, (SELECT count(*) FROM offer_redemptions)::int AS redemptions, (SELECT count(*) FROM qr_scans)::int AS scans, (SELECT count(*) FROM partner_users)::int AS partner_app_accounts, (SELECT count(*) FROM member_usage_events WHERE kind = 'category')::int AS usage,
+  (SELECT count(*) FROM member_favorite_partners)::int + (SELECT count(*) FROM member_favorite_branches)::int AS liked_places, (SELECT count(*) FROM offer_redemptions)::int AS redemptions, (SELECT count(*) FROM qr_scans)::int AS scans, (SELECT count(*) FROM partner_users)::int AS partner_app_accounts, (SELECT count(*) FROM partner_promotions)::int AS promotions, (SELECT count(*) FROM popular_locations)::int AS popular_locations, (SELECT count(*) FROM member_usage_events WHERE kind = 'category')::int AS usage,
   (SELECT count(*) FROM attachments WHERE owner_type IN ('category', 'offer', 'partner', 'branch'))::int AS pictures,
   (SELECT count(*) FROM partner_applications)::int AS applications`);
 console.log("Now in the database:", counts);
@@ -215,11 +215,17 @@ try {
   await client.query(`DELETE FROM partner_user_sign_ins`);
   await client.query(`DELETE FROM partner_user_sessions`);
   await client.query(`DELETE FROM partner_users`);
+  // Partner promotions (and their pictures) belong to the sample partners too
+  await client.query(`DELETE FROM attachments WHERE owner_type = 'promotion'`);
+  await client.query(`DELETE FROM partner_promotions`);
   await client.query(`DELETE FROM offer_branches`);
   await client.query(`DELETE FROM attachments WHERE owner_type IN ('category', 'offer', 'partner', 'branch')`);
   await client.query(`DELETE FROM offers`);
   await client.query(`DELETE FROM partner_branches`);
   await client.query(`DELETE FROM partners`);
+  // Popular locations (and their pictures): the sample branches were in them
+  await client.query(`DELETE FROM attachments WHERE owner_type = 'location'`);
+  await client.query(`DELETE FROM popular_locations`);
   await client.query(`DELETE FROM member_usage_events WHERE kind = 'category'`);
   await client.query(`DELETE FROM categories WHERE parent_id IS NOT NULL`);
   await client.query(`DELETE FROM categories`);
@@ -388,6 +394,8 @@ try {
       offerCount++;
     }
   }
+  // Branches follow their offers, partners their branches (as the API keeps them)
+  await client.query(`SELECT * FROM sync_live_status()`);
   await client.query("COMMIT");
   console.log(`Loaded: ${CATEGORIES.length} main categories, ${Object.keys(subId).length} sub-categories, ${PARTNERS.length} partners, ${branchCount} branches, ${offerCount} offers.`);
 } catch (error) {

@@ -135,6 +135,7 @@ export function CardTypesView() {
           <Table className="min-w-[720px]">
             <thead>
               <tr>
+                <Th className="w-px whitespace-nowrap">{t("cardTypes.columns.priority")}</Th>
                 <Th>{t("cardTypes.columns.name")}</Th>
                 <Th>{t("cardTypes.columns.price")}</Th>
                 <Th className="text-end">{t("cardTypes.columns.members")}</Th>
@@ -147,6 +148,9 @@ export function CardTypesView() {
             <tbody>
               {shown.map((type) => (
                 <tr key={type.id} className="hover:bg-paper/50">
+                  <Td className="text-center font-semibold tabular-nums" title={t("cardTypes.fields.priorityHint")}>
+                    {type.priority}
+                  </Td>
                   <Td>
                     <div className="flex items-start gap-2.5">
                       <span className="mt-0.5 text-lg leading-none" aria-hidden>

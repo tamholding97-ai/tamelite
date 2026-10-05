@@ -2,11 +2,13 @@ import type { Locale } from "@/config/constants";
 import { withTransaction } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { isPushConfigured, sendPush } from "@/lib/fcm";
+import { isMailConfigured, sendMail } from "@/lib/mailer";
 import { localized } from "@/lib/locale";
 import { hitRateLimit } from "@/lib/rate-limit";
 import { requireActiveCardType } from "@/modules/card-types/card-types.service";
 import { toIso } from "@/utils/validation";
 import {
+  findEmailTarget,
   findMemberPushDevices,
   findPushRetries,
   findType,
@@ -23,9 +25,11 @@ import {
   insertNotification,
   listBroadcasts,
   markDeviceTokenInvalid,
+  setEmailResult,
   setPushResult,
   type DeliveryTarget,
 } from "./notifications.repository";
+import { notificationEmail } from "./notifications.emails";
 import { KIND_TYPE, type Broadcast, type BroadcastRow, type DeliverySummary, type NotificationContent, type NotificationKind, type NotificationTypeRow } from "./notifications.types";
 import type { AudienceQuery, ListBroadcastsQuery, SendBroadcastBody, UpdateTypeBody } from "./notifications.validation";
 
@@ -93,14 +97,46 @@ function inBackground(label: string, work: () => Promise<unknown>) {
 }
 
 /**
- * Saves a notification in the member's inbox and pushes it to their devices in the background.
- * With a dedupe key the same notification is created (and pushed) only once. Nothing is created when
- * its type is switched off (by the super admin, or by the member when they may).
+ * The email copy of a notification, to the member's email (members who signed up with a phone only
+ * have none). Not for deleted / deactivated accounts. The result is kept on the notification. Never throws.
  */
-export async function notifyMember(memberId: string, kind: Exclude<NotificationKind, "admin_message">, content: NotificationContent, dedupeKey?: string) {
+async function emailCopy(id: string, kind: Exclude<NotificationKind, "admin_message">, content: NotificationContent) {
+  const target = await findEmailTarget(id, KIND_TYPE[kind]);
+  if (!target?.email || !["active", "expired"].includes(target.status)) return setEmailResult(id, "no_email");
+  if (!isMailConfigured()) return setEmailResult(id, "not_configured");
+  const result = await sendMail(
+    notificationEmail({
+      to: target.email,
+      name: target.name ?? "",
+      content,
+      supportEmail: target.support_email || "hello@tamelite.com",
+      canTurnOff: target.can_turn_off,
+    }),
+  );
+  await setEmailResult(id, result.sent ? "sent" : "failed");
+}
+
+/**
+ * Saves a notification in the member's inbox, then in the background pushes it to their devices and
+ * emails a copy. With a dedupe key the same notification is created (pushed, emailed) only once.
+ * Nothing is created when its type is switched off (by the super admin, or by the member when they
+ * may): that switch covers the email too. `email: false` when that moment already sends its own
+ * email (e.g. the welcome email with the temporary password, the renewal reminder emails).
+ */
+export async function notifyMember(
+  memberId: string,
+  kind: Exclude<NotificationKind, "admin_message">,
+  content: NotificationContent,
+  dedupeKey?: string,
+  options: { email?: boolean } = {},
+) {
   if (!(await memberWants(memberId, KIND_TYPE[kind]))) return null;
   const id = await insertNotification({ memberId, kind, content, dedupeKey });
-  if (id) inBackground(`notification ${id}`, () => deliver([id]));
+  if (id) {
+    inBackground(`notification ${id}`, () => deliver([id]));
+    if (options.email === false) inBackground(`notification ${id} email`, () => setEmailResult(id, "skipped"));
+    else inBackground(`notification ${id} email`, () => emailCopy(id, kind, content));
+  }
   return id;
 }
 

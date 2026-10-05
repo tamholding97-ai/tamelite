@@ -1,3 +1,4 @@
+import { pageOf } from "@/lib/list-options";
 import { ok } from "@/lib/response";
 import { parseQuery, route } from "@/middleware/route";
 import { pageQuery } from "@/modules/offers/offers.validation";
@@ -26,14 +27,15 @@ export const subCategories = route<{ id: string }>(
   { empty: { category: null, subCategories: [] } },
 );
 
-// GET /api/v1/categories/{id}/sub-categories  (signed in) -> { category, items }
+// GET /api/v1/categories/{id}/sub-categories?page=&pageSize=  (signed in) -> { category, items, total, page, pageSize, hasMore }
 // Step 2 of category -> sub-category -> partners: the sub-categories directly under a category.
 export const subCategoryList = route<{ id: string }>(
   async ({ req, member, params, locale }) => {
     const { category, subCategories } = await getSubCategories(member.id, params.id, locale, parseQuery(req, sortQuery).sort);
-    return ok({ category, items: subCategories });
+    const { page, pageSize } = parseQuery(req, pageQuery);
+    return ok({ category, ...pageOf(subCategories, page, pageSize) });
   },
-  { empty: { category: null, items: [] } },
+  { empty: { category: null, items: [], total: 0, page: 1, pageSize: 10, hasMore: false } },
 );
 
 // GET /api/v1/categories/for-you  (signed in) -> { items }

@@ -39,6 +39,7 @@ type BranchCardLike = {
   offerCount: number;
   isLocked: boolean;
   isLiked: boolean;
+  location?: { id: string; name: string } | null;
 };
 
 /** A branch: "&deli - Al Jazi Gardens", its logo, where it is, open now, offers there. */
@@ -53,6 +54,9 @@ export function flatBranch(b: BranchCardLike) {
     logo: pictureUrl(b.logo, "small"),
     address: b.address,
     category: b.category?.name ?? null,
+    /** The popular location it's in (a mall, an area...) */
+    locationId: b.location?.id ?? null,
+    locationName: b.location?.name ?? null,
     distanceKm: b.distanceKm,
     isOpenNow: b.isOpenNow,
     offerCount: b.offerCount,

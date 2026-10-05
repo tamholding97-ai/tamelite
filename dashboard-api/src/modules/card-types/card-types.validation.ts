@@ -48,6 +48,8 @@ export const createCardTypeBody = z.object({
   isPopular: z.boolean().default(false),
   isActive: z.boolean().default(true),
   sortOrder: z.coerce.number().int().min(0).max(10_000).optional(),
+  // Which card is higher (1 = the lowest); default: above every other card type
+  priority: z.coerce.number().int().min(1).max(1_000).optional(),
 });
 
 export const updateCardTypeBody = z
@@ -66,6 +68,7 @@ export const updateCardTypeBody = z
     isPopular: z.boolean(),
     isActive: z.boolean(),
     sortOrder: z.coerce.number().int().min(0).max(10_000),
+    priority: z.coerce.number().int().min(1).max(1_000),
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, "Nothing to update");

@@ -294,6 +294,8 @@ export async function reviewCardRequest(
         endDate: outcome.membership?.endDate ?? null,
       }),
       `card_approved:${id}`,
+      // A new member already got the welcome email (card and temporary password): no second email
+      { email: !(outcome.member.isNew && outcome.temporaryPassword) },
     );
   }
 

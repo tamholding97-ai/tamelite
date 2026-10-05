@@ -18,6 +18,7 @@ interface CardTypeRow {
   icon: string;
   card_color: string;
   is_popular: boolean;
+  priority: number;
 }
 
 interface PriceRow {
@@ -50,7 +51,7 @@ const discounted = (price: number, percent: number) => Math.round(price * (100 -
 export async function listCardTypes(locale: Locale, { paidOnly = false } = {}) {
   const rows = await queryRows<CardTypeRow>(
     `SELECT id, key, name_en, name_ar, tagline_en, tagline_ar, description_en, description_ar, is_free,
-            icon, card_color, is_popular
+            icon, card_color, is_popular, priority
      FROM card_types WHERE is_active ${paidOnly ? "AND NOT is_free" : ""} ORDER BY sort_order, name_en`,
   );
   const keys = rows.map((r) => r.key);
@@ -91,6 +92,7 @@ export async function listCardTypes(locale: Locale, { paidOnly = false } = {}) {
       color: row.card_color,
       isPopular: row.is_popular,
       isFree: row.is_free,
+      priority: row.priority,
       /** The lowest price to pay across its periods ("from … QAR"); 0 when free */
       fromPrice: periods.length ? Math.min(...periods.map((p) => p.finalPrice)) : 0,
       periods,
@@ -133,6 +135,8 @@ export async function listSubscriptionPlans(locale: Locale) {
       icon: card.icon,
       cardColor: card.color,
       isPopular: card.isPopular,
+      /** Which card is higher (1 = the lowest): the app offers upgrades only to a higher priority */
+      priority: card.priority,
       /** The Free card: nothing to pay, no period */
       isFree: card.isFree,
       /** The card's default artwork, front and back (null until the admin uploads it) */

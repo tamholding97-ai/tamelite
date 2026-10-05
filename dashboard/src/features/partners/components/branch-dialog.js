@@ -15,6 +15,7 @@ import { Input, Select } from "@/components/ui/input";
 import { useErrorMessage } from "@/hooks/use-error-message";
 import { savePicture } from "@/services/attachments.service";
 import { useCategories } from "@/features/categories/hooks/use-categories";
+import { useLocationOptions } from "@/features/locations/hooks/use-locations";
 import { useCreateBranch, useUpdateBranch } from "../hooks/use-partners";
 import { checkHours, HoursField, PhonesField } from "./branch-contact-fields";
 import { MapPicker } from "./map-picker";
@@ -43,6 +44,13 @@ export function BranchDialog({ open, partner, branch, onClose }) {
   const [hoursError, setHoursError] = useState(null);
   // The branch's category: always the partner's (read-only here), or a sub-category of it
   const [categoryId, setCategoryId] = useState("");
+  // The popular location it's in (optional): the active ones, and the branch's current one
+  const [locationId, setLocationId] = useState("");
+  const { data: locationList } = useLocationOptions(open);
+  const locationOptions = [...(locationList?.items ?? [])];
+  if (branch?.location && !locationOptions.some((l) => l.id === branch.location.id)) {
+    locationOptions.unshift({ id: branch.location.id, name: `${branch.location.name} (${t("partners.branches.locationInactive")})` });
+  }
   const { data: categories } = useCategories();
   const items = categories?.items ?? [];
   const byId = new Map(items.map((c) => [c.id, c]));
@@ -90,6 +98,7 @@ export function BranchDialog({ open, partner, branch, onClose }) {
     setHoursError(null);
     setLogo({});
     setCategoryId(branch?.category?.id ?? partner?.category?.id ?? "");
+    setLocationId(branch?.location?.id ?? "");
   }, [open, branch, partner, reset]);
 
   const close = () => {
@@ -113,6 +122,7 @@ export function BranchDialog({ open, partner, branch, onClose }) {
       latitude: pin.latitude,
       longitude: pin.longitude,
       ...(categoryId ? { categoryId } : {}),
+      locationId: locationId || null,
     };
     mutation.mutate(branch ? { partnerId: partner.id, id: branch.id, ...payload } : { partnerId: partner.id, ...payload }, {
       onSuccess: async (saved) => {
@@ -171,6 +181,16 @@ export function BranchDialog({ open, partner, branch, onClose }) {
               </Select>
             </Field>
           )}
+          <Field label={t("partners.branches.location")} htmlFor="branch-location" hint={t("partners.branches.locationHint")}>
+            <Select id="branch-location" value={locationId} onChange={(e) => setLocationId(e.target.value)}>
+              <option value="">{t("partners.branches.noLocation")}</option>
+              {locationOptions.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
           <Field label={t("partners.branches.email")} htmlFor="branch-email" error={errors.email?.message} hint={t("partners.branches.emailHint")}>
             <Input id="branch-email" type="email" dir="ltr" placeholder="pearl@restaurant.qa" aria-invalid={!!errors.email} {...register("email")} />
           </Field>

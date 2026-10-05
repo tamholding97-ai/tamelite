@@ -44,7 +44,7 @@ function present(row: ApplicationRow, categories: Lookup) {
     reviewedBy: row.reviewed_by_name,
     reviewedAt: row.reviewed_at?.toISOString() ?? null,
     /** The partner made from it (or linked) when approved */
-    partner: row.partner_id ? { id: row.partner_id, name: row.partner_name ?? "", code: row.partner_code, isActive: row.partner_active === true } : null,
+    partner: row.partner_id ? { id: row.partner_id, name: row.partner_name ?? "", isActive: row.partner_active === true } : null,
     /** The member who sent it from the app */
     member: row.member_id ? { id: row.member_id, name: row.member_name ?? "" } : null,
     createdAt: row.created_at.toISOString(),
@@ -93,6 +93,8 @@ async function decide(id: string, userId: string, work: (a: ApplicationRow, tx: 
             data: { screen: "notifications" },
           },
       `partner_application:${id}`,
+      // Approved: the "Welcome to TAM Elite" email goes to the application's contact email instead
+      { email: !approved },
     );
   }
 }
@@ -102,11 +104,11 @@ async function sendApprovedEmail(id: string) {
   try {
     const r = await queryOne<{
       email: string; contact_name: string; business_name: string; category_en: string | null; category_ar: string | null;
-      partner_code: string | null; reviewed_at: Date; support_email: string | null;
+      reviewed_at: Date; support_email: string | null;
     }>(
-      `SELECT a.email, a.contact_name, a.business_name, c.name_en AS category_en, c.name_ar AS category_ar, p.code AS partner_code,
+      `SELECT a.email, a.contact_name, a.business_name, c.name_en AS category_en, c.name_ar AS category_ar,
               a.reviewed_at, (SELECT email FROM support_contact WHERE id = 1) AS support_email
-       FROM partner_applications a LEFT JOIN categories c ON c.id = a.category_id LEFT JOIN partners p ON p.id = a.partner_id
+       FROM partner_applications a LEFT JOIN categories c ON c.id = a.category_id
        WHERE a.id = $1 AND a.status = 'approved'`,
       [id],
     );
@@ -117,7 +119,6 @@ async function sendApprovedEmail(id: string) {
         contactName: r.contact_name,
         businessName: r.business_name,
         category: { en: r.category_en ?? "", ar: r.category_ar ?? "" },
-        partnerCode: r.partner_code,
         approvedAt: r.reviewed_at,
         reference: id,
         supportEmail: r.support_email || "hello@tamelite.com",

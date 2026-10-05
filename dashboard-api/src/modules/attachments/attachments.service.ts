@@ -31,6 +31,10 @@ const ALLOWED: Record<OwnerType, Purpose[]> = {
   branch: ["logo"],
   // The card type's default card artwork, front and back (when a member hasn't put their own photo)
   card_type: ["card_front", "card_back"],
+  // A partner promotion's picture (the banner the app shows)
+  promotion: ["cover"],
+  // A popular location's picture (optional)
+  location: ["cover"],
 };
 const PERMISSION: Record<OwnerType, string> = {
   category: "categories.manage",
@@ -38,10 +42,12 @@ const PERMISSION: Record<OwnerType, string> = {
   partner: "partners.manage",
   branch: "partners.manage",
   card_type: "cardTypes.manage",
+  promotion: "promotions.manage",
+  location: "locations.manage",
 };
 const MAX_GALLERY = 10;
 const PDF = "application/pdf";
-const FOLDER: Record<OwnerType, string> = { category: "categories", offer: "offers", partner: "partners", branch: "branches", card_type: "card-types" };
+const FOLDER: Record<OwnerType, string> = { category: "categories", offer: "offers", partner: "partners", branch: "branches", card_type: "card-types", promotion: "promotions", location: "locations" };
 
 export function presentAttachment(row: AttachmentRow) {
   const url = (name: string) => (row.variants[name] ? mediaUrl(row.variants[name].key) : null);
@@ -91,7 +97,7 @@ export async function uploadAttachment(form: FormData, user: AuthUser) {
   const ownerId = String(form.get("ownerId") ?? "");
   const purpose = String(form.get("purpose") ?? "") as Purpose;
   const file = form.get("file");
-  if (!Object.hasOwn(ALLOWED, ownerType)) throw new AppError("VALIDATION_ERROR", "ownerType: category, offer, partner, branch or card_type");
+  if (!Object.hasOwn(ALLOWED, ownerType)) throw new AppError("VALIDATION_ERROR", "ownerType: category, offer, partner, branch, card_type, promotion or location");
   if (!ALLOWED[ownerType].includes(purpose)) throw new AppError("VALIDATION_ERROR", `purpose: ${ALLOWED[ownerType].join(" or ")}`);
   requirePermission(user, PERMISSION[ownerType]);
   if (!isUuid(ownerId) || !(await ownerExists(ownerType, ownerId))) {

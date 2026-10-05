@@ -4,7 +4,7 @@ import type { BenefitRow, CardTypeRow, PriceRow } from "./card-types.types";
 const SELECT = `
   SELECT ct.id, ct.key, ct.name_en, ct.name_ar, ct.tagline_en, ct.tagline_ar, ct.description_en, ct.description_ar,
          ct.price::text AS price, ct.is_free, ct.icon, ct.card_color, ct.is_popular,
-         ct.is_active, ct.sort_order,
+         ct.is_active, ct.sort_order, ct.priority,
          (SELECT count(*)::int FROM members m WHERE m.plan = ct.key) AS member_count,
          (SELECT count(*)::int FROM card_requests cr WHERE cr.card_type = ct.key) AS request_count,
          (SELECT count(*)::int FROM members m WHERE m.plan = ct.key AND m.status = 'active') AS active_count,
@@ -40,12 +40,14 @@ export async function insertCardType(values: {
   isPopular: boolean;
   isActive: boolean;
   sortOrder?: number;
+  priority?: number;
 }, q: Queryable = db) {
   const row = await queryOne<{ id: string }>(
     `INSERT INTO card_types (key, name_en, name_ar, tagline_en, tagline_ar, description_en, description_ar, price, is_free,
-                             icon, card_color, is_popular, is_active, sort_order)
+                             icon, card_color, is_popular, is_active, sort_order, priority)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
-             COALESCE($14, (SELECT COALESCE(max(sort_order), 0) + 10 FROM card_types)))
+             COALESCE($14, (SELECT COALESCE(max(sort_order), 0) + 10 FROM card_types)),
+             COALESCE($15, (SELECT COALESCE(max(priority), 0) + 1 FROM card_types)))
      RETURNING id`,
     [
       values.key,
@@ -62,6 +64,7 @@ export async function insertCardType(values: {
       values.isPopular,
       values.isActive,
       values.sortOrder ?? null,
+      values.priority ?? null,
     ],
     q,
   );
@@ -209,4 +212,23 @@ export async function updateBenefit(id: string, changes: Record<string, unknown>
   }
   if (sets.length === 0) return;
   await db.query(`UPDATE card_type_benefits SET ${sets.join(", ")}, updated_by = $2 WHERE id = $1`, values);
+}
+
+/**
+ * Moves a card type to a priority (1 = the lowest); the ones in between shift by one so priorities
+ * stay unique and without gaps: e.g. moving VIP from 3 to 2 moves the card at 2 up to 3. A number
+ * above the highest makes it the highest.
+ */
+export async function setPriority(id: string, priority: number, q: Queryable) {
+  await q.query(`SET CONSTRAINTS card_types_priority_key DEFERRED`);
+  await q.query(
+    `WITH cur AS (SELECT priority AS old, LEAST($2::int, (SELECT max(priority) FROM card_types)) AS new FROM card_types WHERE id = $1)
+     UPDATE card_types t SET priority = CASE
+         WHEN t.id = $1 THEN cur.new
+         WHEN cur.new < cur.old THEN t.priority + 1
+         ELSE t.priority - 1 END
+     FROM cur
+     WHERE t.id = $1 OR (t.priority BETWEEN LEAST(cur.old, cur.new) AND GREATEST(cur.old, cur.new) AND t.id <> $1)`,
+    [id, priority],
+  );
 }

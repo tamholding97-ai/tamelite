@@ -385,6 +385,8 @@ const FLAT_BRANCH = {
     logo: { type: "string", nullable: true, description: "Logo URL (the branch's, else the partner's)" },
     address: { type: "string", example: "Al Anood Club House, Al Jazi Gardens, Doha" },
     category: { type: "string", nullable: true, example: "Cafés & Bakeries" },
+    locationId: { type: "string", format: "uuid", nullable: true, description: "Its popular location (mall, area...), or null" },
+    locationName: { type: "string", nullable: true, example: "Place Vendome" },
     distanceKm: { type: "number", nullable: true, example: 1.4 },
     isOpenNow: { type: "boolean", nullable: true },
     offerCount: { type: "integer", example: 3 },
@@ -518,6 +520,8 @@ const FLAT_BRANCH_EXAMPLE = {
   logo: "https://media.tamelite.com/partners/2026/10/anddeli-small.webp",
   address: "Al Anood Club House, Al Jazi Gardens, Doha",
   category: "Cafés & Bakeries",
+  locationId: null,
+  locationName: null,
   distanceKm: 1.4,
   isOpenNow: true,
   offerCount: 3,
@@ -1761,15 +1765,72 @@ export const openApiSpec = {
         },
       },
     },
+    "/api/v1/promotions": {
+      get: {
+        tags: ["Partners"],
+        summary: "Partner promotions",
+        description:
+          "Promotion pictures the super admin adds in the dashboard (Partner Promotions), each for one partner. Only live ones: " +
+          "active, today (server date) between `startsOn` and `endsOn` (both included), the partner active, with a picture. " +
+          "Scheduled, ended and inactive ones are never sent. Tapping one opens the partner: `GET /partners/{partnerId}`.",
+        security: [{ bearerAuth: [] }],
+        parameters: [...PAGE_PARAMS],
+        responses: {
+          200: ok(
+            "Live promotions",
+            {
+              type: "object",
+              properties: {
+                items: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      id: { type: "string", format: "uuid" },
+                      image: { type: "string", description: "Picture URL (WebP, up to about 1600 px wide)" },
+                      imageMedium: { type: "string", description: "Smaller copy (about 900 px)" },
+                      partnerId: { type: "string", format: "uuid" },
+                      partnerName: { type: "string" },
+                      partnerLogo: { type: "string", nullable: true, description: "Logo URL" },
+                      startsOn: { type: "string", format: "date" },
+                      endsOn: { type: "string", format: "date" },
+                    },
+                  },
+                },
+                ...PAGE_PROPS,
+              },
+            },
+            {
+              total: 1,
+              page: 1,
+              pageSize: 10,
+              hasMore: false,
+              items: [
+                {
+                  id: "7d2c1b0a-0000-4000-8000-000000000001",
+                  image: "https://media.tamelite.com/promotions/2026/10/promo-large.webp",
+                  imageMedium: "https://media.tamelite.com/promotions/2026/10/promo-medium.webp",
+                  partnerId: "49890625-9be9-490d-a8e3-7e16137ee908",
+                  partnerName: "&deli",
+                  partnerLogo: "https://media.tamelite.com/partners/2026/09/logo-small.webp",
+                  startsOn: "2026-10-01",
+                  endsOn: "2026-10-31",
+                },
+              ],
+            },
+          ),
+        },
+      },
+    },
     "/api/v1/partners/new-brands": {
       get: {
         tags: ["Partners"],
         summary: "New brands",
         description:
           "The partners that joined TAM Elite most recently (the day they first became active), the newest first. Only active " +
-          "partners in categories the app shows. `isNew`: joined in the last 30 days. Open one with `GET /partners/{id}`.",
+          "partners in categories the app shows. `isNew`: joined in the last 30 days. Open one with `GET /partners/{id}`. 10 a page (`limit` is still accepted as `pageSize`).",
         security: [{ bearerAuth: [] }],
-        parameters: [{ name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 50, default: 10 } }],
+        parameters: [...PAGE_PARAMS],
         responses: {
           200: ok(
             "New brands",
@@ -1795,6 +1856,7 @@ export const openApiSpec = {
                     },
                   },
                 },
+                ...PAGE_PROPS,
               },
             },
             {
@@ -2446,11 +2508,11 @@ export const openApiSpec = {
         summary: "The sub-categories of a category",
         description: "Flow 2, step 2: the sub-categories directly under a category (the same list as `subCategories` in `GET /categories`).",
         security: [{ bearerAuth: [] }],
-        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }, CATEGORY_SORT_PARAM],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }, CATEGORY_SORT_PARAM, ...PAGE_PARAMS],
         responses: {
           200: ok(
             "The category and its sub-categories",
-            { type: "object", properties: { category: { $ref: "#/components/schemas/AppCategory" }, items: { type: "array", items: { $ref: "#/components/schemas/AppCategory" } } } },
+            { type: "object", properties: { category: { $ref: "#/components/schemas/AppCategory" }, items: { type: "array", items: { $ref: "#/components/schemas/AppCategory" } }, ...PAGE_PROPS } },
           ),
           401: errors(401, TOKEN_ERRORS),
         },
@@ -2483,11 +2545,11 @@ export const openApiSpec = {
           "Flow step: partner → branches. Its open branches (nearest first with `lat` / `lng`), each with how many offers are there now. " +
           "Send the category the member came from as `categoryId` to list only the branches in it.",
         security: [{ bearerAuth: [] }],
-        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }, { name: "categoryId", in: "query", required: false, schema: { type: "string", format: "uuid" }, description: "Only in this category (or sub-category) and under it: the one the member came from" }, ...NEAR_PARAMS, ...BRANCH_LIST_PARAMS],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }, { name: "categoryId", in: "query", required: false, schema: { type: "string", format: "uuid" }, description: "Only in this category (or sub-category) and under it: the one the member came from" }, ...PAGE_PARAMS, ...NEAR_PARAMS, ...BRANCH_LIST_PARAMS],
         responses: {
           200: ok(
             "The partner and its branches",
-            { type: "object", properties: { partner: { type: "object", properties: { id: { type: "string", format: "uuid" }, name: { type: "string" }, logo: { allOf: [{ $ref: "#/components/schemas/Picture" }], nullable: true } } }, items: { type: "array", items: { $ref: "#/components/schemas/BranchCard" } }, ...OPTION_LISTS_SCHEMA } },
+            { type: "object", properties: { partner: { type: "object", properties: { id: { type: "string", format: "uuid" }, name: { type: "string" }, logo: { allOf: [{ $ref: "#/components/schemas/Picture" }], nullable: true } } }, items: { type: "array", items: { $ref: "#/components/schemas/BranchCard" } }, ...PAGE_PROPS, ...OPTION_LISTS_SCHEMA } },
             { partner: { id: PARTNER_EXAMPLE.id, name: PARTNER_EXAMPLE.name, logo: null }, items: [{ ...OFFER_EXAMPLE.branch, partner: { id: PARTNER_EXAMPLE.id, name: PARTNER_EXAMPLE.name, logo: null }, offerCount: 2, isLocked: false, availableOn: [], sortOptions: SORT_OPTIONS_EXAMPLE, filterOptions: [{ key: "openNow", label: "Open now", selected: false }] }] },
           ),
           401: errors(401, TOKEN_ERRORS),
@@ -2669,53 +2731,119 @@ export const openApiSpec = {
     "/api/v1/search": {
       get: {
         tags: ["Search"],
-        summary: "Search everything",
+        summary: "Search everything, get branches",
         description:
-          "One search over **categories** (name), **partners** (name), **branches** (name, partner, address: malls, areas, hotels) and " +
-          "**offers** (title, description, partner). Partial words match (\"ezdan\" finds \"Ezdan Mall\"); best matches first (starts " +
-          "with the words, then a word starts with them, then contains them). `limit` items per type, `total` = all matches. Send " +
-          "`save=true` only when the member pressed search or tapped a suggestion / trending chip (it goes into recent searches and " +
-          "trending); not while typing.\n\n**One kind only:** `type=categories` (main categories), `subcategories`, `partners`, " +
-          "`branches` or `offers` answers `{ query, type, items, total, page, pageSize, hasMore }` (10 a page; `page` / `pageSize`). " +
-          "Without `type` (or empty): everything, as below.",
+          "One search over everything, answered as **the branches it leads to**, 10 a page:\n\n" +
+          "- a **branch**'s name or address (\"ezdan\" finds a branch at \"Ezdan Mall\")\n" +
+          "- a **popular location** (mall, area, hotel): the branches in it\n" +
+          "- a **partner**'s name: its branches\n" +
+          "- a **category** or **sub-category**: the branches in it (a main category: everything under it)\n" +
+          "- an **offer**'s title or description: the branches where it can be used\n\n" +
+          "Each branch comes once, with `matchedBy` (branch | location | partner | category | offer) and `matchedText` (what matched). " +
+          "Best first: the name starts with the words, then a word starts with them, then contains them; then a branch's own name before " +
+          "its location, partner, category or offer; then the nearest (with `lat` / `lng`) or by name. Send `save=true` only when the member " +
+          "pressed search or tapped a suggestion / trending chip (recent searches and trending); not while typing.",
         security: [{ bearerAuth: [] }],
         parameters: [
-          { name: "q", in: "query", required: true, schema: { type: "string", minLength: 1, maxLength: 80 }, example: "ezdan mall" },
-          { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 20, default: 5 }, description: "Per type" },
+          { name: "q", in: "query", required: true, schema: { type: "string", minLength: 1, maxLength: 80 }, example: "place vendome" },
           { name: "save", in: "query", required: false, schema: { type: "boolean" }, description: "true: save in recent searches" },
-          {
-            name: "type",
-            in: "query",
-            required: false,
-            schema: { type: "string", enum: ["categories", "subcategories", "partners", "branches", "offers"] },
-            description: "Search one kind only (empty: everything)",
-          },
-          { name: "page", in: "query", required: false, schema: { type: "integer", minimum: 1, default: 1 }, description: "With type" },
-          { name: "pageSize", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 100, default: 10 }, description: "With type" },
+          { name: "page", in: "query", required: false, schema: { type: "integer", minimum: 1, default: 1 } },
+          { name: "pageSize", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 50, default: 10 } },
           ...NEAR_PARAMS,
         ],
         responses: {
           200: ok(
-            "Results by type",
+            "Branches, one page",
             {
               type: "object",
               properties: {
                 query: { type: "string" },
-                total: { type: "integer" },
-                categories: listOf(FLAT_CATEGORY),
-                partners: listOf(FLAT_PARTNER),
-                branches: listOf(FLAT_BRANCH),
-                offers: listOf(FLAT_OFFER),
+                items: {
+                  type: "array",
+                  items: {
+                    allOf: [
+                      FLAT_BRANCH,
+                      {
+                        type: "object",
+                        properties: {
+                          matchedBy: { type: "string", enum: ["branch", "location", "partner", "category", "offer"] },
+                          matchedText: { type: "string", example: "Place Vendome" },
+                        },
+                      },
+                    ],
+                  },
+                },
+                ...PAGE_PROPS,
               },
             },
             {
-              query: "pizza",
-              total: 4,
-              categories: { total: 1, items: [{ id: "5b3f0c1e-2d4a-4b6c-8e9f-0a1b2c3d4e5f", name: "Pizza", parentName: "Food & Beverages", image: null, icon: "🍕", iconSvg: null, offerCount: 6, isLocked: false }] },
-              partners: { total: 1, items: [{ id: "49890625-9be9-490d-a8e3-7e16137ee908", name: "Pizza Hut", logo: null, category: "Food & Beverages", offerCount: 2, branchCount: 4, distanceKm: 1.9, isLocked: false }] },
-              branches: { total: 1, items: [FLAT_BRANCH_EXAMPLE] },
-              offers: { total: 1, items: [FLAT_OFFER_EXAMPLE] },
+              query: "place vendome",
+              items: [{ ...FLAT_BRANCH_EXAMPLE, locationId: "0d7a8b9c-1e2f-4a3b-8c4d-5e6f7a8b9c0d", locationName: "Place Vendome", matchedBy: "location", matchedText: "Place Vendome" }],
+              total: 1,
+              page: 1,
+              pageSize: 10,
+              hasMore: false,
             },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/popular-locations": {
+      get: {
+        tags: ["Search"],
+        summary: "Popular locations",
+        description:
+          "Places the super admin adds (malls, areas, hotels: Popular Locations in the dashboard). Every active one, the ones with the most " +
+          "branches first (`branchCount`: the branches the app shows there; can be 0). Its branches: `GET /popular-locations/{id}/branches`.",
+        security: [{ bearerAuth: [] }],
+        parameters: [...PAGE_PARAMS],
+        responses: {
+          200: ok(
+            "Popular locations, one page",
+            {
+              type: "object",
+              properties: {
+                items: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      id: { type: "string", format: "uuid" },
+                      name: { type: "string", example: "Place Vendome" },
+                      image: { type: "string", nullable: true, description: "Picture URL (optional)" },
+                      branchCount: { type: "integer", example: 12 },
+                    },
+                  },
+                },
+                ...PAGE_PROPS,
+              },
+            },
+            { items: [{ id: "0d7a8b9c-1e2f-4a3b-8c4d-5e6f7a8b9c0d", name: "Place Vendome", image: null, branchCount: 12 }], total: 1, page: 1, pageSize: 10, hasMore: false },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/popular-locations/{id}/branches": {
+      get: {
+        tags: ["Search"],
+        summary: "Branches in a popular location",
+        description: "The open branches in one active popular location, the nearest first (with `lat` / `lng`), else by name. An inactive or unknown one is `LOCATION_NOT_FOUND`.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }, ...PAGE_PARAMS, ...NEAR_PARAMS],
+        responses: {
+          200: ok(
+            "The location and its branches, one page",
+            {
+              type: "object",
+              properties: {
+                location: { type: "object", properties: { id: { type: "string", format: "uuid" }, name: { type: "string" } } },
+                items: { type: "array", items: FLAT_BRANCH },
+                ...PAGE_PROPS,
+              },
+            },
+            { location: { id: "0d7a8b9c-1e2f-4a3b-8c4d-5e6f7a8b9c0d", name: "Place Vendome" }, items: [FLAT_BRANCH_EXAMPLE], total: 1, page: 1, pageSize: 10, hasMore: false },
           ),
           401: errors(401, TOKEN_ERRORS),
         },
@@ -2957,6 +3085,7 @@ export const openApiSpec = {
         tags: ["Partners"],
         summary: "My partner applications",
         security: [{ bearerAuth: [] }],
+        parameters: [...PAGE_PARAMS],
         responses: {
           200: ok(
             "The member's applications, the latest first",
@@ -2976,9 +3105,10 @@ export const openApiSpec = {
                     },
                   },
                 },
+                ...PAGE_PROPS,
               },
             },
-            { items: [{ id: "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e", businessName: "Vela Doha Marine", status: "pending", submittedAt: "2026-10-01T13:00:00.000Z", decidedAt: null }] },
+            { total: 1, page: 1, pageSize: 10, hasMore: false, items: [{ id: "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e", businessName: "Vela Doha Marine", status: "pending", submittedAt: "2026-10-01T13:00:00.000Z", decidedAt: null }] },
           ),
           401: errors(401, TOKEN_ERRORS),
         },
@@ -3199,6 +3329,7 @@ export const openApiSpec = {
                   icon: { type: "string", example: "⭐", description: "An emoji" },
                   cardColor: { type: "string", example: "#11718C" },
                   isPopular: { type: "boolean" },
+                  priority: { type: "integer", example: 2, description: "Which card is higher (1 = the lowest; set by the super admin). Offer upgrades only to cards with a higher priority than the member's." },
                   fromPrice: { type: "number", example: 99, description: "Lowest price to pay across its periods, QAR" },
                   prices: {
                     type: "array",
@@ -3723,7 +3854,7 @@ export const openApiSpec = {
         tags: ["Profile"],
         summary: "Upgrade the membership",
         description:
-          "A higher card type (e.g. Premium -> VIP; higher = a higher monthly price), starting **today** for the chosen period " +
+          "A higher card type (e.g. Premium -> VIP; higher = a higher `priority` in GET /subscription-plans), starting **today** for the chosen period " +
           "(`membershipPeriod`, one of the card's `periods[].key`; without it, the same period as now when the new card offers it). " +
           "The current membership ends today, kept with the note \"Upgraded by the member from Premium to VIP\". A lower card is " +
           "`NOT_AN_UPGRADE` (to go back to Free, cancel). The member pays the **full price** of the new card; the days left on the " +

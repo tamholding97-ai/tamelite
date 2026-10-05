@@ -35,6 +35,7 @@ const EMPTY = {
   cardColor: CARD_COLORS[0],
   isPopular: false,
   isActive: true,
+  priority: "",
 };
 
 /**
@@ -91,6 +92,7 @@ export function CardTypeDialog({ open, cardType, onClose }) {
     cardColor: z.string(),
     isPopular: z.boolean(),
     isActive: z.boolean(),
+    priority: z.string().trim().refine((v) => v === "" || (/^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 1000), t("cardTypes.fields.priorityInvalid")),
   }).superRefine((values, ctx) => {
     if (values.isFree) return;
     const offered = values.prices.map((p, i) => [p, i]).filter(([p]) => p.offered);
@@ -137,6 +139,7 @@ export function CardTypeDialog({ open, cardType, onClose }) {
             cardColor: cardType.cardColor ?? CARD_COLORS[0],
             isPopular: Boolean(cardType.isPopular),
             isActive: cardType.isActive,
+            priority: cardType.priority ? String(cardType.priority) : "",
           }
         : { ...EMPTY, prices },
     );
@@ -163,7 +166,9 @@ export function CardTypeDialog({ open, cardType, onClose }) {
       : values.prices
           .filter((p) => p.offered)
           .map((p) => ({ periodKey: p.periodKey, price: Number(p.price), discountPercent: Number(p.discountPercent || 0) }));
-    const payload = { ...values, prices };
+    // Empty priority on a new card type: above every other one
+    const { priority, ...rest } = values;
+    const payload = { ...rest, prices, ...(priority !== "" ? { priority: Number(priority) } : {}) };
     mutation.mutate(cardType ? { id: cardType.id, ...payload } : payload, {
       onSuccess: async (saved) => {
         setSavingPictures(true);
@@ -287,6 +292,10 @@ export function CardTypeDialog({ open, cardType, onClose }) {
             <ImagePicker label={t("cardTypes.artwork.back")} current={cardType?.backImage} value={back} onChange={setBack} aspect="aspect-[1.586/1]" width="w-64" />
           </div>
         </fieldset>
+
+        <Field label={t("cardTypes.fields.priority")} htmlFor="ct-priority" hint={t("cardTypes.fields.priorityHint")} error={errors.priority?.message}>
+          <Input id="ct-priority" type="number" min={1} max={1000} inputMode="numeric" dir="ltr" className="w-32" placeholder={cardType ? undefined : t("cardTypes.fields.priorityNew")} aria-invalid={!!errors.priority} {...register("priority")} />
+        </Field>
 
         <label className="flex items-center gap-2.5 text-sm">
           <input type="checkbox" className="size-4 accent-[var(--color-brand)]" {...register("isPopular")} />

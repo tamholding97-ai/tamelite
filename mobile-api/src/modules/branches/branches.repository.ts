@@ -16,6 +16,10 @@ export interface OpenBranchRow extends BranchRow {
   partner_description_ar: string;
   /** Added in the last NEW_DAYS days */
   is_new: boolean;
+  /** Its popular location (mall, area...), when it has an active one */
+  location_id: string | null;
+  location_name_en: string | null;
+  location_name_ar: string | null;
 }
 
 const SELECT = `
@@ -23,8 +27,10 @@ const SELECT = `
          b.phones, b.email, b.opening_hours, COALESCE(b.category_id, p.category_id) AS category_id,
          p.name_en AS partner_name_en, p.name_ar AS partner_name_ar, p.phone AS partner_phone, p.email AS partner_email,
          p.category_id AS partner_category_id, p.description_en AS partner_description_en, p.description_ar AS partner_description_ar,
-         b.created_at > now() - make_interval(days => ${NEW_DAYS}) AS is_new
+         b.created_at > now() - make_interval(days => ${NEW_DAYS}) AS is_new,
+         l.id AS location_id, l.name_en AS location_name_en, l.name_ar AS location_name_ar
   FROM partner_branches b JOIN partners p ON p.id = b.partner_id
+  LEFT JOIN popular_locations l ON l.id = b.location_id AND l.status = 'active'
   WHERE b.status = 'active' AND p.status = 'active' AND COALESCE(b.category_id, p.category_id) = ANY($1::uuid[])`;
 
 /** Open branches in these categories: optionally of one partner, or matching a name (branch, partner or address). */

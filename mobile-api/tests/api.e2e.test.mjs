@@ -1685,29 +1685,27 @@ describe("category pages, offers and My List", { skip: !DATABASE_URL && "set TES
     assert.deepEqual([fresh.personalized, fresh.items.length, fresh.items.some((c) => c.reason === "yours")], [false, 3, false]);
     missing(await call("GET", "/api/v1/categories/interests?limit=50", { token }), "VALIDATION_ERROR");
 
-    // Search: one search over categories, partners, branches (names and addresses) and offers
+    // Search: one search over everything, answered as branches (each says why it matched)
     await sql(`UPDATE partner_branches SET address_en = 'Ezdan Mall, Al Gharrafa' WHERE id = $1`, [souq]);
     const byAddress = (await call("GET", `/api/v1/search?q=${encodeURIComponent("ezdan mall")}`, { token })).body.data;
-    assert.ok(byAddress.branches.items.some((b) => b.id === souq), JSON.stringify(byAddress.branches));
-    const souqHit = byAddress.branches.items.find((b) => b.id === souq);
+    const souqHit = byAddress.items.find((b) => b.id === souq);
+    assert.ok(souqHit, JSON.stringify(byAddress.items.map((b) => b.title)));
     assert.deepEqual(
-      [souqHit.title, souqHit.address, Object.keys(souqHit).sort()],
+      [souqHit.title, souqHit.address, souqHit.matchedBy, Object.keys(souqHit).sort()],
       [
         `Sushiminto ${stamp} - Souq Waqif`,
         "Ezdan Mall, Al Gharrafa",
-        ["address", "category", "distanceKm", "id", "isLiked", "isLocked", "isOpenNow", "logo", "name", "offerCount", "partnerId", "partnerName", "title"],
+        "branch",
+        ["address", "category", "distanceKm", "id", "isLiked", "isLocked", "isOpenNow", "locationId", "locationName", "logo", "matchedBy", "matchedText", "name", "offerCount", "partnerId", "partnerName", "title"],
       ],
     );
-    const byName = (await call("GET", `/api/v1/search?q=${encodeURIComponent(`sushiminto ${stamp}`)}&limit=3`, { token })).body.data;
-    assert.equal(byName.partners.items[0].id, partner);
-    assert.ok(byName.offers.items.some((o) => o.id === live));
-    assert.deepEqual(
-      Object.keys(byName.offers.items[0]).sort(),
-      ["availableAgainAt", "branchId", "branchName", "currency", "distanceKm", "id", "image", "isLiked", "isLocked", "isRedeemed", "logo", "offerPrice", "originalPrice", "partnerId", "partnerName", "savings", "title"],
-    );
-    assert.ok(byName.offers.items.length <= 3 && byName.total >= 3);
+    assert.deepEqual([byAddress.page, byAddress.pageSize], [1, 10]);
+    // By the partner's name: its branches
+    const byName = (await call("GET", `/api/v1/search?q=${encodeURIComponent(`sushiminto ${stamp}`)}`, { token })).body.data;
+    assert.ok(byName.items.length > 0 && byName.items.every((b) => b.partnerId === partner && b.matchedBy === "partner"));
+    // By a category name: the branches in it
     const byCategory = (await call("GET", `/api/v1/search?q=${encodeURIComponent(`Sushi ${stamp}`)}`, { token })).body.data;
-    assert.equal(byCategory.categories.items.find((c) => c.id === sub).parentName, `Food ${stamp}`);
+    assert.ok(byCategory.items.some((b) => b.matchedBy === "category"), JSON.stringify(byCategory.items.map((b) => [b.title, b.matchedBy])));
     missing(await call("GET", "/api/v1/search?q=", { token }), "VALIDATION_ERROR");
 
     // Recent searches: only saved ones (save=true), one per different search, the latest first
@@ -1822,7 +1820,11 @@ describe("subscription plans", () => {
       assert.equal(plan.benefitCount, plan.benefits.length);
       assert.ok(Number.isInteger(plan.offerBlockAmount) && plan.offerBlockUnit && plan.offerBlockText, plan.key);
       assert.ok("frontImageUrl" in plan && "backImageUrl" in plan, plan.key);
+      assert.ok(Number.isInteger(plan.priority) && plan.priority > 0, plan.key);
     }
+    // Which card is higher: the super admin's priority (1 = the lowest)
+    const byKey = Object.fromEntries(res.body.data.map((p) => [p.key, p.priority]));
+    assert.ok(byKey.free < byKey.premium && byKey.premium < byKey.vip, JSON.stringify(byKey));
     const premium = res.body.data.find((p) => p.key === "premium");
     const year = premium.prices.find((p) => p.periodKey === "1_year");
     assert.equal(year.months, 12);
@@ -2375,32 +2377,99 @@ describe("redeeming offers by QR (partner app)", { skip: !DATABASE_URL && "set T
   });
 });
 
-describe("search one kind only", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, () => {
-  test("type = categories | subcategories | partners | branches | offers, in pages; none = everything", async () => {
+describe("global search: the branches anything leads to", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, () => {
+  test("branch, location, partner, category, sub-category and offer matches; one row per branch; 10 per page", async () => {
     const member = await registerMember({ phone: null });
     const token = member.auth.accessToken;
     const stamp = unique();
     const one = async (text, values) => (await sql(text, values))[0].id;
-    const main = await one(`INSERT INTO categories (name_en, name_ar) VALUES ($1, $1) RETURNING id`, [`Zorb ${stamp}`]);
-    const sub = await one(`INSERT INTO categories (parent_id, name_en, name_ar) VALUES ($1, $2, $2) RETURNING id`, [main, `Zorb Kids ${stamp}`]);
-    const partner = await one(`INSERT INTO partners (name_en, name_ar, category_id) VALUES ($1, $1, $2) RETURNING id`, [`Zorb Park ${stamp}`, main]);
-    const branch = await one(`INSERT INTO partner_branches (partner_id, name_en, name_ar, category_id) VALUES ($1, $2, $2, $3) RETURNING id`, [partner, `Zorb Bay ${stamp}`, sub]);
-    const offer = await one(`INSERT INTO offers (partner_id, title_en, title_ar, all_branches) VALUES ($1, $2, $2, true) RETURNING id`, [partner, `Zorb ride ${stamp}`]);
-    const q = encodeURIComponent(`zorb ${stamp}`.split(" ")[0] + " " + stamp);
-    const find = (type, extra = "") => call("GET", `/api/v1/search?q=${encodeURIComponent(stamp)}${type ? `&type=${type}` : ""}${extra}`, { token });
-    const ids = async (type) => (await find(type)).body.data.items.map((i) => i.id);
-    assert.deepEqual(await ids("categories"), [main]);
-    assert.deepEqual(await ids("subcategories"), [sub]);
-    assert.deepEqual(await ids("partners"), [partner]);
-    assert.deepEqual(await ids("branches"), [branch]);
-    assert.deepEqual(await ids("offers"), [offer]);
-    const paged = (await find("categories", "&page=1&pageSize=1")).body.data;
-    assert.deepEqual([paged.type, paged.page, paged.pageSize, paged.total, paged.hasMore], ["categories", 1, 1, 1, false]);
-    const everything = (await find("")).body.data;
-    assert.deepEqual([everything.categories.total, everything.partners.total, everything.branches.total, everything.offers.total], [2, 1, 1, 1]);
-    const bad = await find("malls");
-    assert.deepEqual([bad.status, bad.body.success, bad.body.code], [200, false, "VALIDATION_ERROR"]);
-    assert.ok(q);
+    const main = await one(`INSERT INTO categories (name_en, name_ar) VALUES ($1, $1) RETURNING id`, [`Zorbcat ${stamp}`]);
+    const sub = await one(`INSERT INTO categories (parent_id, name_en, name_ar) VALUES ($1, $2, $2) RETURNING id`, [main, `Zorbsub ${stamp}`]);
+    const partner = await one(`INSERT INTO partners (name_en, name_ar, category_id) VALUES ($1, $1, $2) RETURNING id`, [`Zorbpartner ${stamp}`, main]);
+    const branch = (name, extra = {}) =>
+      one(`INSERT INTO partner_branches (partner_id, name_en, name_ar, category_id, address_en) VALUES ($1, $2, $2, $3, $4) RETURNING id`, [partner, name, extra.categoryId ?? null, extra.address ?? ""]);
+    const bay = await branch(`Zorbbay ${stamp}`, { categoryId: sub });
+    const mall = await branch(`Mall ${stamp}`, { address: `Zorbstreet ${stamp}` });
+    const plain = await branch(`Plain ${stamp}`);
+    const location = await one(`INSERT INTO popular_locations (name_en, name_ar) VALUES ($1, $1) RETURNING id`, [`Zorbplace ${stamp}`]);
+    await sql(`UPDATE partner_branches SET location_id = $2 WHERE id = $1`, [plain, location]);
+    // An offer only at "Mall"
+    const offer = await one(`INSERT INTO offers (partner_id, title_en, title_ar, all_branches) VALUES ($1, $2, $2, false) RETURNING id`, [partner, `Zorbride ${stamp}`]);
+    await sql(`INSERT INTO offer_branches (offer_id, branch_id) VALUES ($1, $2)`, [offer, mall]);
+    try {
+      const search = async (q, extra = "") => (await call("GET", `/api/v1/search?q=${encodeURIComponent(q)}${extra}`, { token })).body.data;
+      const hits = async (q) => (await search(q)).items.map((b) => [b.id, b.matchedBy]).sort();
+      assert.deepEqual(await hits(`Zorbbay ${stamp}`), [[bay, "branch"]], "a branch's name");
+      assert.deepEqual(await hits(`Zorbstreet ${stamp}`), [[mall, "branch"]], "a branch's address");
+      assert.deepEqual(await hits(`Zorbplace ${stamp}`), [[plain, "location"]], "a popular location: its branches");
+      assert.deepEqual(await hits(`Zorbsub ${stamp}`), [[bay, "category"]], "a sub-category: the branches in it");
+      assert.deepEqual((await hits(`Zorbcat ${stamp}`)).map(([id]) => id).sort(), [bay, mall, plain].sort(), "a main category: everything under it");
+      assert.deepEqual(await hits(`Zorbride ${stamp}`), [[mall, "offer"]], "an offer: where it can be used");
+      const byPartner = await search(`Zorbpartner ${stamp}`);
+      assert.deepEqual([byPartner.total, byPartner.items.every((b) => b.matchedBy === "partner")], [3, true]);
+      // Matching several ways: once, by its best match
+      const all = await search(stamp);
+      assert.equal(new Set(all.items.map((b) => b.id)).size, all.items.length);
+      assert.deepEqual([all.total, all.items.find((b) => b.id === plain).locationName], [3, `Zorbplace ${stamp}`]);
+      // Pages: 10 by default
+      const paged = await search(stamp, "&page=2&pageSize=2");
+      assert.deepEqual([paged.page, paged.pageSize, paged.total, paged.items.length, paged.hasMore], [2, 2, 3, 1, false]);
+      // An inactive location isn't a match any more
+      await sql(`UPDATE popular_locations SET status = 'inactive' WHERE id = $1`, [location]);
+      assert.deepEqual(await hits(`Zorbplace ${stamp}`), []);
+      const bad = await call("GET", "/api/v1/search?q=x&pageSize=500", { token });
+      assert.deepEqual([bad.status, bad.body.success, bad.body.code], [200, false, "VALIDATION_ERROR"]);
+    } finally {
+      await sql(`UPDATE partners SET status = 'inactive' WHERE id = $1`, [partner]);
+    }
+  });
+
+  test("popular locations: every active one, and the branches of one by its id, in pages", async () => {
+    const member = await registerMember({ phone: null });
+    const token = member.auth.accessToken;
+    const stamp = unique();
+    const one = async (text, values) => (await sql(text, values))[0].id;
+    const category = await one(`INSERT INTO categories (name_en, name_ar) VALUES ($1, $1) RETURNING id`, [`Loccat ${stamp}`]);
+    const partner = await one(`INSERT INTO partners (name_en, name_ar, category_id) VALUES ($1, $1, $2) RETURNING id`, [`Locpartner ${stamp}`, category]);
+    const location = await one(`INSERT INTO popular_locations (name_en, name_ar) VALUES ($1, $2) RETURNING id`, [`Vendome ${stamp}`, `فاندوم ${stamp}`]);
+    const empty = await one(`INSERT INTO popular_locations (name_en, name_ar) VALUES ($1, $1) RETURNING id`, [`Empty ${stamp}`]);
+    for (const n of [1, 2, 3]) {
+      await sql(`INSERT INTO partner_branches (partner_id, name_en, name_ar, location_id) VALUES ($1, $2, $2, $3)`, [partner, `Shop ${n} ${stamp}`, location]);
+    }
+    try {
+      const list = (await call("GET", "/api/v1/popular-locations?pageSize=50", { token, lang: "ar" })).body.data;
+      const mine = list.items.find((l) => l.id === location);
+      assert.deepEqual([mine.name, mine.branchCount, "image" in mine], [`فاندوم ${stamp}`, 3, true]);
+      // Every active one is sent, also without branches
+      assert.equal(list.items.find((l) => l.id === empty)?.branchCount, 0);
+      const none = (await call("GET", `/api/v1/popular-locations/${empty}/branches`, { token })).body.data;
+      assert.deepEqual([none.total, none.items], [0, []]);
+      const branches = (await call("GET", `/api/v1/popular-locations/${location}/branches?pageSize=2`, { token })).body.data;
+      assert.deepEqual([branches.location.name, branches.total, branches.items.length, branches.hasMore, branches.items[0].locationId], [`Vendome ${stamp}`, 3, 2, true, location]);
+      await sql(`UPDATE popular_locations SET status = 'inactive' WHERE id = $1`, [location]);
+      const gone = await call("GET", `/api/v1/popular-locations/${location}/branches`, { token });
+      assert.deepEqual([gone.body.success, gone.body.code], [false, "LOCATION_NOT_FOUND"]);
+    } finally {
+      await sql(`UPDATE partners SET status = 'inactive' WHERE id = $1`, [partner]);
+    }
+  });
+
+  test("lists that can grow come in pages: a partner's branches, new brands, sub-categories, applications, promotions", async () => {
+    const member = await registerMember({ phone: null });
+    const token = member.auth.accessToken;
+    const paged = (body) => ["items", "total", "page", "pageSize", "hasMore"].every((k) => k in body);
+    for (const url of ["/api/v1/partners/new-brands?pageSize=2", "/api/v1/partner-applications", "/api/v1/promotions", "/api/v1/popular-locations"]) {
+      const res = await call("GET", url, { token });
+      assert.ok(res.body.success && paged(res.body.data), `${url}: ${JSON.stringify(res.body).slice(0, 200)}`);
+    }
+    const brands = (await call("GET", "/api/v1/partners/new-brands?limit=1", { token })).body.data;
+    assert.equal(brands.pageSize, 1, "limit is still accepted");
+    const [{ id: partner }] = await sql(`SELECT p.id FROM partners p WHERE p.status = 'active' AND EXISTS (SELECT 1 FROM partner_branches b WHERE b.partner_id = p.id AND b.status = 'active') LIMIT 1`);
+    const branches = (await call("GET", `/api/v1/partners/${partner}/branches?pageSize=1`, { token })).body.data;
+    assert.ok(paged(branches) && branches.items.length <= 1 && branches.partner);
+    const [{ id: main }] = await sql(`SELECT c.id FROM categories c WHERE c.parent_id IS NULL AND c.is_active AND EXISTS (SELECT 1 FROM categories s WHERE s.parent_id = c.id) LIMIT 1`);
+    const subs = (await call("GET", `/api/v1/categories/${main}/sub-categories?pageSize=1`, { token })).body.data;
+    assert.ok(subs.success === undefined && paged(subs) && subs.items.length <= 1, JSON.stringify(subs).slice(0, 200));
   });
 });
 
@@ -2590,6 +2659,54 @@ describe("an expired membership and renewing it", { skip: !DATABASE_URL && "set 
       );
     } finally {
       await sql(`UPDATE card_types SET is_active = false WHERE key = $1`, [key]);
+    }
+  });
+});
+
+describe("partner promotions", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, () => {
+  test("only live ones: active, in their dates, partner active, with a picture", async () => {
+    const m = await registerMember({ phone: null });
+    const token = m.auth.accessToken;
+    const stamp = unique();
+    const [{ id: partner }] = await sql(`INSERT INTO partners (name_en, name_ar, status) VALUES ($1, $2, 'active') RETURNING id`, [`Promo ${stamp}`, `ترويج ${stamp}`]);
+    const promo = async (startOffset, endOffset, status = "active", picture = true) => {
+      const [{ id }] = await sql(
+        `INSERT INTO partner_promotions (partner_id, starts_on, ends_on, status) VALUES ($1, CURRENT_DATE + $2::int, CURRENT_DATE + $3::int, $4) RETURNING id`,
+        [partner, startOffset, endOffset, status],
+      );
+      if (picture) {
+        const key = `promotions/test/${id}`;
+        await sql(
+          `INSERT INTO attachments (owner_type, owner_id, purpose, mime_type, size_bytes, width, height, storage_key, variants)
+           VALUES ('promotion', $1, 'cover', 'image/webp', 1000, 1600, 800, $2, $3)`,
+          [id, key, JSON.stringify({ small: { key: `${key}-small.webp` }, medium: { key: `${key}-medium.webp` }, large: { key: `${key}-large.webp` } })],
+        );
+      }
+      return id;
+    };
+    const live = await promo(-1, 5);
+    const lastDay = await promo(-3, 0);
+    const scheduled = await promo(2, 9);
+    const ended = await promo(-9, -1);
+    const off = await promo(-1, 5, "inactive");
+    const removed = await promo(-1, 5, "removed");
+    const noPicture = await promo(-1, 5, "active", false);
+    try {
+      const res = await call("GET", "/api/v1/promotions", { token, lang: "ar" });
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      const mine = res.body.data.items.filter((p) => p.partnerId === partner);
+      assert.deepEqual(mine.map((p) => p.id).sort(), [live, lastDay].sort(), "the end date is the last day shown");
+      for (const id of [scheduled, ended, off, removed, noPicture]) assert.ok(!mine.some((p) => p.id === id));
+      const one = mine.find((p) => p.id === live);
+      assert.deepEqual([one.partnerName, one.image.endsWith(`${live}-large.webp`), one.imageMedium.endsWith(`${live}-medium.webp`)], [`ترويج ${stamp}`, true, true]);
+      assert.match(one.startsOn, /^\d{4}-\d{2}-\d{2}$/);
+      // The partner goes inactive: none of its promotions are sent
+      await sql(`UPDATE partners SET status = 'inactive' WHERE id = $1`, [partner]);
+      assert.ok(!(await call("GET", "/api/v1/promotions", { token })).body.data.items.some((p) => p.partnerId === partner));
+      expectError(await call("GET", "/api/v1/promotions"), 401, "AUTH_REQUIRED");
+    } finally {
+      await sql(`UPDATE partners SET status = 'inactive' WHERE id = $1`, [partner]);
+      await sql(`UPDATE partner_promotions SET status = 'removed' WHERE partner_id = $1`, [partner]);
     }
   });
 });

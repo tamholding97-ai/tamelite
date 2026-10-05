@@ -55,6 +55,8 @@ export async function branchCards(rows: OpenBranchRow[], access: Access, locale:
       partner: { id: row.partner_id, name: pick(row.partner_name_en, row.partner_name_ar, locale), logo: pictures.get(row.partner_id)?.logo ?? null },
       /** Added in the last 30 days (a "New" badge) */
       isNew: row.is_new,
+      /** The popular location it's in (a mall, an area...), or null */
+      location: row.location_id ? { id: row.location_id, name: pick(row.location_name_en ?? "", row.location_name_ar ?? "", locale) } : null,
       /** Offers available at this branch now */
       offerCount: counts.find((c) => c.branch_id === row.id)?.n ?? 0,
       /** In the member's My List (the heart) */

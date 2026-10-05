@@ -21,7 +21,7 @@ export const list = route(async ({ req, locale, user }) => {
 
 // POST /api/v1/card-types
 // { nameEn, nameAr, isFree?, prices: [{ periodKey, price, discountPercent }], taglineEn?, taglineAr?, descriptionEn?,
-//   descriptionAr?, icon?, cardColor?, isPopular?, isActive?, key?, sortOrder? }
+//   descriptionAr?, icon?, cardColor?, isPopular?, isActive?, key?, sortOrder?, priority? }
 export const create = route(async ({ req, locale, user }) => created(await addCardType(await parseBody(req, createCardTypeBody), user.id, locale)), {
   permission: "cardTypes.manage",
 });

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AppError } from "@/lib/errors";
-import { listOptions, listOptionsQuery } from "@/lib/list-options";
+import { listOptions, listOptionsQuery, pageOf } from "@/lib/list-options";
 import { ok } from "@/lib/response";
 import { parseBody, parseQuery, route } from "@/middleware/route";
 import { branchQuery, nearQuery, pageQuery } from "@/modules/offers/offers.validation";
@@ -61,15 +61,18 @@ export const categoryPartners = route<{ id: string }>(
   { empty: { category: null, items: [], total: 0, page: 1, pageSize: 10, hasMore: false } },
 );
 
-// GET /api/v1/partners/{id}/branches?categoryId=&lat=&lng=&sort=&new=&openNow=  (signed in) -> { partner, items }
+// GET /api/v1/partners/{id}/branches?categoryId=&lat=&lng=&sort=&new=&openNow=&page=&pageSize=  (signed in)
+//   -> { partner, items, total, page, pageSize, hasMore }
 // The flow partner -> branches: its open branches (nearest first with lat / lng); categoryId keeps the member's category.
 export const branches = route<{ id: string }>(
   async ({ req, params, member, locale }) => {
     const near = parseQuery(req, nearQuery);
     const options = listOptions(parseQuery(req, listOptionsQuery), near);
-    return ok(await getPartnerBranches(member.id, partnerId(params.id), locale, parseQuery(req, categoryQuery).categoryId, near, options));
+    const { page, pageSize } = parseQuery(req, pageQuery);
+    const result = await getPartnerBranches(member.id, partnerId(params.id), locale, parseQuery(req, categoryQuery).categoryId, near, options);
+    return ok({ ...result, ...pageOf(result.items, page, pageSize) });
   },
-  { empty: { partner: null, items: [] } },
+  { empty: { partner: null, items: [], total: 0, page: 1, pageSize: 10, hasMore: false } },
 );
 
 // GET /api/v1/partners/{id}/offers?branchId=&categoryId=&page=&pageSize=&lat=&lng=&sort=&new=&openNow=  (signed in)
@@ -107,11 +110,21 @@ export const unlikePartnerRoute = route<{ partnerId: string }>(async ({ params, 
 );
 
 const newQuery = z.object({
-  limit: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(50).default(10)),
+  page: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).default(1)),
+  pageSize: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(50).optional()),
+  /** The older name of pageSize (still accepted) */
+  limit: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(50).optional()),
 });
 
-// GET /api/v1/partners/new-brands?limit=  (signed in) -> { items: [{ id, name, logo, image, category, offerCount, branchCount, joinedAt, isNew, isLocked, isLiked }] }
-// "New brands": the partners that joined most recently, the newest first.
-export const newPartners = route(async ({ req, member, locale }) => ok(await getNewPartners(member.id, locale, parseQuery(req, newQuery).limit)), {
-  empty: { items: [] },
-});
+// GET /api/v1/partners/new-brands?page=&pageSize=  (signed in)
+//   -> { items: [{ id, name, logo, image, category, offerCount, branchCount, joinedAt, isNew, isLocked, isLiked }], total, page, pageSize, hasMore }
+// "New brands": the partners that joined most recently, the newest first, 10 per page.
+export const newPartners = route(
+  async ({ req, member, locale }) => {
+    const { page, pageSize, limit } = parseQuery(req, newQuery);
+    const size = pageSize ?? limit ?? 10;
+    const all = await getNewPartners(member.id, locale, 500);
+    return ok(pageOf(all.items, page, size));
+  },
+  { empty: { items: [], total: 0, page: 1, pageSize: 10, hasMore: false } },
+);

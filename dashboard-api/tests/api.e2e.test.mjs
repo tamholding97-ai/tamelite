@@ -46,14 +46,14 @@ const expectError = (res, status, code) => {
 
 let admin, limited;
 
-// Partners start inactive and need an active branch to be active: adds one ("Main") and makes it active
+// Partners start inactive: a branch is active only with an offer, and the partner with an active
+// branch. Adds a branch ("Main"); the test's first offer makes both active.
 async function livePartner(body) {
   const partner = (await call("POST", "/api/v1/partners", { token: admin, body })).body.data;
   const openingHours = [1, 2, 3, 4, 5, 6, 7].map((day) => ({ day, slots: [{ opens: "09:00", closes: "22:00" }] }));
-  await call("POST", `/api/v1/partners/${partner.id}/branches`, { token: admin, body: { nameEn: "Main", nameAr: "الرئيسي", openingHours } });
-  const live = await call("PATCH", `/api/v1/partners/${partner.id}`, { token: admin, body: { isActive: true } });
-  assert.equal(live.status, 200, JSON.stringify(live.body));
-  return live.body.data;
+  const branch = await call("POST", `/api/v1/partners/${partner.id}/branches`, { token: admin, body: { nameEn: "Main", nameAr: "الرئيسي", openingHours } });
+  assert.equal(branch.status, 201, JSON.stringify(branch.body));
+  return (await call("GET", `/api/v1/partners/${partner.id}`, { token: admin })).body.data;
 }
 
 before(async () => {
@@ -311,7 +311,10 @@ describe("card requests", () => {
       "CARD_REQUEST_PHONE_PENDING",
     );
     expectError(await call("POST", "/api/v1/card-requests", { token: limited, body: { ...body, email: "x@y.com", cardType: "gold" } }), 400, "CARD_TYPE_NOT_FOUND");
-    expectError(await call("POST", "/api/v1/card-requests", { token: limited, body: { ...body, email: "x@y.com", phone: undefined } }), 400, "VALIDATION_ERROR");
+    // The phone number is optional
+    const noPhone = await call("POST", "/api/v1/card-requests", { token: limited, body: { ...body, email: `nophone.${email}`, phone: undefined } });
+    assert.deepEqual([noPhone.status, noPhone.body.data?.phone], [201, null], JSON.stringify(noPhone.body));
+    assert.equal((await call("POST", "/api/v1/card-requests", { token: limited, body: { ...body, email: `blank.${email}`, phone: "" } })).body.data?.phone, null);
 
     assert.equal((await call("GET", `/api/v1/card-requests/${id}`, { token: admin })).body.data.email, email);
     expectError(await call("PATCH", `/api/v1/card-requests/${id}`, { token: limited, body: { status: "approved" } }), 400, "PERMISSION_DENIED");
@@ -1340,13 +1343,26 @@ describe("partners, offers, pictures and category icons", () => {
       "PARTNER_NEEDS_BRANCH",
     );
     const hours = [1, 2, 3, 4, 5, 6, 7].map((day) => ({ day, slots: [{ opens: "09:00", closes: "22:00" }] }));
-    // Its first branch makes the new partner active (and shown in the app) by itself
+    // A branch is active only with an offer: the first one waits, and so does the partner
     const only = (await call("POST", `/api/v1/partners/${partner.id}/branches`, { token: admin, body: { nameEn: "Only", nameAr: "الوحيد", openingHours: hours } })).body.data;
-    assert.equal(only.partnerActivated, true);
-    assert.equal((await call("GET", `/api/v1/partners/${partner.id}`, { token: admin })).body.data.isActive, true);
+    assert.deepEqual([only.isActive, only.inactiveReason, only.hasOffer, only.partnerActivated], [false, "no_offers", false, false]);
+    expectError(await call("PATCH", `/api/v1/partners/${partner.id}/branches/${only.id}`, { token: admin, body: { isActive: true } }), 400, "BRANCH_NEEDS_OFFER");
+    // Its first offer (all branches) makes the branch active, and with it the partner
+    const starter = (await call("POST", "/api/v1/offers", { token: admin, body: { partnerId: partner.id, titleEn: `Starter ${stamp}`, titleAr: `بداية ${stamp}` } })).body.data;
+    let state = (await call("GET", `/api/v1/partners/${partner.id}`, { token: admin })).body.data;
+    assert.deepEqual([state.isActive, state.inactiveReason, state.branches[0].isActive, state.branches[0].inactiveReason], [true, null, true, null]);
+    // A new branch is active at once: the partner has an offer for all branches
     const second = (await call("POST", `/api/v1/partners/${partner.id}/branches`, { token: admin, body: { nameEn: "Second", nameAr: "الثاني", openingHours: hours } })).body.data;
-    assert.equal(second.partnerActivated, false, "only the first branch");
+    assert.deepEqual([second.isActive, second.partnerActivated], [true, false]);
     await call("DELETE", `/api/v1/partners/${partner.id}/branches/${second.id}`, { token: admin });
+    assert.equal((await call("GET", `/api/v1/partners/${partner.id}`, { token: admin })).body.data.branches[1].inactiveReason, "manual", "closed by an admin");
+    // Without an offer left, branch and partner go inactive by themselves, and come back with one
+    await call("DELETE", `/api/v1/offers/${starter.id}`, { token: admin });
+    state = (await call("GET", `/api/v1/partners/${partner.id}`, { token: admin })).body.data;
+    assert.deepEqual([state.isActive, state.inactiveReason, state.branches.map((b) => [b.isActive, b.inactiveReason])], [false, "no_branches", [[false, "no_offers"], [false, "manual"]]]);
+    await call("PATCH", `/api/v1/offers/${starter.id}`, { token: admin, body: { isActive: true } });
+    state = (await call("GET", `/api/v1/partners/${partner.id}`, { token: admin })).body.data;
+    assert.deepEqual([state.isActive, state.branches.map((b) => b.isActive)], [true, [true, false]], "the closed branch stays closed");
     // Its last active branch can't be switched off while it's active
     expectError(await call("DELETE", `/api/v1/partners/${partner.id}/branches/${only.id}`, { token: admin }), 400, "LAST_ACTIVE_BRANCH");
     expectError(await call("POST", "/api/v1/partners", { token: admin, body: { nameEn: "No category", nameAr: "x" } }), 400, "VALIDATION_ERROR");
@@ -1384,16 +1400,16 @@ describe("partners, offers, pictures and category icons", () => {
 
     // List by category (with everything under it), search, and tabs
     let list = (await call("GET", `/api/v1/offers?categoryId=${category.id}`, { token: admin })).body.data;
-    assert.equal(list.total, 2);
+    assert.equal(list.total, 3, "with the starter offer");
     list = (await call("GET", `/api/v1/offers?search=${encodeURIComponent(`Sushiminto ${stamp}`)}`, { token: admin })).body.data;
-    assert.equal(list.total, 2, "search finds offers by partner too");
+    assert.equal(list.total, 3, "search finds offers by partner too");
     const edited = (await call("PATCH", `/api/v1/offers/${offer.id}`, { token: admin, body: { offerPrice: 99 } })).body.data;
     assert.equal(edited.savings, 100);
     expectError(await call("PATCH", `/api/v1/offers/${offer.id}`, { token: admin, body: { offerPrice: 500 } }), 400, "OFFER_PRICE_ABOVE_ORIGINAL");
     await call("DELETE", `/api/v1/offers/${noPrice.id}`, { token: admin });
     const inactive = (await call("GET", `/api/v1/offers?status=inactive&categoryId=${category.id}`, { token: admin })).body.data;
     assert.deepEqual(inactive.items.map((o) => o.id).sort(), [noPrice.id, past.id].sort());
-    assert.equal((await call("GET", "/api/v1/partners?name=" + encodeURIComponent(`Sushiminto ${stamp}`), { token: admin })).body.data.items[0].offerCount, 1);
+    assert.equal((await call("GET", "/api/v1/partners?name=" + encodeURIComponent(`Sushiminto ${stamp}`), { token: admin })).body.data.items[0].offerCount, 2);
 
     // A deactivated partner: kept, its offers not live, and it can't get new offers
     await call("DELETE", `/api/v1/partners/${partner.id}`, { token: admin });
@@ -1449,7 +1465,8 @@ describe("partners, offers, pictures and category icons", () => {
     expectError(await bad({ openingHours: week(() => [{ opens: "10:00", closes: "10:00" }]) }), 400, "VALIDATION_ERROR");
     assert.equal((await bad({ openingHours: week(() => [{ opens: "00:00", closes: "24:00" }]) })).body.data.openingHours[3].slots[0].closes, "24:00", "open all day");
     expectError(await bad({ openingHours: null }), 400, "VALIDATION_ERROR");
-    assert.ok((await call("GET", `/api/v1/partners?phone=${encodeURIComponent("5500 2222")}`, { token: admin })).body.data.items.some((p) => p.id === partner.id), "a branch's second number");
+    // (still inactive: no offer yet)
+    assert.ok((await call("GET", `/api/v1/partners?status=inactive&phone=${encodeURIComponent("5500 2222")}`, { token: admin })).body.data.items.some((p) => p.id === partner.id), "a branch's second number");
     assert.deepEqual([pearl.latitude, pearl.longitude, pearl.hasPin, pearl.outsideQatar], [25.370512, 51.5512, true, false], "rounded to 6 decimals");
     const souq = (await branch({ nameEn: "Souq Waqif", nameAr: "سوق واقف", latitude: 25.2867, longitude: 51.5333, categoryId: specialty.id })).body.data;
     assert.deepEqual(souq.category.path, [`Cafes ${stamp}`, `Specialty ${stamp}`], "or a sub-category of it");
@@ -1538,7 +1555,8 @@ describe("partners, offers, pictures and category icons", () => {
     const partner = (await call("POST", "/api/v1/partners", { token: admin, body: { nameEn: `Serenity ${stamp}`, nameAr: `سيرينيتي ${stamp}`, categoryId: main.id } })).body.data;
     const openingHours = [1, 2, 3, 4, 5, 6, 7].map((day) => ({ day, slots: [{ opens: "10:00", closes: "22:00" }] }));
     await call("POST", `/api/v1/partners/${partner.id}/branches`, { token: admin, body: { nameEn: "West Bay", nameAr: "الخليج", categoryId: spa.id, openingHours } });
-    await call("PATCH", `/api/v1/partners/${partner.id}`, { token: admin, body: { isActive: true } });
+    // Its first offer makes the branch, and the partner, active
+    await call("POST", "/api/v1/offers", { token: admin, body: { partnerId: partner.id, titleEn: `Massage ${stamp}`, titleAr: `تدليك ${stamp}` } });
     const listed = (await call("GET", "/api/v1/categories", { token: admin })).body.data.items;
     assert.deepEqual([listed.find((c) => c.id === main.id).activePartners, listed.find((c) => c.id === spa.id).activePartners], [1, 1]);
     // The partner's category, and a sub-category one of its branches is in
@@ -1869,14 +1887,11 @@ describe("notification types, offer notifications and partner applications", { s
       [partner.nameEn, partner.isActive, partner.category.id, partner.email, partner.descriptionEn],
       [`Vela Doha Marine ${stamp}`, false, category.id, "sara@vela.example", "Boat trips around Doha"],
     );
-    // Its own 4-digit code; listed in Partners (inactive tab), marked as from an application, found by its code
-    assert.match(partner.code, /^\d{4}$/);
-    assert.deepEqual([approved.partner.code, approved.partner.isActive, partner.fromApplication], [partner.code, false, true]);
-    const byCode = (await call("GET", `/api/v1/partners?status=inactive&name=${partner.code}`, { token: admin })).body.data.items;
-    assert.deepEqual(byCode.map((p) => [p.id, p.code, p.fromApplication]), [[partner.id, partner.code, true]]);
+    // Listed in Partners (inactive tab, waiting for branches and offers), marked as from an application; no partner code (QR codes are used)
+    assert.deepEqual([approved.partner.isActive, partner.fromApplication, partner.inactiveReason, "code" in partner, "code" in approved.partner], [false, true, "no_branches", false, false]);
+    const byName = (await call("GET", `/api/v1/partners?status=inactive&name=${encodeURIComponent(`Vela Doha Marine ${stamp}`)}`, { token: admin })).body.data.items;
+    assert.deepEqual(byName.map((p) => [p.id, p.fromApplication]), [[partner.id, true]]);
     const another = (await call("POST", "/api/v1/partners", { token: admin, body: { nameEn: `Other ${stamp}`, nameAr: `آخر ${stamp}`, categoryId: category.id } })).body.data;
-    assert.match(another.code, /^\d{4}$/);
-    assert.notEqual(another.code, partner.code);
     assert.equal(another.fromApplication, false);
     await call("DELETE", `/api/v1/partners/${another.id}`, { token: admin });
     expectError(await call("POST", `/api/v1/partner-applications/${first}/reject`, { token: admin, body: {} }), 400, "APPLICATION_ALREADY_DECIDED");
@@ -2266,7 +2281,7 @@ describe("partner application approved email (mail catcher)", { skip: (!process.
     await pool?.end();
   });
 
-  test("approving emails the contact a welcome with the partner code; rejecting sends none", async () => {
+  test("approving emails the contact a welcome; rejecting sends none", async () => {
     const stamp = Date.now();
     const email = `owner.${stamp}@vela.example`;
     const category = (await call("POST", "/api/v1/categories", { token: admin, body: { nameEn: `Yachts ${stamp}`, nameAr: `يخوت ${stamp}` } })).body.data;
@@ -2287,7 +2302,7 @@ describe("partner application approved email (mail catcher)", { skip: (!process.
     assert.equal(mails.length, 1, "one welcome email");
     const raw = mails[0].raw.replace(/=\r?\n/g, "");
     assert.ok(raw.includes("Welcome to TAM Elite!"), "the welcome title");
-    for (const part of ["Hello Omar Khalid", `Pearl Yachts ${stamp}`, `Yachts ${stamp}`, approved.partner.code, id.slice(0, 8).toUpperCase(), "What happens next", "Kind regards,"]) {
+    for (const part of ["Hello Omar Khalid", `Pearl Yachts ${stamp}`, `Yachts ${stamp}`, id.slice(0, 8).toUpperCase(), "What happens next", "Kind regards,"]) {
       assert.ok(raw.includes(part), `the email has ${part}`);
     }
 
@@ -2296,5 +2311,208 @@ describe("partner application approved email (mail catcher)", { skip: (!process.
     await call("POST", `/api/v1/partner-applications/${second}/reject`, { token: admin, body: {} });
     await new Promise((r) => setTimeout(r, 500));
     assert.equal(inbox.filter((m) => m.to === other).length, 0, "no welcome email on reject");
+  });
+
+  test("every push to one member is also emailed (when that moment has no email of its own)", async () => {
+    const stamp = Date.now();
+    const email = `copy.${stamp}@member.example`;
+    const [member] = await sql(`INSERT INTO members (name, email, status) VALUES ('Lina Saleh', $1, 'active') RETURNING id`, [email]);
+    const category = (await call("POST", "/api/v1/categories", { token: admin, body: { nameEn: `Copies ${stamp}`, nameAr: `نسخ ${stamp}` } })).body.data;
+    const apply = async (name) =>
+      (
+        await sql(
+          `INSERT INTO partner_applications (member_id, business_name, category_id, locations_count, contact_name, phone, email, about)
+           VALUES ($1, $2, $3, 1, 'Lina Saleh', '+974 5512 3344', $4, 'Flowers') RETURNING id`,
+          [member.id, name, category.id, `contact.${stamp}@vela.example`],
+        )
+      )[0].id;
+    // Rejected: the member's inbox + push, and the same as an email to the member
+    const rejected = await apply(`Rose ${stamp}`);
+    await call("POST", `/api/v1/partner-applications/${rejected}/reject`, { token: admin, body: { note: "Not yet" } });
+    for (let i = 0; i < 50 && !inbox.some((m) => m.to === email); i++) await new Promise((r) => setTimeout(r, 100));
+    const mails = inbox.filter((m) => m.to === email);
+    assert.equal(mails.length, 1, "one email copy");
+    const raw = mails[0].raw.replace(/=\r?\n/g, "");
+    for (const part of ["About your partner application", `Rose ${stamp}`, "Not yet", "Hello Lina Saleh", "Kind regards,"]) assert.ok(raw.includes(part), `the email has ${part}`);
+    await new Promise((r) => setTimeout(r, 300));
+    const [n] = await sql(`SELECT email_status, emailed_at FROM notifications WHERE member_id = $1 AND kind = 'partner_application'`, [member.id]);
+    assert.deepEqual([n.email_status, n.emailed_at !== null], ["sent", true]);
+
+    // Approved: the welcome email goes to the application's contact; no copy to the member
+    const approved = await apply(`Tulip ${stamp}`);
+    await call("POST", `/api/v1/partner-applications/${approved}/approve`, { token: admin, body: {} });
+    await new Promise((r) => setTimeout(r, 800));
+    assert.equal(inbox.filter((m) => m.to === email).length, 1, "still one");
+    const statuses = (await sql(`SELECT email_status FROM notifications WHERE member_id = $1 ORDER BY created_at`, [member.id])).map((r) => r.email_status);
+    assert.deepEqual(statuses, ["sent", "skipped"]);
+  });
+});
+
+describe("partner promotions and card type priority", { skip: !process.env.TEST_DATABASE_URL && "set TEST_DATABASE_URL" }, () => {
+  let pool;
+  const sql = async (text, values) => {
+    const { default: pg } = await import("pg");
+    pool ??= new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 2 });
+    return (await pool.query(text, values)).rows;
+  };
+  after(() => pool?.end());
+  const upload = async (token, fields, file) => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(fields)) form.set(k, v);
+    if (file) form.set("file", file);
+    const res = await fetch(`${API_URL}/api/v1/attachments`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
+    return { status: res.status, body: await res.json() };
+  };
+  const picture = async (width = 1600, height = 800) => {
+    const { default: sharp } = await import("sharp");
+    const png = await sharp({ create: { width, height, channels: 3, background: { r: 20, g: 90, b: 140 } } }).png().toBuffer();
+    return new File([png], "promo.png", { type: "image/png" });
+  };
+  const day = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+
+  test("promotions: active partners only, picture, live / scheduled / ended / inactive, removed (kept)", async () => {
+    const stamp = Date.now();
+    const category = (await call("POST", "/api/v1/categories", { token: admin, body: { nameEn: `Promo ${stamp}`, nameAr: `ترويج ${stamp}` } })).body.data;
+    const partner = await livePartner({ nameEn: `Promo Partner ${stamp}`, nameAr: `شريك ${stamp}`, categoryId: category.id });
+    await call("POST", "/api/v1/offers", { token: admin, body: { partnerId: partner.id, titleEn: `Deal ${stamp}`, titleAr: `عرض ${stamp}` } });
+    const sleeping = (await call("POST", "/api/v1/partners", { token: admin, body: { nameEn: `Sleeping ${stamp}`, nameAr: `نائم ${stamp}`, categoryId: category.id } })).body.data;
+
+    // The dropdown: active partners only
+    const options = (await call("GET", "/api/v1/promotions/partners", { token: admin })).body.data.items;
+    assert.ok(options.some((p) => p.id === partner.id) && !options.some((p) => p.id === sleeping.id));
+    expectError(await call("GET", "/api/v1/promotions", { token: limited }), 400, "PERMISSION_DENIED");
+    expectError(await call("POST", "/api/v1/promotions", { token: admin, body: { partnerId: sleeping.id, startsOn: day(0), endsOn: day(5) } }), 400, "PARTNER_INACTIVE");
+    expectError(await call("POST", "/api/v1/promotions", { token: admin, body: { partnerId: partner.id, startsOn: day(5), endsOn: day(1) } }), 400, "PROMOTION_DATES_INVALID");
+    expectError(await call("POST", "/api/v1/promotions", { token: admin, body: { partnerId: partner.id, startsOn: day(-5), endsOn: day(-1) } }), 400, "PROMOTION_ENDED");
+
+    const live = (await call("POST", "/api/v1/promotions", { token: admin, body: { partnerId: partner.id, startsOn: day(0), endsOn: day(10) } })).body.data;
+    assert.deepEqual([live.state, live.isActive, live.isShownInApp, live.picture], ["live", true, false, null], "no picture yet: not in the app");
+    expectError(await upload(limited, { ownerType: "promotion", ownerId: live.id, purpose: "cover" }, await picture()), 400, "PERMISSION_DENIED");
+    const pic = await upload(admin, { ownerType: "promotion", ownerId: live.id, purpose: "cover" }, await picture());
+    assert.equal(pic.status, 201, JSON.stringify(pic.body));
+    const withPicture = (await call("GET", `/api/v1/promotions/${live.id}`, { token: admin })).body.data;
+    assert.deepEqual([withPicture.picture.id, withPicture.isShownInApp], [pic.body.data.id, true]);
+
+    const scheduled = (await call("POST", "/api/v1/promotions", { token: admin, body: { partnerId: partner.id, startsOn: day(3), endsOn: day(9) } })).body.data;
+    assert.equal(scheduled.state, "scheduled");
+    // Made inactive by the super admin, and back
+    const off = (await call("PATCH", `/api/v1/promotions/${scheduled.id}`, { token: admin, body: { isActive: false } })).body.data;
+    assert.deepEqual([off.state, off.isActive], ["inactive", false]);
+    assert.equal((await call("PATCH", `/api/v1/promotions/${scheduled.id}`, { token: admin, body: { isActive: true } })).body.data.state, "scheduled");
+
+    // The day after its end date it becomes inactive by itself (the hourly job)
+    const ending = (await call("POST", "/api/v1/promotions", { token: admin, body: { partnerId: partner.id, startsOn: day(0), endsOn: day(0) } })).body.data;
+    await sql(`UPDATE partner_promotions SET starts_on = CURRENT_DATE - 3, ends_on = CURRENT_DATE - 1 WHERE id = $1`, [ending.id]);
+    assert.equal((await call("GET", `/api/v1/promotions/${ending.id}`, { token: admin })).body.data.state, "ended", "ended even before the job");
+    await call("POST", "/api/v1/jobs/membership", { token: admin });
+    const [row] = await sql(`SELECT status, inactive_reason FROM partner_promotions WHERE id = $1`, [ending.id]);
+    assert.deepEqual([row.status, row.inactive_reason], ["inactive", "ended"]);
+    expectError(await call("PATCH", `/api/v1/promotions/${ending.id}`, { token: admin, body: { isActive: true } }), 400, "PROMOTION_ENDED");
+    assert.equal((await call("PATCH", `/api/v1/promotions/${ending.id}`, { token: admin, body: { endsOn: day(4), isActive: true } })).body.data.state, "live", "a later end date");
+
+    // Tabs and filters
+    const mine = (await call("GET", `/api/v1/promotions?partnerId=${partner.id}`, { token: admin })).body.data;
+    assert.equal(mine.total, 3);
+    assert.deepEqual(mine.items.map((p) => p.state), ["live", "live", "scheduled"], "live first");
+    assert.deepEqual((await call("GET", `/api/v1/promotions?partnerId=${partner.id}&state=scheduled`, { token: admin })).body.data.items.map((p) => p.id), [scheduled.id]);
+
+    // Deleted: kept in the database, no longer listed
+    assert.equal((await call("DELETE", `/api/v1/promotions/${scheduled.id}`, { token: admin })).status, 200);
+    expectError(await call("GET", `/api/v1/promotions/${scheduled.id}`, { token: admin }), 400, "PROMOTION_NOT_FOUND");
+    assert.equal((await sql(`SELECT status FROM partner_promotions WHERE id = $1`, [scheduled.id]))[0].status, "removed");
+    assert.equal((await call("GET", `/api/v1/promotions?partnerId=${partner.id}`, { token: admin })).body.data.total, 2);
+  });
+
+  test("promotions sort by every column", async () => {
+    const stamp = Date.now();
+    const category = (await call("POST", "/api/v1/categories", { token: admin, body: { nameEn: `Sorted ${stamp}`, nameAr: `مرتب ${stamp}` } })).body.data;
+    const make = async (name) => {
+      const partner = await livePartner({ nameEn: `${name} ${stamp}`, nameAr: `${name} ${stamp}`, categoryId: category.id });
+      await call("POST", "/api/v1/offers", { token: admin, body: { partnerId: partner.id, titleEn: `Deal ${name}`, titleAr: `عرض ${name}` } });
+      return partner;
+    };
+    const [a, b] = [await make("Aaa"), await make("Bbb")];
+    const first = (await call("POST", "/api/v1/promotions", { token: admin, body: { partnerId: b.id, startsOn: day(0), endsOn: day(3) } })).body.data;
+    const second = (await call("POST", "/api/v1/promotions", { token: admin, body: { partnerId: a.id, startsOn: day(1), endsOn: day(9) } })).body.data;
+    const order = async (sortBy, sortDir) =>
+      (await call("GET", `/api/v1/promotions?sortBy=${sortBy}&sortDir=${sortDir}&pageSize=100`, { token: admin })).body.data.items.map((p) => p.id).filter((id) => [first.id, second.id].includes(id));
+    assert.deepEqual(await order("partner", "asc"), [second.id, first.id]);
+    assert.deepEqual(await order("partner", "desc"), [first.id, second.id]);
+    assert.deepEqual(await order("startsOn", "asc"), [first.id, second.id]);
+    assert.deepEqual(await order("endsOn", "desc"), [second.id, first.id]);
+    assert.deepEqual(await order("state", "asc"), [first.id, second.id], "live before scheduled");
+    assert.deepEqual(await order("createdAt", "desc"), [second.id, first.id]);
+    assert.equal((await call("GET", "/api/v1/promotions?sortBy=picture&sortDir=asc", { token: admin })).status, 200);
+    expectError(await call("GET", "/api/v1/promotions?sortBy=nope", { token: admin }), 400, "VALIDATION_ERROR");
+  });
+
+  test("popular locations: add, edit, sort, active / inactive, delete (kept); a branch's optional location", async () => {
+    const stamp = Date.now();
+    expectError(await call("GET", "/api/v1/locations", { token: limited }), 400, "PERMISSION_DENIED");
+    const vendome = (await call("POST", "/api/v1/locations", { token: admin, body: { nameEn: `Place Vendome ${stamp}`, nameAr: `بلاس فاندوم ${stamp}` } })).body.data;
+    assert.deepEqual([vendome.isActive, vendome.branchCount, vendome.picture], [true, 0, null]);
+    expectError(await call("POST", "/api/v1/locations", { token: admin, body: { nameEn: `place vendome ${stamp}`, nameAr: "x" } }), 400, "LOCATION_ALREADY_EXISTS");
+    const pearl = (await call("POST", "/api/v1/locations", { token: admin, body: { nameEn: `A Pearl ${stamp}`, nameAr: `اللؤلؤة ${stamp}` } })).body.data;
+    const pic = await upload(admin, { ownerType: "location", ownerId: pearl.id, purpose: "cover" }, await picture(800, 600));
+    assert.equal(pic.status, 201, JSON.stringify(pic.body));
+    // A branch in it (optional)
+    const category = (await call("POST", "/api/v1/categories", { token: admin, body: { nameEn: `Malls ${stamp}`, nameAr: `مجمعات ${stamp}` } })).body.data;
+    const partner = await livePartner({ nameEn: `Shop ${stamp}`, nameAr: `متجر ${stamp}`, categoryId: category.id });
+    const hours = [1, 2, 3, 4, 5, 6, 7].map((day) => ({ day, slots: [{ opens: "09:00", closes: "22:00" }] }));
+    const inMall = (await call("POST", `/api/v1/partners/${partner.id}/branches`, { token: admin, body: { nameEn: "In the mall", nameAr: "في المجمع", openingHours: hours, locationId: vendome.id } })).body.data;
+    assert.deepEqual(inMall.location, { id: vendome.id, name: `Place Vendome ${stamp}`, isActive: true });
+    assert.equal(partner.branches[0].location, null, "none by default");
+    await call("POST", "/api/v1/offers", { token: admin, body: { partnerId: partner.id, titleEn: `Mall deal ${stamp}`, titleAr: `عرض ${stamp}` } });
+    const options = (await call("GET", "/api/v1/locations/options", { token: admin })).body.data.items;
+    assert.ok(options.some((o) => o.id === vendome.id));
+    // Sorting: by name, by branches
+    const mine = async (sortBy, sortDir) =>
+      (await call("GET", `/api/v1/locations?search=${stamp}&sortBy=${sortBy}&sortDir=${sortDir}`, { token: admin })).body.data.items.map((l) => l.id);
+    assert.deepEqual(await mine("name", "asc"), [pearl.id, vendome.id]);
+    assert.deepEqual(await mine("branches", "desc"), [vendome.id, pearl.id]);
+    assert.equal((await call("GET", `/api/v1/locations/${vendome.id}`, { token: admin })).body.data.branchCount, 1);
+    // Inactive: not offered for new branches; a branch already in it can't be moved into another inactive one
+    const off = (await call("PATCH", `/api/v1/locations/${pearl.id}`, { token: admin, body: { isActive: false } })).body.data;
+    assert.equal(off.isActive, false);
+    assert.ok(!(await call("GET", "/api/v1/locations/options", { token: admin })).body.data.items.some((o) => o.id === pearl.id));
+    expectError(await call("PATCH", `/api/v1/partners/${partner.id}/branches/${inMall.id}`, { token: admin, body: { locationId: pearl.id } }), 400, "LOCATION_INACTIVE");
+    // Clearing it
+    assert.equal((await call("PATCH", `/api/v1/partners/${partner.id}/branches/${inMall.id}`, { token: admin, body: { locationId: null } })).body.data.location, null);
+    // Deleted: kept, no longer listed
+    assert.equal((await call("DELETE", `/api/v1/locations/${vendome.id}`, { token: admin })).status, 200);
+    expectError(await call("GET", `/api/v1/locations/${vendome.id}`, { token: admin }), 400, "LOCATION_NOT_FOUND");
+    assert.equal((await sql(`SELECT status FROM popular_locations WHERE id = $1`, [vendome.id]))[0].status, "removed");
+    // Its name can be used again
+    assert.equal((await call("POST", "/api/v1/locations", { token: admin, body: { nameEn: `Place Vendome ${stamp}`, nameAr: "x" } })).status, 201);
+  });
+
+  test("card type priority: new ones on top or at a chosen place; moving one shifts the ones between", async () => {
+    const stamp = Date.now();
+    const order = async () => (await call("GET", "/api/v1/card-types", { token: admin })).body.data.sort((a, b) => a.priority - b.priority);
+    const before = await order();
+    const all = async () => (await sql(`SELECT id, priority FROM card_types ORDER BY priority`)).map((r) => r.priority);
+    // Unique and without gaps, 1 = the lowest (inactive card types count too)
+    let priorities = await all();
+    assert.deepEqual(priorities, priorities.map((_, i) => i + 1));
+    const top = (await call("POST", "/api/v1/card-types", { token: admin, body: { nameEn: `Top ${stamp}`, nameAr: "أعلى", isFree: true } })).body.data;
+    assert.equal(top.priority, priorities.length + 1, "a new card type is the highest");
+    const lowest = (await sql(`SELECT id FROM card_types WHERE priority = 2`))[0].id;
+    const second = (await call("POST", "/api/v1/card-types", { token: admin, body: { nameEn: `Second ${stamp}`, nameAr: "ثاني", isFree: true, priority: 2 } })).body.data;
+    assert.equal(second.priority, 2);
+    priorities = await all();
+    assert.deepEqual(priorities, priorities.map((_, i) => i + 1), "still without gaps");
+    assert.equal((await sql(`SELECT priority FROM card_types WHERE id = $1`, [lowest]))[0].priority, 3, "the old second moved up");
+    // Down to 1: the ones below move up by one
+    const first = (await sql(`SELECT id FROM card_types WHERE priority = 1`))[0].id;
+    await call("PATCH", `/api/v1/card-types/${top.id}`, { token: admin, body: { priority: 1 } });
+    assert.deepEqual((await sql(`SELECT id FROM card_types WHERE priority <= 3 ORDER BY priority`)).map((r) => r.id), [top.id, first, second.id]);
+    // Above the highest: becomes the highest
+    await call("PATCH", `/api/v1/card-types/${top.id}`, { token: admin, body: { priority: 999 } });
+    priorities = await all();
+    assert.deepEqual(priorities, priorities.map((_, i) => i + 1));
+    assert.equal((await sql(`SELECT priority FROM card_types WHERE id = $1`, [top.id]))[0].priority, priorities.length);
+    assert.ok(before.length > 0);
+    expectError(await call("PATCH", `/api/v1/card-types/${top.id}`, { token: admin, body: { priority: 0 } }), 400, "VALIDATION_ERROR");
+    for (const t of [top, second]) await call("DELETE", `/api/v1/card-types/${t.id}`, { token: admin });
   });
 });

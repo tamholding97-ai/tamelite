@@ -1,17 +1,19 @@
 import type { Locale } from "@/config/constants";
 import { isOpenNow, qatarNow } from "@/lib/opening-hours";
 import { AppError } from "@/lib/errors";
+import { queryOne } from "@/lib/db";
 import { picturesFor, type Picture } from "@/modules/attachments/attachments.service";
 import { categoryLookup } from "@/modules/categories/categories.service";
 import { isUuid } from "@/utils/validation";
 import { findBranch, insertBranch, listBranches, updateBranch, type BranchRow, type BranchValues } from "./branches.repository";
 import type { CreateBranchBody, UpdateBranchBody } from "./branches.validation";
-import { findPartner, updatePartner } from "./partners.repository";
-import { queryOne } from "@/lib/db";
+import { findPartner, syncLiveStatus } from "./partners.repository";
 import { checkCategory } from "./partners.service";
 
 // Branches: a partner's places, each with its map pin. Never deleted: a closed branch becomes
 // inactive (offers limited to it stop showing there; an offer left with no active branch is hidden).
+// A branch is active only while it has an offer: it switches on with its first offer and off when
+// it has none left (see syncLiveStatus); its partner follows (active with an active branch).
 
 const pick = (en: string, ar: string, locale: Locale) => (locale === "ar" ? ar || en : en);
 const coordinate = (v: string | null) => (v === null ? null : Number(v));
@@ -27,6 +29,13 @@ async function checkBranchCategory(partnerCategoryId: string, categoryId: string
   if (!categories.subtree(partnerCategoryId).includes(categoryId)) {
     throw new AppError("BRANCH_CATEGORY_OUTSIDE_PARTNER", "A branch can only be in its partner's category or a sub-category of it");
   }
+}
+
+/** A branch can be put in an active popular location (one it's already in may stay after it's made inactive). */
+async function checkLocation(id: string) {
+  const row = await queryOne<{ status: string }>(`SELECT status FROM popular_locations WHERE id = $1`, [id]);
+  if (!row || row.status === "removed") throw new AppError("LOCATION_NOT_FOUND", "Popular location not found");
+  if (row.status !== "active") throw new AppError("LOCATION_INACTIVE", "This popular location is inactive");
 }
 
 /** `logo`: the branch's own logo (null: the app shows the partner's). */
@@ -61,6 +70,12 @@ export function presentBranch(row: BranchRow, locale: Locale, categories: Lookup
     /** The partner's category or a sub-category of it ({ id, name, path, isShown }) */
     category: categories.present(row.category_id),
     isActive: row.status === "active",
+    /** Why it's inactive: "manual" (an admin), "no_offers" (automatic: active again with an offer); null when active */
+    inactiveReason: row.status === "active" ? null : (row.inactive_reason ?? "manual"),
+    /** It has an offer (active, in its dates, for it or for all branches), so it can be active */
+    hasOffer: row.has_offer,
+    /** The popular location it's in (a mall, an area...), or null */
+    location: row.location_id ? { id: row.location_id, name: pick(row.location_name_en ?? "", row.location_name_ar ?? "", locale), isActive: row.location_active === true } : null,
     /** Its own logo; null = the partner's logo is used */
     logo,
     /** Active offers limited to this branch (offers for all branches aren't counted) */
@@ -94,15 +109,17 @@ export async function addBranch(partnerId: string, input: CreateBranchBody, user
   if (!partner.category_id) throw new AppError("PARTNER_NO_CATEGORY", "Set the partner's category first");
   const categoryId = input.categoryId ?? partner.category_id;
   if (input.categoryId) await checkBranchCategory(partner.category_id, input.categoryId, locale);
-  // A new partner (inactive, no branches yet) becomes active with its first branch, and shows in the app
-  const { n: branchesBefore } = (await queryOne<{ n: number }>(`SELECT count(*)::int AS n FROM partner_branches WHERE partner_id = $1`, [partnerId]))!;
-  const id = await insertBranch(partnerId, { ...input, categoryId }, userId);
-  let partnerActivated = false;
-  if (partner.status !== "active" && branchesBefore === 0 && input.isActive !== false) {
-    await updatePartner(partnerId, { status: "active" }, userId);
-    partnerActivated = true;
-  }
-  return { ...(await getBranch(id, locale)), /** The partner was switched to active by this first branch */ partnerActivated };
+  // A new branch is active once it has an offer: right away when the partner has one for all its
+  // branches, otherwise with its first offer. Its partner becomes active with its first active branch.
+  if (input.locationId) await checkLocation(input.locationId);
+  const id = await insertBranch(partnerId, { ...input, categoryId, isActive: false, inactiveReason: input.isActive === false ? "manual" : "no_offers" }, userId);
+  await syncLiveStatus(partnerId);
+  const after = await findPartner(partnerId);
+  return {
+    ...(await getBranch(id, locale)),
+    /** The partner was switched to active by this branch */
+    partnerActivated: partner.status !== "active" && after?.status === "active",
+  };
 }
 
 export async function editBranch(partnerId: string, id: string, changes: UpdateBranchBody, userId: string, locale: Locale) {
@@ -127,12 +144,21 @@ export async function editBranch(partnerId: string, id: string, changes: UpdateB
     email: changes.email !== undefined ? changes.email : current.email,
     categoryId: changes.categoryId ?? current.category_id,
     isActive: changes.isActive ?? current.status === "active",
+    locationId: changes.locationId !== undefined ? changes.locationId : current.location_id,
+    // Made inactive by an admin: stays so. Otherwise it keeps its reason (e.g. no offers yet)
+    inactiveReason: changes.isActive === false ? "manual" : current.inactive_reason === "no_offers" ? "no_offers" : "manual",
   };
+  // Active only with an offer
+  if (changes.isActive === true && current.status !== "active" && !current.has_offer) {
+    throw new AppError("BRANCH_NEEDS_OFFER", "This branch has no offer. Add an offer for it (or for all branches) and it becomes active by itself.");
+  }
   if (changes.categoryId && changes.categoryId !== current.category_id) {
     const partner = await findPartner(partnerId);
     if (!partner?.category_id) throw new AppError("PARTNER_NO_CATEGORY", "Set the partner's category first");
     await checkBranchCategory(partner.category_id, changes.categoryId, locale);
   }
+  if (changes.locationId && changes.locationId !== current.location_id) await checkLocation(changes.locationId);
   await updateBranch(id, values, userId);
+  await syncLiveStatus(partnerId);
   return getBranch(id, locale);
 }

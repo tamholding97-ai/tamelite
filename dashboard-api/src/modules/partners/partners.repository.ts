@@ -12,7 +12,7 @@ export interface PartnerRow {
   description_en: string;
   description_ar: string;
   status: "active" | "inactive";
-  code: string;
+  inactive_reason: "manual" | "no_branches" | null;
   from_application: boolean;
   offer_count: number;
   branch_count: number;
@@ -20,7 +20,7 @@ export interface PartnerRow {
   updated_at: Date;
 }
 
-const SELECT = `SELECT p.id, p.name_en, p.name_ar, p.category_id, p.phone, p.email, p.description_en, p.description_ar, p.status, p.code, p.created_at, p.updated_at,
+const SELECT = `SELECT p.id, p.name_en, p.name_ar, p.category_id, p.phone, p.email, p.description_en, p.description_ar, p.status, p.inactive_reason, p.created_at, p.updated_at,
                        EXISTS (SELECT 1 FROM partner_applications a WHERE a.partner_id = p.id AND a.status = 'approved') AS from_application,
                        (SELECT count(*)::int FROM offers o WHERE o.partner_id = p.id AND o.status = 'active') AS offer_count,
                        (SELECT count(*)::int FROM partner_branches b WHERE b.partner_id = p.id AND b.status = 'active') AS branch_count
@@ -44,8 +44,7 @@ export async function listPartners(filters: ListPartnersQuery, categoryIds: stri
   };
   if (filters.name) {
     const i = push(likePattern(filters.name));
-    const code = push(filters.name.trim());
-    where.push(`(p.name_en ILIKE $${i} OR p.name_ar ILIKE $${i} OR p.code = $${code})`);
+    where.push(`(p.name_en ILIKE $${i} OR p.name_ar ILIKE $${i})`);
   }
   if (filters.branch) {
     const i = push(likePattern(filters.branch));
@@ -112,8 +111,9 @@ export async function insertPartner(
   userId: string,
 ) {
   const row = await queryOne<{ id: string }>(
-    `INSERT INTO partners (name_en, name_ar, category_id, phone, email, status, created_by, updated_by, description_en, description_ar, joined_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9, CASE WHEN $6 = 'active' THEN now() END) RETURNING id`,
+    `INSERT INTO partners (name_en, name_ar, category_id, phone, email, status, created_by, updated_by, description_en, description_ar, joined_at, inactive_reason)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9, CASE WHEN $6 = 'active' THEN now() END, CASE WHEN $6 = 'active' THEN NULL ELSE 'no_branches' END)
+     RETURNING id`,
     [
       values.nameEn,
       values.nameAr,
@@ -138,6 +138,7 @@ const COLUMNS: Record<string, string> = {
   descriptionEn: "description_en",
   descriptionAr: "description_ar",
   status: "status",
+  inactiveReason: "inactive_reason",
 };
 
 /** Branches whose category isn't inside `categoryIds` (the partner's new category and everything under it) move to `categoryId`. */
@@ -160,4 +161,15 @@ export async function updatePartner(id: string, changes: Record<string, unknown>
   await db.query(`UPDATE partners SET ${sets.join(", ")}, updated_by = $2 WHERE id = $1`, values);
   // The first time it's active is when it joined ("new brands" in the app)
   await db.query(`UPDATE partners SET joined_at = now() WHERE id = $1 AND status = 'active' AND joined_at IS NULL`, [id]);
+}
+
+/**
+ * Branches follow their offers and partners their branches (the database's sync_live_status): a
+ * branch with no offer (active, in its dates, for it or all branches) becomes inactive, and active
+ * again when it gets one; a partner with no active branch likewise. Ones an admin made inactive stay
+ * so. One partner, or all of them (the daily job: offers start and end with the date).
+ */
+export async function syncLiveStatus(partnerId: string | null = null, q: Queryable = db) {
+  const row = await queryOne<{ branches_changed: number; partners_changed: number }>(`SELECT * FROM sync_live_status($1)`, [partnerId], q);
+  return { branches: row?.branches_changed ?? 0, partners: row?.partners_changed ?? 0 };
 }

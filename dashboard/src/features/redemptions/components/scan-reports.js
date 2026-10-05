@@ -151,7 +151,6 @@ export function PartnersReport({ dateFrom, dateTo }) {
                 <Link href={`/partners/${p.partner.id}`} className="text-ink hover:text-brand font-medium hover:underline">
                   {p.partner.name}
                 </Link>
-                {p.partner.code && <p className="text-muted font-mono text-[12px]">{p.partner.code}</p>}
               </Td>
               <Td className="text-end tabular-nums">{format.number(p.scans)}</Td>
               <Td className="text-end tabular-nums">{format.number(p.refused)}</Td>

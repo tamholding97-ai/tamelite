@@ -42,6 +42,8 @@ const fields = {
   // The partner's category (default) or a sub-category of it
   categoryId: z.string().uuid(),
   isActive: z.boolean(),
+  // The popular location it's in (a mall, an area...): optional; empty / null = none
+  locationId: z.preprocess((v) => (v === "" ? null : v), z.string().uuid().nullable()),
 };
 
 const bothOrNeither = (v: { latitude?: number | null; longitude?: number | null }) => (v.latitude == null) === (v.longitude == null);
@@ -57,6 +59,7 @@ export const createBranchBody = z
     openingHours: z.any().refine((v) => v !== undefined && v !== null, "Set the opening hours").pipe(openingHours),
     categoryId: z.string().uuid().optional(),
     isActive: z.boolean().default(true),
+    locationId: fields.locationId.default(null),
   })
   .refine(bothOrNeither, PIN_MESSAGE);
 

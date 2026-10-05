@@ -10,7 +10,7 @@ const state = globalThis as unknown as { membershipScheduler?: NodeJS.Timeout };
 async function runOnce() {
   try {
     const summary = await runMembershipJobs();
-    if (summary.movedToFree || summary.expired || summary.reminders.sent || summary.reminders.failed || summary.endedOffers) {
+    if (summary.movedToFree || summary.expired || summary.reminders.sent || summary.reminders.failed || summary.endedOffers || summary.liveStatus.branches || summary.liveStatus.partners || summary.endedPromotions) {
       console.info("[membership] job done", JSON.stringify(summary));
     }
   } catch (error) {

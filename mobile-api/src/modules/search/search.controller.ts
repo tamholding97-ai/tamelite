@@ -11,9 +11,7 @@ import {
   getRecentSearches,
   getSearchHome,
   getTrending,
-  search,
-  SEARCH_TYPES,
-  searchOneType,
+  searchBranches,
 } from "./search.service";
 
 const blankToUndefined = (v: unknown) => (v === "" || v === null ? undefined : v);
@@ -21,15 +19,11 @@ const flag = z.preprocess(blankToUndefined, z.enum(["true", "false", "1", "0"]).
 
 const searchQuery = z.object({
   q: z.string().trim().min(1, "Type something to search").max(80),
-  /** Per type (categories, partners, branches, offers) */
-  limit: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(20).default(5)),
   /** true: the member pressed search / tapped a suggestion (saved in recent searches) */
   save: flag,
-  /** Search one kind only: categories | subcategories | partners | branches | offers. Empty: everything. */
-  type: z.preprocess(blankToUndefined, z.enum(SEARCH_TYPES).optional()),
-  /** With `type`: pages (10 by default) */
+  /** Pages of 10 by default */
   page: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).default(1)),
-  pageSize: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(100).default(10)),
+  pageSize: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(50).default(10)),
 });
 const radiusQuery = z.object({
   radiusKm: z.preprocess(blankToUndefined, z.coerce.number().min(0.5).max(50).default(15)),
@@ -43,20 +37,17 @@ function location(req: Parameters<typeof parseQuery>[0]) {
   return near;
 }
 
-// GET /api/v1/search?q=&limit=&save=&lat=&lng=  (signed in)
-//   -> { query, total, categories: { total, items }, partners: {...}, branches: {...}, offers: {...} }
-// GET /api/v1/search?q=&type=branches&page=&pageSize=  (one kind only)
-//   -> { query, type, items, total, page, pageSize, hasMore }
-// One search over categories, partners, branches (names and addresses: malls, areas, hotels) and
-// offers (title, description, partner), best matches first. save=true when the member pressed search.
+// GET /api/v1/search?q=&page=&pageSize=&save=&lat=&lng=  (signed in)
+//   -> { query, items: [branch... + matchedBy, matchedText], total, page, pageSize, hasMore }
+// One search over everything (branch names and addresses, popular locations, partners, categories,
+// offers), answered as the branches it leads to, 10 per page, best matches first.
+// save=true when the member pressed search.
 export const searchAll = route(
   async ({ req, member, locale }) => {
-    const { q, limit, save, type, page, pageSize } = parseQuery(req, searchQuery);
-    const near = parseQuery(req, nearQuery);
-    if (type) return ok(await searchOneType(member.id, locale, q, type, page, pageSize, near, save));
-    return ok(await search(member.id, locale, q, limit, near, save));
+    const { q, save, page, pageSize } = parseQuery(req, searchQuery);
+    return ok(await searchBranches(member.id, locale, q, page, pageSize, parseQuery(req, nearQuery), save));
   },
-  { empty: { query: "", total: 0, categories: { total: 0, items: [] }, partners: { total: 0, items: [] }, branches: { total: 0, items: [] }, offers: { total: 0, items: [] } } },
+  { empty: { query: "", items: [], total: 0, page: 1, pageSize: 10, hasMore: false } },
 );
 
 // GET /api/v1/search/home?lat=&lng=  (signed in) -> { recentSearches, recentlyViewed, trending }

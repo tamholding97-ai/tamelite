@@ -245,3 +245,17 @@ export function findMemberPushDevices(memberId: string) {
     [memberId],
   );
 }
+
+/** Who an email copy goes to: the member (signed-in states only), the support address, and whether members may turn this type off. */
+export function findEmailTarget(notificationId: string, typeKey: NotificationTypeKey) {
+  return queryOne<{ email: string | null; name: string | null; status: string; support_email: string | null; can_turn_off: boolean }>(
+    `SELECT m.email, m.name, m.status, (SELECT email FROM support_contact WHERE id = 1) AS support_email,
+            COALESCE((SELECT t.member_can_turn_off FROM notification_types t WHERE t.key = $2), false) AS can_turn_off
+     FROM notifications n JOIN members m ON m.id = n.member_id WHERE n.id = $1`,
+    [notificationId, typeKey],
+  );
+}
+
+export async function setEmailResult(notificationId: string, status: "sent" | "failed" | "no_email" | "not_configured" | "skipped") {
+  await db.query(`UPDATE notifications SET email_status = $2, emailed_at = CASE WHEN $2 = 'sent' THEN now() END WHERE id = $1`, [notificationId, status]);
+}

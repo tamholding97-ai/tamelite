@@ -3,6 +3,7 @@ import { AppError } from "@/lib/errors";
 import { picturesFor } from "@/modules/attachments/attachments.service";
 import { categoryLookup } from "@/modules/categories/categories.service";
 import { listBranches, listOfferBranches, setOfferBranches } from "@/modules/partners/branches.repository";
+import { syncLiveStatus } from "@/modules/partners/partners.repository";
 import { isUuid } from "@/utils/validation";
 import {
   deactivateEndedOffers,
@@ -119,7 +120,10 @@ async function checkBranches(values: OfferValues, branchIds: string[], currentId
   for (const id of new Set(branchIds)) {
     const branch = branches.find((b) => b.id === id);
     if (!branch) throw new AppError("BRANCH_NOT_FOUND", "A chosen branch isn't one of this partner's");
-    if (branch.status !== "active" && !currentIds.includes(id)) throw new AppError("BRANCH_INACTIVE", "A chosen branch is inactive");
+    // A branch waiting for its first offer can be chosen (the offer makes it active); one an admin closed can't
+    if (branch.status !== "active" && branch.inactive_reason !== "no_offers" && !currentIds.includes(id)) {
+      throw new AppError("BRANCH_INACTIVE", "A chosen branch is inactive");
+    }
   }
 }
 
@@ -143,7 +147,8 @@ async function check(values: OfferValues, current?: OfferRow) {
   if (!current || current.partner_id !== values.partnerId) {
     const partner = await findPartnerState(values.partnerId);
     if (!partner) throw new AppError("PARTNER_NOT_FOUND", "Partner not found");
-    if (!partner.active) throw new AppError("PARTNER_INACTIVE", "This partner is inactive. Activate it first.");
+    // Inactive only because it has no active branch yet is fine: its offers are what make its branches (and it) active
+    if (!partner.active && partner.inactive_reason !== "no_branches") throw new AppError("PARTNER_INACTIVE", "This partner is inactive. Activate it first.");
     if (!partner.category_id) throw new AppError("PARTNER_NO_CATEGORY", "Set the partner's category first");
   }
 }
@@ -153,6 +158,8 @@ export async function addOffer(input: CreateOfferBody, userId: string, locale: L
   await checkBranches(input, input.branchIds, []);
   const id = await insertOffer(input, userId);
   if (!input.allBranches) await setOfferBranches(id, [...new Set(input.branchIds)]);
+  // Its branches (and partner) may become active with it
+  await syncLiveStatus(input.partnerId);
   return getOffer(id, locale);
 }
 
@@ -182,5 +189,8 @@ export async function editOffer(id: string, changes: UpdateOfferBody, userId: st
   await checkBranches(values, branchIds, values.partnerId === current.partner_id ? currentIds : []);
   await updateOffer(id, values, userId);
   await setOfferBranches(id, values.allBranches ? [] : [...new Set(branchIds)]);
+  // Branches follow their offers: on with one, off with none left (the old partner too, if it moved)
+  await syncLiveStatus(values.partnerId);
+  if (current.partner_id !== values.partnerId) await syncLiveStatus(current.partner_id);
   return getOffer(id, locale);
 }

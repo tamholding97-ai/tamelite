@@ -52,7 +52,7 @@ export function CardRequestDialog({ open, onClose, request = null }) {
     .object({
       name: nameField(t),
       email: emailField(t),
-      phone: phoneField(t),
+      phone: phoneField(t, { optional: true }),
       cardType: z.string().min(1, t("validation.required")),
       membershipPeriod: z.string(),
     })
@@ -104,7 +104,7 @@ export function CardRequestDialog({ open, onClose, request = null }) {
   };
 
   const onSubmit = (values) => {
-    const payload = { ...values, membershipPeriod: values.membershipPeriod || undefined };
+    const payload = { ...values, phone: values.phone.trim() || null, membershipPeriod: values.membershipPeriod || undefined };
     return mutation.mutate(request ? { id: request.id, ...payload } : payload, {
       onSuccess: (saved) => {
         toast.success(
@@ -155,7 +155,7 @@ export function CardRequestDialog({ open, onClose, request = null }) {
           />
         </Field>
         <Field
-          label={t("cardRequests.fields.phone")}
+          label={`${t("cardRequests.fields.phone")} (${t("cardRequests.fields.optional")})`}
           htmlFor="cr-phone"
           error={errors.phone?.message}
         >

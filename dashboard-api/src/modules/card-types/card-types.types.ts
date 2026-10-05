@@ -14,6 +14,7 @@ export interface CardTypeRow {
   is_popular: boolean;
   is_active: boolean;
   sort_order: number;
+  priority: number;
   member_count: number;
   request_count: number;
   active_count: number;
@@ -43,6 +44,8 @@ export interface CardType {
   isPopular: boolean;
   isActive: boolean;
   sortOrder: number;
+  /** Which card is higher: 1 = the lowest. Members can only upgrade to a higher one. */
+  priority: number;
   memberCount: number;
   requestCount: number;
 }

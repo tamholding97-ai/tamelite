@@ -47,7 +47,9 @@
       "partnerApplications": "Partner Applications",
       "trendingCategories": "Trending Categories",
       "redemptions": "Redemptions",
-      "redemptionRules": "Redemption Rules"
+      "redemptionRules": "Redemption Rules",
+      "partnerPromotions": "Partner Promotions",
+      "popularLocations": "Popular Locations"
     },
     "titles": {
       "overview": "Platform Overview"
@@ -253,12 +255,19 @@
     "BRANCH_CATEGORY_OUTSIDE_PARTNER": "A branch can only be in its partner's category or a sub-category of it.",
     "CATEGORY_IN_USE": "This category is assigned to active partners. Move them to another category first, then make it inactive.",
     "FILE_NOT_MENU": "Upload the menu as a PDF or a picture (JPG, PNG or WebP).",
-    "PARTNER_NEEDS_BRANCH": "Add at least one active branch first (the first branch makes a new partner active automatically).",
+    "PARTNER_NEEDS_BRANCH": "This partner has no active branch. A branch becomes active with its first offer, and then the partner does too.",
     "LAST_ACTIVE_BRANCH": "This is the partner's only active branch. Add another branch, or make the partner inactive first.",
     "REDEMPTION_NOT_FOUND": "This redemption doesn't exist.",
     "REDEMPTION_NOT_REDEEMED": "Only redeemed offers can be voided.",
     "PARTNER_USER_EMAIL_TAKEN": "Another partner app account uses this email.",
-    "PARTNER_USER_NOT_FOUND": "This account doesn't exist."
+    "PARTNER_USER_NOT_FOUND": "This account doesn't exist.",
+    "BRANCH_NEEDS_OFFER": "This branch has no offer. Add an offer for it (or for all branches) and it becomes active by itself.",
+    "PROMOTION_NOT_FOUND": "This promotion doesn't exist anymore.",
+    "PROMOTION_DATES_INVALID": "The end date can't be before the start date.",
+    "PROMOTION_ENDED": "The end date has passed. Choose a later end date to make it active.",
+    "LOCATION_NOT_FOUND": "This popular location doesn't exist anymore.",
+    "LOCATION_INACTIVE": "This popular location is inactive. Choose an active one.",
+    "LOCATION_ALREADY_EXISTS": "A popular location with this name already exists."
   },
   "overview": {
     "loadFailed": "Overview didn't load",
@@ -540,7 +549,8 @@
       "name": "Full name",
       "email": "Email",
       "phone": "Phone number",
-      "cardType": "Card type"
+      "cardType": "Card type",
+      "optional": "optional"
     },
     "add": {
       "title": "Add card request",
@@ -800,7 +810,8 @@
       "name": "Card type",
       "price": "Price",
       "members": "Members",
-      "status": "Status"
+      "status": "Status",
+      "priority": "Priority"
     },
     "fields": {
       "nameEn": "Name (English)",
@@ -812,7 +823,11 @@
       "taglineAr": "Short line (Arabic)",
       "icon": "Icon",
       "cardColor": "Card colour",
-      "isPopular": "Mark as Popular (shown on the plans page and in the app)"
+      "isPopular": "Mark as Popular (shown on the plans page and in the app)",
+      "priority": "Priority",
+      "priorityHint": "Which card is higher: 1 is the lowest. Members can only upgrade to a card with a higher priority. Changing it moves the cards in between by one.",
+      "priorityNew": "Highest",
+      "priorityInvalid": "Enter a whole number from 1 to 1000"
     },
     "add": {
       "title": "Add card type",
@@ -1422,8 +1437,7 @@
       "branches": "Branches",
       "category": "Category",
       "contact": "Contact",
-      "branchCount": "No. of branches",
-      "code": "Code"
+      "branchCount": "No. of branches"
     },
     "add": {
       "button": "Add partner",
@@ -1527,7 +1541,13 @@
       },
       "logo": "Logo",
       "logoHint": "Optional. Without one, the partner's logo is shown in the app.",
-      "partnerLogo": "Partner's logo (change)"
+      "partnerLogo": "Partner's logo (change)",
+      "noOffers": "No offer yet",
+      "needsOffer": "No offer: it becomes active by itself with its first offer",
+      "location": "Popular location",
+      "locationHint": "Optional: the mall, area or hotel this branch is in. Members searching for it find this branch.",
+      "noLocation": "None",
+      "locationInactive": "inactive"
     },
     "map": {
       "search": "Search",
@@ -1545,7 +1565,7 @@
       "outsideQatar": "This pin is outside Qatar. Check it isn't a mistake."
     },
     "filters": {
-      "name": "Name or code",
+      "name": "Name",
       "branch": "Branch or address",
       "any": "Any"
     },
@@ -1597,22 +1617,21 @@
       "tooLarge": "The file is too big. The limit is 10 MB."
     },
     "fromApplication": "From application",
-    "codeLabel": "Code",
     "setup": {
       "title": "This partner is inactive: members don't see it in the app yet",
-      "text": "Add its first branch and it becomes active automatically and shows in the app. A partner can't be active without an active branch.",
+      "text": "It becomes active by itself, and shows in the app, once a branch has an offer: a branch is active only while it has an offer, and a partner only while it has an active branch.",
       "steps": {
         "pictures": "Add the logo and cover picture (Edit)",
-        "branch": "Add the first branch (location and opening hours): the partner becomes active automatically",
+        "branch": "Add its branches (location and opening hours)",
         "menu": "Add the menu",
-        "offers": "After making it active, add its offers (Offers & Discounts)"
+        "offers": "Add an offer (Offers & Discounts): its branches and the partner become active automatically"
       },
       "required": "required",
       "recommended": "recommended",
       "activate": "Make active",
       "needsBranch": "Add an active branch first",
       "needsBranchShort": "needs an active branch first",
-      "newStartsInactive": "New partners start inactive. Save, then add the first branch: the partner becomes active automatically.",
+      "newStartsInactive": "New partners start inactive. Save, add its branches, then its offers: it becomes active automatically.",
       "optional": "optional",
       "activatedByBranch": "The partner is now active and shows in the app"
     },
@@ -1818,15 +1837,14 @@
     "approvedToast": "{name} approved: new partner created with code {code}. It stays inactive until you add its branches and offers.",
     "rejectedToast": "{name} rejected",
     "openPartner": "Open {name} in Partners",
-    "partnerCode": "Partner code",
     "partnerInactive": "Inactive: not in the app yet",
     "approvedTitle": "{name} approved",
-    "approvedText": "A new partner was created with code {code}. It's inactive, so it isn't in the app yet. Next:",
+    "approvedText": "A new partner was created. It's inactive, so it isn't in the app yet. Next:",
     "approvedSteps": {
       "pictures": "Add its logo and cover picture.",
-      "branch": "Add its first branch (location, phones, opening hours): the partner becomes active and shows in the app.",
-      "activate": "Check the partner page.",
-      "offers": "Add its offers."
+      "branch": "Add its branches (location, phones, opening hours).",
+      "activate": "Add its offers: a branch becomes active with its first offer, and the partner with its first active branch. Then it shows in the app.",
+      "offers": "Check the partner page."
     },
     "setUpPartner": "Set up the partner"
   },
@@ -2075,5 +2093,109 @@
     "inactiveType": "Inactive card type",
     "save": "Save",
     "saved": "Rule for {name} saved"
+  },
+  "promotions": {
+    "title": "Partner Promotions",
+    "description": "Pictures that promote a partner in the app. Each shows from its start date to its end date (both included); the day after the end it becomes inactive by itself.",
+    "add": "Add promotion",
+    "addTitle": "Add a partner promotion",
+    "editTitle": "Edit the promotion of {name}",
+    "added": "Promotion of {name} added",
+    "saved": "Promotion of {name} saved",
+    "activated": "Promotion of {name} is active again",
+    "deactivated": "Promotion of {name} made inactive",
+    "removed": "Promotion of {name} deleted",
+    "loadFailed": "Couldn't load the promotions",
+    "empty": "No promotions here",
+    "emptyHint": "Add a picture for an active partner, with the dates it shows in the app.",
+    "noPicture": "No picture: not shown in the app",
+    "notShown": "Not in the app: its partner is inactive or it has no picture",
+    "partnerInactive": "inactive",
+    "partnerInactiveHint": "Partner inactive: not shown in the app",
+    "endedHint": "Its end date has passed: edit it and choose a later end date",
+    "editLabel": "Edit the promotion of {name}",
+    "activateLabel": "Make the promotion of {name} active",
+    "deactivateLabel": "Make the promotion of {name} inactive",
+    "removeLabel": "Delete the promotion of {name}",
+    "columns": {
+      "picture": "Picture",
+      "partner": "Partner",
+      "status": "Status",
+      "startsOn": "Start date",
+      "endsOn": "End date",
+      "updated": "Last updated"
+    },
+    "states": {
+      "all": "All",
+      "live": "Live",
+      "scheduled": "Scheduled",
+      "ended": "Ended",
+      "inactive": "Inactive"
+    },
+    "stateHints": {
+      "live": "In the app now",
+      "scheduled": "Waiting for its start date",
+      "ended": "Its end date has passed",
+      "inactive": "Made inactive by an admin"
+    },
+    "fields": {
+      "picture": "Picture",
+      "pictureHint": "A wide picture (about 2:1) works best. JPG, PNG or WebP, up to 10 MB.",
+      "pictureRequired": "Choose a picture",
+      "partner": "Partner",
+      "partnerHint": "Only active partners.",
+      "choosePartner": "Choose a partner",
+      "startsOn": "Start date",
+      "startsOnHint": "Shown in the app from this day.",
+      "endsOn": "End date",
+      "endsOnHint": "Last day shown. The day after, it becomes inactive by itself.",
+      "endBeforeStart": "The end date can't be before the start date",
+      "isActive": "Active (shown in the app between its dates)"
+    },
+    "removeDialog": {
+      "title": "Delete the promotion of {name}?",
+      "body": "It stops showing in the app and leaves this list. It's kept in the database.",
+      "submit": "Delete"
+    }
+  },
+  "locations": {
+    "title": "Popular Locations",
+    "description": "Places members look for, such as malls, areas and hotels. Put branches in them from the branch form; searching a location's name in the app finds its branches.",
+    "add": "Add location",
+    "addTitle": "Add a popular location",
+    "editTitle": "Edit {name}",
+    "added": "{name} added",
+    "saved": "{name} saved",
+    "activated": "{name} is active again",
+    "deactivated": "{name} made inactive",
+    "removed": "{name} deleted",
+    "active": "Active",
+    "inactive": "Inactive",
+    "search": "Search by name",
+    "loadFailed": "Couldn't load the popular locations",
+    "empty": "No popular locations here",
+    "emptyHint": "Add places like malls, areas and hotels, then choose them in the branch form.",
+    "editLabel": "Edit {name}",
+    "activateLabel": "Make {name} active",
+    "deactivateLabel": "Make {name} inactive",
+    "removeLabel": "Delete {name}",
+    "columns": {
+      "name": "Name",
+      "branches": "Branches",
+      "status": "Status",
+      "updated": "Last updated"
+    },
+    "fields": {
+      "nameEn": "Name (English)",
+      "nameAr": "Name (Arabic)",
+      "picture": "Picture",
+      "pictureHint": "Optional.",
+      "isActive": "Active (shown in the app)"
+    },
+    "removeDialog": {
+      "title": "Delete {name}?",
+      "body": "{count, plural, =0 {No branch is in it.} one {# branch is in it: it keeps the link, but the location is no longer shown.} other {# branches are in it: they keep the link, but the location is no longer shown.}} It's kept in the database.",
+      "submit": "Delete"
+    }
   }
 }

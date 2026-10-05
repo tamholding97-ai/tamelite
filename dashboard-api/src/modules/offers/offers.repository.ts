@@ -95,7 +95,10 @@ export function findOffer(id: string, q: Queryable = db) {
 }
 
 export function findPartnerState(id: string) {
-  return queryOne<{ active: boolean; category_id: string | null }>(`SELECT status = 'active' AS active, category_id FROM partners WHERE id = $1`, [id]);
+  return queryOne<{ active: boolean; inactive_reason: string | null; category_id: string | null }>(
+    `SELECT status = 'active' AS active, inactive_reason, category_id FROM partners WHERE id = $1`,
+    [id],
+  );
 }
 
 /** Where each offer can be used: the category of each branch (or the partner), and whether it's open. */

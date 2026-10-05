@@ -58,3 +58,41 @@ export function recentlyViewedBranches(memberId: string, limit: number) {
     [memberId, limit],
   );
 }
+
+export type MatchKind = "branch" | "location" | "partner" | "category" | "offer";
+
+/**
+ * The global search: every open branch that something matching `pattern` leads to. A branch matches
+ * by its own name or address, its popular location (mall, area...), its partner's name, its category
+ * (or the one above it), or a live offer valid there (title or description). One row per branch and
+ * kind, with the texts that matched (to rank them). The caller keeps only branches the app shows.
+ */
+export function findBranchMatches(pattern: string) {
+  return queryRows<{ branch_id: string; kind: MatchKind; texts: string[] }>(
+    `WITH open AS (
+       SELECT b.id, b.partner_id, b.name_en, b.name_ar, b.address_en, b.address_ar, b.location_id, COALESCE(b.category_id, p.category_id) AS category_id,
+              p.name_en AS partner_en, p.name_ar AS partner_ar
+       FROM partner_branches b JOIN partners p ON p.id = b.partner_id
+       WHERE b.status = 'active' AND p.status = 'active'
+     )
+     SELECT id AS branch_id, 'branch' AS kind, ARRAY[name_en, name_ar, address_en, address_ar] AS texts FROM open
+     WHERE name_en ILIKE $1 OR name_ar ILIKE $1 OR address_en ILIKE $1 OR address_ar ILIKE $1
+     UNION ALL
+     SELECT o.id, 'location', ARRAY[l.name_en, l.name_ar] FROM open o JOIN popular_locations l ON l.id = o.location_id AND l.status = 'active'
+     WHERE l.name_en ILIKE $1 OR l.name_ar ILIKE $1
+     UNION ALL
+     SELECT id, 'partner', ARRAY[partner_en, partner_ar] FROM open WHERE partner_en ILIKE $1 OR partner_ar ILIKE $1
+     UNION ALL
+     SELECT o.id, 'category', ARRAY[c.name_en, c.name_ar] FROM open o
+     JOIN categories c ON (c.id = o.category_id OR c.id = (SELECT parent_id FROM categories WHERE id = o.category_id)) AND c.is_active
+     WHERE c.name_en ILIKE $1 OR c.name_ar ILIKE $1
+     UNION ALL
+     SELECT b.id, 'offer', array_agg(f.title_en) || array_agg(f.title_ar) FROM open b
+     JOIN offers f ON f.partner_id = b.partner_id AND f.status = 'active'
+       AND (f.valid_from IS NULL OR f.valid_from <= CURRENT_DATE) AND (f.valid_to IS NULL OR f.valid_to >= CURRENT_DATE)
+       AND (f.all_branches OR EXISTS (SELECT 1 FROM offer_branches ob WHERE ob.offer_id = f.id AND ob.branch_id = b.id))
+     WHERE f.title_en ILIKE $1 OR f.title_ar ILIKE $1 OR f.description_en ILIKE $1 OR f.description_ar ILIKE $1
+     GROUP BY b.id`,
+    [pattern],
+  );
+}

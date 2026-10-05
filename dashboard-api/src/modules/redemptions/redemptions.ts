@@ -44,7 +44,6 @@ interface Row {
   currency: string;
   partner_id: string;
   partner_name: string;
-  partner_code: string | null;
   branch_id: string | null;
   branch_name: string | null;
   latitude: string | null;
@@ -74,7 +73,7 @@ const SELECT = `
   SELECT r.id, r.status, r.member_id, COALESCE(m.name, r.member_name) AS member_name, COALESCE(m.card_number, r.card_number) AS card_number,
          r.card_type_key, m.email AS member_email, m.phone AS member_phone,
          r.offer_id, r.offer_title_en, r.offer_title_ar, r.original_price::text, r.offer_price::text, r.savings::text, r.currency,
-         r.partner_id, COALESCE(p.name_en, r.partner_name) AS partner_name, p.code AS partner_code,
+         r.partner_id, COALESCE(p.name_en, r.partner_name) AS partner_name,
          r.branch_id, COALESCE(b.name_en, r.branch_name) AS branch_name, r.latitude::text, r.longitude::text, r.distance_m,
          r.device_id, r.platform, r.app_version, r.ip, r.locale, r.idempotency_key, r.code_attempts,
          r.claimed_at, r.expires_at, r.last_attempt_at, r.redeemed_at, r.available_again_at, r.voided_at, u.name AS voided_by_name, r.void_reason,
@@ -106,7 +105,7 @@ function present(r: Row) {
     offerPrice: num(r.offer_price),
     savings: num(r.savings),
     currency: r.currency,
-    partner: { id: r.partner_id, name: r.partner_name, code: r.partner_code },
+    partner: { id: r.partner_id, name: r.partner_name },
     branch: r.branch_id ? { id: r.branch_id, name: r.branch_name } : null,
     /** Where the member's phone was (when the app sent it) and how far from the branch */
     location: r.latitude !== null && r.longitude !== null ? { latitude: Number(r.latitude), longitude: Number(r.longitude), distanceM: r.distance_m } : null,
@@ -270,12 +269,12 @@ export const byPartner = route(async ({ req }) => {
   const s = { where: [] as string[], values: [] as unknown[] };
   dateRangeFilter(s, `(x.at AT TIME ZONE 'Asia/Qatar')`, f.dateFrom, f.dateTo);
   const when = s.where.length ? `AND ${s.where.join(" AND ")}` : "";
-  const rows = await queryRows<{ id: string; name: string; code: string | null; scans: number; refused: number; redemptions: number; saved: string | null; staff: number; last_scan: Date | null }>(
+  const rows = await queryRows<{ id: string; name: string; scans: number; refused: number; redemptions: number; saved: string | null; staff: number; last_scan: Date | null }>(
     `WITH sc AS (SELECT x.partner_id, count(*)::int AS scans, count(*) FILTER (WHERE x.result <> 'ok')::int AS refused, max(x.at) AS last_scan
                  FROM (SELECT partner_id, result, scanned_at AS at FROM qr_scans) x WHERE true ${when} GROUP BY x.partner_id),
           rd AS (SELECT x.partner_id, count(*)::int AS redemptions, sum(x.savings) AS saved
                  FROM (SELECT partner_id, savings, redeemed_at AS at FROM offer_redemptions WHERE status = 'redeemed') x WHERE true ${when} GROUP BY x.partner_id)
-     SELECT p.id, p.name_en AS name, p.code, COALESCE(sc.scans, 0) AS scans, COALESCE(sc.refused, 0) AS refused, COALESCE(rd.redemptions, 0) AS redemptions,
+     SELECT p.id, p.name_en AS name, COALESCE(sc.scans, 0) AS scans, COALESCE(sc.refused, 0) AS refused, COALESCE(rd.redemptions, 0) AS redemptions,
             rd.saved::text AS saved, (SELECT count(*)::int FROM partner_users mu WHERE mu.partner_id = p.id AND mu.status = 'active') AS staff, sc.last_scan
      FROM partners p LEFT JOIN sc ON sc.partner_id = p.id LEFT JOIN rd ON rd.partner_id = p.id
      WHERE sc.partner_id IS NOT NULL OR rd.partner_id IS NOT NULL OR EXISTS (SELECT 1 FROM partner_users mu WHERE mu.partner_id = p.id)
@@ -283,7 +282,7 @@ export const byPartner = route(async ({ req }) => {
     s.values,
   );
   const items = rows.map((r) => ({
-    partner: { id: r.id, name: r.name, code: r.code },
+    partner: { id: r.id, name: r.name },
     scans: r.scans,
     /** Scans that didn't lead anywhere (expired, used, wrong partner...) */
     refused: r.refused,

@@ -34,10 +34,10 @@ async function present(rows: PartnerRow[], locale: Locale) {
     name: pick(row.name_en, row.name_ar, locale),
     nameEn: row.name_en,
     nameAr: row.name_ar,
-    /** Its own 4-digit code (given automatically, never reused) */
-    code: row.code,
     /** Made by approving a partner application */
     fromApplication: row.from_application,
+    /** Why it's inactive: "manual" (an admin), "no_branches" (automatic: active again with an active branch); null when active */
+    inactiveReason: row.status === "active" ? null : (row.inactive_reason ?? "manual"),
     /** Its main category ({ id, name, path, isShown }); null for partners from before categories moved here */
     category: categories.present(row.category_id),
     /** Every branch (active and inactive), in order, each with its category */
@@ -89,7 +89,8 @@ export async function getPartner(id: string, locale: Locale) {
   return (await present([row], locale))[0];
 }
 
-const needsBranch = () => new AppError("PARTNER_NEEDS_BRANCH", "Add at least one active branch before making this partner active");
+const needsBranch = () =>
+  new AppError("PARTNER_NEEDS_BRANCH", "This partner has no active branch. A branch becomes active with its first offer, and then the partner does too.");
 
 export async function addPartner(input: CreatePartnerBody, userId: string, locale: Locale) {
   // A new partner has no branches yet, so it starts inactive
@@ -107,7 +108,12 @@ export async function editPartner(id: string, changes: UpdatePartnerBody, userId
   const categories = newCategory ? await categoryLookup(locale) : null;
   if (newCategory) checkCategory(categories!, newCategory);
   const { isActive, ...fields } = changes;
-  await updatePartner(id, { ...fields, status: isActive === undefined ? undefined : isActive ? "active" : "inactive" }, userId);
+  // Made inactive by an admin: stays so (not switched back on by its branches)
+  await updatePartner(
+    id,
+    { ...fields, status: isActive === undefined ? undefined : isActive ? "active" : "inactive", inactiveReason: isActive === undefined ? undefined : isActive ? null : "manual" },
+    userId,
+  );
   // Branches follow: those outside the new category move into it (sub-categories inside it stay)
   if (newCategory) await moveBranchesInto(id, newCategory, categories!.subtree(newCategory));
   return getPartner(id, locale);

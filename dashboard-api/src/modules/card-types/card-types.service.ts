@@ -17,6 +17,7 @@ import {
   replacePrices,
   updateBenefit,
   updateCardType,
+  setPriority,
 } from "./card-types.repository";
 import type { Benefit, BenefitRow, CardType, CardTypeRow, PlanPrice, PriceRow, SubscriptionPlan } from "./card-types.types";
 import type { CreateBenefitBody, CreateCardTypeBody, UpdateBenefitBody, UpdateCardTypeBody } from "./card-types.validation";
@@ -64,6 +65,7 @@ export function presentCardType(row: CardTypeRow, locale: Locale, prices: PriceR
     isPopular: row.is_popular,
     isActive: row.is_active,
     sortOrder: row.sort_order,
+    priority: row.priority,
     memberCount: row.member_count,
     requestCount: row.request_count,
   };
@@ -155,7 +157,10 @@ export async function addCardType(input: CreateCardTypeBody, userId: string, loc
   await checkOffer(input.isFree, input.prices);
   try {
     const id = await withTransaction(async (tx) => {
-      const newId = await insertCardType({ ...input, key, price: input.isFree ? 0 : (input.prices[0]?.price ?? 0) }, tx);
+      const { priority, ...fields } = input;
+      // A new card type is the highest unless a priority is given (the ones from there up move up by one)
+      const newId = await insertCardType({ ...fields, key, price: input.isFree ? 0 : (input.prices[0]?.price ?? 0) }, tx);
+      if (priority !== undefined) await setPriority(newId, priority, tx);
       await replacePrices(key, input.isFree ? [] : input.prices, userId, tx);
       return newId;
     });
@@ -176,8 +181,9 @@ export async function editCardType(id: string, changes: UpdateCardTypeBody, user
     await checkOffer(isFree, prices);
   }
   await withTransaction(async (tx) => {
-    const { prices, ...fields } = changes;
+    const { prices, priority, ...fields } = changes;
     await updateCardType(id, fields, tx);
+    if (priority !== undefined && priority !== current.priority) await setPriority(id, priority, tx);
     if (isFree && !current.is_free) await replacePrices(current.key, [], userId, tx);
     else if (prices !== undefined && !isFree) await replacePrices(current.key, prices, userId, tx);
   });

@@ -8,7 +8,7 @@ import { getProfile } from "./profile.service";
 
 // The member's membership in the app:
 //   * choose: a paid card after sign-up (or after it ended / was cancelled), from today;
-//   * upgrade: a higher card type (e.g. Premium -> VIP): the full price of the new card, from today;
+//   * upgrade: a higher card type (a higher priority, set in Card Types; e.g. Premium -> VIP): the full price of the new card, from today;
 //     the days left on the old card are not carried over;
 //   * renew: their paid card again. While it runs: only in its last 15 days, once (the new period
 //     starts the day after it ends). After it ended: any time, from today;
@@ -62,18 +62,11 @@ async function endCurrentPeriod(memberId: string, note: string, q: Queryable) {
   );
 }
 
-/** A card type's level: its lowest monthly price (after discount) among the periods it's offered for. */
-async function monthlyPrice(cardType: string, q: Queryable) {
-  const row = await queryOne<{ monthly: string | null; free: boolean }>(
-    `SELECT t.is_free AS free,
-            (SELECT min(cp.price * (1 - cp.discount_percent / 100) / p.months) FROM card_type_prices cp JOIN periods p ON p.key = cp.period_key
-             WHERE cp.card_type_key = t.key AND cp.is_active AND p.months IS NOT NULL)::text AS monthly
-     FROM card_types t WHERE t.key = $1`,
-    [cardType],
-    q,
-  );
-  if (!row || row.free) return 0;
-  return Number(row.monthly ?? 0);
+/** A card type's level: its priority, set by the super admin (1 = the lowest; 0 = no card). */
+async function priorityOf(cardType: string | null, q: Queryable) {
+  if (!cardType) return 0;
+  const row = await queryOne<{ priority: number }>(`SELECT priority FROM card_types WHERE key = $1`, [cardType], q);
+  return row?.priority ?? 0;
 }
 
 /** The price to pay for a card and period (after its discount). */
@@ -190,7 +183,7 @@ export function upgradeMembership(memberId: string, cardType: string, period: Me
       throw error;
     });
     if (target.cardType === current.plan) throw new AppError("ALREADY_ON_THIS_CARD", "You already have this card");
-    const [from, to] = await Promise.all([current.plan ? monthlyPrice(current.plan, tx) : 0, monthlyPrice(target.cardType, tx)]);
+    const [from, to] = await Promise.all([priorityOf(current.plan, tx), priorityOf(target.cardType, tx)]);
     if (target.period === "none" || to <= from) {
       throw new AppError("NOT_AN_UPGRADE", "Choose a higher card than your current one. To go back to the Free card, cancel your membership.");
     }

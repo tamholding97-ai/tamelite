@@ -5,7 +5,9 @@ import { AppError } from "@/lib/errors";
 import { sendMail } from "@/lib/mailer";
 import { hitRateLimit } from "@/lib/rate-limit";
 import { ok, created } from "@/lib/response";
-import { parseBody, route } from "@/middleware/route";
+import { pageOf } from "@/lib/list-options";
+import { parseBody, parseQuery, route } from "@/middleware/route";
+import { pageQuery } from "@/modules/offers/offers.validation";
 import { accessView } from "@/modules/categories/categories.service";
 import { applicationReceivedEmail } from "./partner-applications.emails";
 
@@ -77,22 +79,23 @@ export const submit = route(async ({ req, member, locale }) => {
   return created({ id: row!.id, status: "pending", submittedAt: row!.created_at.toISOString() });
 });
 
-// GET /api/v1/partner-applications  (signed in) -> { items: [{ id, businessName, status, submittedAt, decidedAt }] }   the member's own
+// GET /api/v1/partner-applications?page=&pageSize=  (signed in)
+//   -> { items: [{ id, businessName, status, submittedAt, decidedAt }], total, page, pageSize, hasMore }   the member's own, the latest first
 export const mine = route(
-  async ({ member }) => {
+  async ({ req, member }) => {
+    const { page, pageSize } = parseQuery(req, pageQuery);
     const rows = await queryRows<{ id: string; business_name: string; status: string; created_at: Date; reviewed_at: Date | null }>(
       `SELECT id, business_name, status, created_at, reviewed_at FROM partner_applications WHERE member_id = $1 ORDER BY created_at DESC`,
       [member.id],
     );
-    return ok({
-      items: rows.map((r) => ({
-        id: r.id,
-        businessName: r.business_name,
-        status: r.status,
-        submittedAt: r.created_at.toISOString(),
-        decidedAt: r.reviewed_at?.toISOString() ?? null,
-      })),
-    });
+    const items = rows.map((r) => ({
+      id: r.id,
+      businessName: r.business_name,
+      status: r.status,
+      submittedAt: r.created_at.toISOString(),
+      decidedAt: r.reviewed_at?.toISOString() ?? null,
+    }));
+    return ok(pageOf(items, page, pageSize));
   },
-  { empty: { items: [] } },
+  { empty: { items: [], total: 0, page: 1, pageSize: 10, hasMore: false } },
 );
