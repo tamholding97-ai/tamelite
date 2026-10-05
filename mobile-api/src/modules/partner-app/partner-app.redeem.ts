@@ -8,6 +8,7 @@ import { pictureUrl } from "@/lib/flat";
 import { pageOf } from "@/lib/list-options";
 import { readQr } from "@/lib/qr";
 import { accessView } from "@/modules/categories/categories.service";
+import { memberPlan } from "@/modules/categories/categories.repository";
 import { listPartnerOffers } from "@/modules/offers/offers.repository";
 import { offerCards } from "@/modules/offers/offers.service";
 import type { PartnerUser } from "./partner-app.auth";
@@ -146,6 +147,9 @@ async function blockedReason(memberId: string, offerId: string, partnerUser: Par
   if (!live) return "offer_unavailable";
   const access = await accessView(memberId, locale);
   if (!branch.categoryId || access.isLocked(branch.categoryId)) return "offer_locked";
+  // The offer must be for the member's card type (an offer without card types is for every card)
+  const cards = await queryRows<{ card_type_key: string }>(`SELECT card_type_key FROM offer_card_prices WHERE offer_id = $1 AND is_active`, [offerId]);
+  if (cards.length > 0 && !cards.some((c) => c.card_type_key === access.plan)) return "offer_locked";
   const done = await queryOne<{ id: string }>(
     `SELECT id FROM offer_redemptions WHERE member_id = $1 AND offer_id = $2 AND status = 'redeemed' AND available_again_at > now() LIMIT 1`,
     [memberId, offerId],
@@ -313,12 +317,14 @@ const presentOffer = (o: Card) => ({
   title: o.title,
   image: pictureUrl(o.image),
   originalPrice: o.originalPrice,
+  /** The price for the scanned member's card type */
   offerPrice: o.offerPrice,
   savings: o.savings,
+  discountPercent: o.discountPercent,
   currency: o.currency,
   /** Can be redeemed now */
   canRedeem: !o.isLocked && !o.isRedeemed,
-  /** Not in the member's card type */
+  /** Not in the member's card type (its category, or the offer isn't for that card type) */
   isLocked: o.isLocked,
   /** Used already; `availableAgainAt` says when it can be used again */
   isRedeemed: o.isRedeemed,
@@ -405,12 +411,14 @@ export async function confirmRedeem(partnerUser: PartnerUser, scanId: string, of
            original_price, offer_price, savings, currency, partner_id, partner_name, branch_id, branch_name, locale,
            claimed_at, expires_at, redeemed_at, available_again_at, partner_user_id, scan_id)
          SELECT 'redeemed', 'card_qr', m.id, m.name, m.card_number, m.plan, o.id, o.title_en, o.title_ar,
-                o.original_price, o.offer_price, CASE WHEN o.original_price IS NOT NULL AND o.offer_price IS NOT NULL THEN o.original_price - o.offer_price END,
+                o.original_price, x.price, CASE WHEN o.original_price IS NOT NULL AND x.price IS NOT NULL THEN o.original_price - x.price END,
                 o.currency, p.id, p.name_en, $3, $4, $5, now(), now(), now(), redeem_available_again(m.plan, now()), $6, $7
          FROM members m, offers o JOIN partners p ON p.id = o.partner_id
+         -- The price for the member's card type (the offer's one price when it has none per card)
+         CROSS JOIN LATERAL (SELECT COALESCE((SELECT c.offer_price FROM offer_card_prices c WHERE c.offer_id = o.id AND c.card_type_key = $8 AND c.is_active), o.offer_price) AS price) x
          WHERE m.id = $1 AND o.id = $2
          RETURNING id`,
-        [memberId, offerId_, branch.id, branch.name, locale, partnerUser.id, scanId],
+        [memberId, offerId_, branch.id, branch.name, locale, partnerUser.id, scanId, await memberPlan(memberId)],
       );
       id = rows[0].id;
     }

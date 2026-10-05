@@ -189,7 +189,7 @@
     "MEMBER_NOT_FOUND": "This member doesn't exist.",
     "ROUTE_NOT_FOUND": "This request isn’t supported.",
     "DATABASE_UNAVAILABLE": "The server can’t reach its database. Try again in a moment.",
-    "CARD_TYPE_NOT_FOUND": "This card type doesn't exist.",
+    "CARD_TYPE_NOT_FOUND": "A chosen card type doesn't exist or is inactive.",
     "CARD_TYPE_ALREADY_EXISTS": "A card type with this name already exists.",
     "CARD_TYPE_IN_USE": "This card type is in use. Deactivate it instead of deleting it.",
     "MEMBER_SUSPENDED": "This member is suspended. Reactivate them before approving a card.",
@@ -267,7 +267,10 @@
     "PROMOTION_ENDED": "The end date has passed. Choose a later end date to make it active.",
     "LOCATION_NOT_FOUND": "This popular location doesn't exist anymore.",
     "LOCATION_INACTIVE": "This popular location is inactive. Choose an active one.",
-    "LOCATION_ALREADY_EXISTS": "A popular location with this name already exists."
+    "LOCATION_ALREADY_EXISTS": "A popular location with this name already exists.",
+    "CARD_TYPES_ORDER_INVALID": "The list changed meanwhile. Reload the page and try again.",
+    "OFFER_CARD_TYPES_REQUIRED": "Choose at least one card type for this offer.",
+    "OFFER_CARD_PRICE_REQUIRED": "Give the discount for each card type that's ticked."
   },
   "overview": {
     "loadFailed": "Overview didn't load",
@@ -825,8 +828,8 @@
       "cardColor": "Card colour",
       "isPopular": "Mark as Popular (shown on the plans page and in the app)",
       "priority": "Priority",
-      "priorityHint": "Which card is higher: 1 is the lowest. Members can only upgrade to a card with a higher priority. Changing it moves the cards in between by one.",
-      "priorityNew": "Highest",
+      "priorityHint": "Which card is higher: 1 is the highest (top of the list). Members can only upgrade to a card higher up. You can also drag the cards or use the arrows in the list.",
+      "priorityNew": "Last",
       "priorityInvalid": "Enter a whole number from 1 to 1000"
     },
     "add": {
@@ -879,7 +882,11 @@
       "hint": "The card's front and back as members see them when they haven't put their own photo. Card shape (85.6 × 54 mm): at least 1083 × 709 px.",
       "front": "Front",
       "back": "Back"
-    }
+    },
+    "orderSaved": "Order saved: the priorities follow it",
+    "dragLabel": "Drag {name} to change its priority",
+    "moveUp": "Move {name} up (higher priority)",
+    "moveDown": "Move {name} down (lower priority)"
   },
   "membership": {
     "periods": {
@@ -1787,6 +1794,27 @@
     "endedChangeDate": "This offer has ended. Set a new end date and tick Active to show it again.",
     "filters": {
       "title": "Offer or partner"
+    },
+    "cardPrices": {
+      "cardType": "Card type",
+      "offered": "Offered",
+      "offeredLabel": "Offer it to {card} members",
+      "discountAs": "Discount as",
+      "discountAsLabel": "How the discount for {card} is given",
+      "percent": "Discount %",
+      "price": "Discounted price",
+      "value": "Value",
+      "percentLabel": "Discount % for {card}",
+      "priceLabel": "Discounted price for {card}",
+      "pays": "Member pays",
+      "inactive": "inactive",
+      "originalHint": "Optional. Empty: an offer without prices (e.g. Buy 1 get 1).",
+      "hint": "Each card type can get its own discount: a percent of the original price, or the price to pay. Card types not ticked see the offer locked, with the cards that have it.",
+      "hintNoPrice": "Tick the card types this offer is for. The others see it locked, with the cards that have it. Add an original price to give each card its own discount.",
+      "needOne": "Tick at least one card type",
+      "valueRequired": "Give the discount for {card}",
+      "percentInvalid": "{card}: the discount must be from 0 to 100%",
+      "priceInvalid": "{card}: the price must be a number, at most the original price"
     }
   },
   "partnerApplications": {

@@ -6,6 +6,7 @@ import { dealValue, recommendScore, relativePopularity } from "@/lib/recommend";
 import { isOpenNow, presentHours } from "@/lib/opening-hours";
 import { popularity, recordOpen, recordSearch } from "@/lib/popularity";
 import { accessView, categoryRef } from "@/modules/categories/categories.service";
+import { listOfferCardPrices, priceForMember } from "./offer-card-prices";
 import {
   findOffer,
   likeOffer,
@@ -104,7 +105,7 @@ async function isVisible(row: OfferRow | null, access: Access): Promise<boolean>
 }
 
 async function present(rows: OfferRow[], access: Access, locale: Locale, near: Near, detail = false, branchId: string | null = null) {
-  const [offerPictures, partnerPictures, allBranchRows, redemptions] = await Promise.all([
+  const [offerPictures, partnerPictures, allBranchRows, redemptions, cardPrices] = await Promise.all([
     picturesFor(
       "offer",
       rows.map((r) => r.id),
@@ -115,6 +116,7 @@ async function present(rows: OfferRow[], access: Access, locale: Locale, near: N
       access.memberId,
       rows.map((r) => r.id),
     ),
+    listOfferCardPrices(rows.map((r) => r.id)),
   ]);
   const redeemed = new Map(redemptions.map((r) => [r.offer_id, r]));
   // Only branches in a shown category reach the app
@@ -122,7 +124,9 @@ async function present(rows: OfferRow[], access: Access, locale: Locale, near: N
   const branchLogos = await picturesFor("branch", [...new Set(branchRows.map((b) => b.id))]);
   return rows.map((row) => {
     const original = money(row.original_price);
-    const price = money(row.offer_price);
+    // The price for the member's own card (an offer can price each card type differently)
+    const forMember = priceForMember(cardPrices, row.id, access.plan, money(row.offer_price), locale);
+    const price = forMember.offerPrice;
     const pictures = offerPictures.get(row.id)!;
     const branches = presentBranches(
       branchRows.filter((b) => b.offer_id === row.id),
@@ -135,6 +139,9 @@ async function present(rows: OfferRow[], access: Access, locale: Locale, near: N
     );
     // Its category here: the shown branch's (a sub-category, or the partner's), else the partner's
     const categoryId = branches[0] ? branchRows.find((b) => b.id === branches[0].id)!.category_id! : row.partner_category_id;
+    // Locked: the member's card doesn't open the category, or the offer isn't for their card type
+    const locked = (categoryId ? access.isLocked(categoryId) : true) || !forMember.included;
+    const unlockWith = (categoryId ? access.availableOn(categoryId) : []).filter((c) => !forMember.keys || forMember.keys.includes(c.key));
     const card = {
       id: row.id,
       title: pick(row.title_en, row.title_ar, locale),
@@ -156,9 +163,12 @@ async function present(rows: OfferRow[], access: Access, locale: Locale, near: N
       /** The category of the branch shown (or the partner's): { id, name, icon, iconSvg } */
       category: categoryRef(access, categoryId),
       originalPrice: original,
+      /** What the member pays with their card (when it isn't included: the best price, with isLocked) */
       offerPrice: price,
       /** "Save QR 139": original − offer price (null without prices) */
       savings: original !== null && price !== null ? Math.round((original - price) * 100) / 100 : null,
+      /** The discount for the member's card, in % (null without prices) */
+      discountPercent: forMember.discountPercent ?? (original && price !== null ? Math.round((1 - price / original) * 10000) / 100 : null),
       currency: row.currency,
       validTo: row.valid_to,
       /** The offer's picture (the partner's cover when the offer has none), or null */
@@ -167,15 +177,15 @@ async function present(rows: OfferRow[], access: Access, locale: Locale, near: N
       isLiked: row.is_liked,
       /** Its category isn't in the member's plan (e.g. a Free member, or a plan that doesn't include it):
        * show "Unlock Offer", which leads to the plans in `availableOn` */
-      isLocked: categoryId ? access.isLocked(categoryId) : true,
-      availableOn: categoryId ? access.availableOn(categoryId) : [],
+      isLocked: locked,
+      availableOn: unlockWith,
       /** The member redeemed it in the last month: show "Redeemed" and "Available again on {availableAgainAt}" */
       isRedeemed: redeemed.has(row.id),
       redeemedAt: redeemed.get(row.id)?.redeemed_at.toISOString() ?? null,
       /** When it can be redeemed again (one month after redeeming); null when it can be redeemed now */
       availableAgainAt: redeemed.get(row.id)?.available_again_at.toISOString() ?? null,
       /** Show the "Redeem Offer" button: not locked by the plan and not redeemed in the last month */
-      canRedeem: !(categoryId ? access.isLocked(categoryId) : true) && !redeemed.has(row.id),
+      canRedeem: !locked && !redeemed.has(row.id),
     };
     if (!detail) return card;
     // Details: `branches` holds every branch and its first one is the one shown, so no separate `branch`
@@ -186,6 +196,8 @@ async function present(rows: OfferRow[], access: Access, locale: Locale, near: N
       /** "Details & Exclusions": the terms, one point each (show as a bulleted list); [] when none */
       terms: locale === "ar" && row.terms_ar.length ? row.terms_ar : row.terms_en,
       validFrom: row.valid_from,
+      /** The price for each card type it's for, the highest card first ("VIP pays QAR 50"); isYours = the member's card */
+      cardPrices: forMember.cards,
       categoryPath: categoryId && access.byId.get(categoryId) ? access.pathOf(access.byId.get(categoryId)!) : [],
       /** menu: the partner's menu file ({ type: "pdf" | "image", url }) or null */
       partner: { ...card.partner, phone: row.partner_phone, email: row.partner_email, menu: partnerPictures.get(row.partner_id)?.menu ?? null },

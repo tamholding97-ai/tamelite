@@ -1822,9 +1822,9 @@ describe("subscription plans", () => {
       assert.ok("frontImageUrl" in plan && "backImageUrl" in plan, plan.key);
       assert.ok(Number.isInteger(plan.priority) && plan.priority > 0, plan.key);
     }
-    // Which card is higher: the super admin's priority (1 = the lowest)
+    // Which card is higher: the super admin's priority (1 = the highest)
     const byKey = Object.fromEntries(res.body.data.map((p) => [p.key, p.priority]));
-    assert.ok(byKey.free < byKey.premium && byKey.premium < byKey.vip, JSON.stringify(byKey));
+    assert.ok(byKey.vip < byKey.premium && byKey.premium < byKey.free, JSON.stringify(byKey));
     const premium = res.body.data.find((p) => p.key === "premium");
     const year = premium.prices.find((p) => p.periodKey === "1_year");
     assert.equal(year.months, 12);
@@ -2488,8 +2488,9 @@ describe("cancel and upgrade the membership", { skip: !DATABASE_URL && "set TEST
       );
       return key;
     };
-    const silver = await card("Silver", 50);
+    // Priority: 1 = the highest; each new card type goes last, so Gold (added first) is above Silver
     const gold = await card("Gold", 120);
+    const silver = await card("Silver", 50);
     try {
       expectError(await call("POST", "/api/v1/profile/membership/cancel", { token, body: { confirm: true } }), 400, "NO_MEMBERSHIP_TO_CANCEL");
       await call("POST", "/api/v1/profile/membership", { token, body: { cardType: gold, membershipPeriod: "1_month" } });
@@ -2707,6 +2708,43 @@ describe("partner promotions", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" 
     } finally {
       await sql(`UPDATE partners SET status = 'inactive' WHERE id = $1`, [partner]);
       await sql(`UPDATE partner_promotions SET status = 'removed' WHERE partner_id = $1`, [partner]);
+    }
+  });
+});
+
+describe("offer prices per card type", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, () => {
+  test("a member sees the price for their own card; a card the offer isn't for sees it locked", async () => {
+    const m = await registerMember({ phone: null });
+    const token = m.auth.accessToken;
+    const stamp = unique();
+    const one = async (text, values) => (await sql(text, values))[0].id;
+    // A category open to every card type (no plan limits)
+    const category = await one(`INSERT INTO categories (name_en, name_ar) VALUES ($1, $1) RETURNING id`, [`Pricecat ${stamp}`]);
+    const partner = await one(`INSERT INTO partners (name_en, name_ar, category_id) VALUES ($1, $1, $2) RETURNING id`, [`Priced ${stamp}`, category]);
+    await sql(`INSERT INTO partner_branches (partner_id, name_en, name_ar) VALUES ($1, 'Main', 'Main')`, [partner]);
+    const [{ plan }] = await sql(`SELECT plan FROM members WHERE id = $1`, [m.auth.member.id]);
+    const offer = async (title, prices) => {
+      const id = await one(`INSERT INTO offers (partner_id, title_en, title_ar, original_price, offer_price) VALUES ($1, $2, $2, 100, 40) RETURNING id`, [partner, title]);
+      for (const [key, price, percent] of prices) {
+        await sql(`INSERT INTO offer_card_prices (offer_id, card_type_key, discount_kind, discount_percent, offer_price) VALUES ($1, $2, 'percent', $3, $4)`, [id, key, percent, price]);
+      }
+      return id;
+    };
+    const forMine = await offer(`Mine ${stamp}`, [[plan, 80, 20], ["vip", 40, 60]]);
+    const notMine = await offer(`Others ${stamp}`, [["vip", 40, 60]]);
+    try {
+      const mine = (await call("GET", `/api/v1/offers/${forMine}`, { token })).body.data;
+      assert.deepEqual([mine.offerPrice, mine.savings, mine.discountPercent, mine.isLocked, mine.canRedeem], [80, 20, 20, false, true]);
+      assert.deepEqual(mine.cardPrices.map((c) => [c.cardType, c.offerPrice, c.isYours]).find((c) => c[0] === plan), [plan, 80, true]);
+      assert.ok(mine.cardPrices.some((c) => c.cardType === "vip" && c.offerPrice === 40 && !c.isYours));
+      const other = (await call("GET", `/api/v1/offers/${notMine}`, { token })).body.data;
+      assert.deepEqual([other.isLocked, other.canRedeem, other.offerPrice], [true, false, 40], "locked; shows the best price");
+      assert.ok(other.availableOn.every((p) => p.key === "vip") && other.availableOn.length === 1, JSON.stringify(other.availableOn));
+      // In lists too (flat items carry the discount)
+      const listed = (await call("GET", `/api/v1/partners/${partner}/offers`, { token })).body.data.items;
+      assert.equal(listed.find((o) => o.id === forMine).offerPrice, 80);
+    } finally {
+      await sql(`UPDATE partners SET status = 'inactive' WHERE id = $1`, [partner]);
     }
   });
 });

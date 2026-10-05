@@ -44,7 +44,7 @@ export interface CardType {
   isPopular: boolean;
   isActive: boolean;
   sortOrder: number;
-  /** Which card is higher: 1 = the lowest. Members can only upgrade to a higher one. */
+  /** Which card is higher: 1 = the highest (top of the list). Members upgrade towards 1. */
   priority: number;
   memberCount: number;
   requestCount: number;

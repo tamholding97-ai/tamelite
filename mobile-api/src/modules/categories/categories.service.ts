@@ -82,7 +82,8 @@ export async function accessView(memberId: string, locale: Locale) {
     const parent = row.parent_id ? byId.get(row.parent_id) : undefined;
     return [...(parent ? pathOf(parent) : []), nameOf(row)];
   };
-  return { memberId, byId, shown, visible, childrenOf, subtree, isLocked, availableOn, nameOf, pathOf };
+  /** `plan`: the member's card type now (Free when their membership expired), or null */
+  return { memberId, plan, byId, shown, visible, childrenOf, subtree, isLocked, availableOn, nameOf, pathOf };
 }
 
 type Access = Awaited<ReturnType<typeof accessView>>;

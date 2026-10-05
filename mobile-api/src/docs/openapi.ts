@@ -406,8 +406,9 @@ const FLAT_OFFER = {
     logo: { type: "string", nullable: true },
     image: { type: "string", nullable: true },
     originalPrice: { type: "number", nullable: true, example: 79 },
-    offerPrice: { type: "number", nullable: true, example: 49 },
+    offerPrice: { type: "number", nullable: true, example: 49, description: "The price for the member's card type" },
     savings: { type: "number", nullable: true, example: 30 },
+    discountPercent: { type: "number", nullable: true, example: 37.97, description: "The discount for the member's card, in %" },
     currency: { type: "string", example: "QAR" },
     distanceKm: { type: "number", nullable: true },
     isLiked: { type: "boolean" },
@@ -890,8 +891,28 @@ export const openApiSpec = {
             description: "The category of the branch shown (the partner's category or a sub-category of it). An offer is listed in the categories of the branches it's valid at.",
           },
           originalPrice: { type: "number", nullable: true, example: 199 },
-          offerPrice: { type: "number", nullable: true, example: 60 },
+          offerPrice: {
+            type: "number",
+            nullable: true,
+            example: 60,
+            description: "What the member pays with their own card type (each card type can have its own price). When the offer isn't for their card: the best price, with isLocked = true.",
+          },
           savings: { type: "number", nullable: true, example: 139, description: "\"Save QR 139\" (null when the offer has no prices)" },
+          discountPercent: { type: "number", nullable: true, example: 69.85, description: "The discount for the member's card, in %" },
+          cardPrices: {
+            type: "array",
+            description: "Offer details only: the price for each card type it's for, the highest card first (\"VIP pays QAR 50\"). A card type not listed sees the offer locked.",
+            items: {
+              type: "object",
+              properties: {
+                cardType: { type: "string", example: "vip" },
+                cardTypeName: { type: "string", example: "VIP" },
+                offerPrice: { type: "number", nullable: true, example: 50 },
+                discountPercent: { type: "number", nullable: true, example: 50 },
+                isYours: { type: "boolean", description: "The member's own card type" },
+              },
+            },
+          },
           currency: { type: "string", example: "QAR" },
           validTo: { type: "string", format: "date", nullable: true, description: "Last day (server date)" },
           image: { allOf: [{ $ref: "#/components/schemas/Picture" }], nullable: true, description: "The offer's picture (or its partner's cover)" },
@@ -3329,7 +3350,7 @@ export const openApiSpec = {
                   icon: { type: "string", example: "⭐", description: "An emoji" },
                   cardColor: { type: "string", example: "#11718C" },
                   isPopular: { type: "boolean" },
-                  priority: { type: "integer", example: 2, description: "Which card is higher (1 = the lowest; set by the super admin). Offer upgrades only to cards with a higher priority than the member's." },
+                  priority: { type: "integer", example: 2, description: "Which card is higher (1 = the highest, set by the super admin). Offer upgrades only to cards with a smaller number than the member's." },
                   fromPrice: { type: "number", example: 99, description: "Lowest price to pay across its periods, QAR" },
                   prices: {
                     type: "array",
@@ -3854,7 +3875,7 @@ export const openApiSpec = {
         tags: ["Profile"],
         summary: "Upgrade the membership",
         description:
-          "A higher card type (e.g. Premium -> VIP; higher = a higher `priority` in GET /subscription-plans), starting **today** for the chosen period " +
+          "A higher card type (e.g. Premium -> VIP; higher = a smaller `priority` number in GET /subscription-plans, 1 = the top card), starting **today** for the chosen period " +
           "(`membershipPeriod`, one of the card's `periods[].key`; without it, the same period as now when the new card offers it). " +
           "The current membership ends today, kept with the note \"Upgraded by the member from Premium to VIP\". A lower card is " +
           "`NOT_AN_UPGRADE` (to go back to Free, cancel). The member pays the **full price** of the new card; the days left on the " +

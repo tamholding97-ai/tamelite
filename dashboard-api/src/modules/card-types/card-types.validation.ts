@@ -48,7 +48,7 @@ export const createCardTypeBody = z.object({
   isPopular: z.boolean().default(false),
   isActive: z.boolean().default(true),
   sortOrder: z.coerce.number().int().min(0).max(10_000).optional(),
-  // Which card is higher (1 = the lowest); default: above every other card type
+  // Which card is higher (1 = the highest, at the top); default: the last (the lowest)
   priority: z.coerce.number().int().min(1).max(1_000).optional(),
 });
 
@@ -102,3 +102,6 @@ export type CreateCardTypeBody = z.infer<typeof createCardTypeBody>;
 export type UpdateCardTypeBody = z.infer<typeof updateCardTypeBody>;
 export type CreateBenefitBody = z.infer<typeof createBenefitBody>;
 export type UpdateBenefitBody = z.infer<typeof updateBenefitBody>;
+
+// Drag and drop / up and down: every active card type, top (priority 1) first
+export const reorderCardTypesBody = z.object({ ids: z.array(z.string().uuid()).min(1).max(200) });

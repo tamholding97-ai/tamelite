@@ -62,11 +62,11 @@ async function endCurrentPeriod(memberId: string, note: string, q: Queryable) {
   );
 }
 
-/** A card type's level: its priority, set by the super admin (1 = the lowest; 0 = no card). */
+/** A card type's place: its priority, set by the super admin (1 = the highest; no card = below every card). */
 async function priorityOf(cardType: string | null, q: Queryable) {
-  if (!cardType) return 0;
+  if (!cardType) return Infinity;
   const row = await queryOne<{ priority: number }>(`SELECT priority FROM card_types WHERE key = $1`, [cardType], q);
-  return row?.priority ?? 0;
+  return row?.priority ?? Infinity;
 }
 
 /** The price to pay for a card and period (after its discount). */
@@ -184,7 +184,8 @@ export function upgradeMembership(memberId: string, cardType: string, period: Me
     });
     if (target.cardType === current.plan) throw new AppError("ALREADY_ON_THIS_CARD", "You already have this card");
     const [from, to] = await Promise.all([priorityOf(current.plan, tx), priorityOf(target.cardType, tx)]);
-    if (target.period === "none" || to <= from) {
+    // Higher = a smaller priority number (1 is the top card)
+    if (target.period === "none" || to >= from) {
       throw new AppError("NOT_AN_UPGRADE", "Choose a higher card than your current one. To go back to the Free card, cancel your membership.");
     }
     const names = await queryOne<{ name: string }>(`SELECT name_en AS name FROM card_types WHERE key = $1`, [target.cardType], tx);

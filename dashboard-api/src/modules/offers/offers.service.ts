@@ -19,6 +19,7 @@ import {
   type OfferValues,
 } from "./offers.repository";
 import type { CreateOfferBody, ListOffersQuery, UpdateOfferBody } from "./offers.validation";
+import { allCardTypesAt, bestPrice, listCardPrices, presentCardPrices, repriceCardPrices, resolveCardPrices, saveCardPrices, type CardPriceInput } from "./offers.card-prices";
 
 // Offers: one partner; valid at all its branches or the chosen ones. An offer is in the categories of
 // those branches (each branch has the partner's category or a sub-category of it; the partner's when
@@ -32,11 +33,12 @@ const money = (v: string | null) => (v === null ? null : Number(v));
 
 async function present(rows: OfferRow[], locale: Locale) {
   const ids = rows.map((r) => r.id);
-  const [categories, pictures, chosen, places] = await Promise.all([
+  const [categories, pictures, chosen, places, cardPrices] = await Promise.all([
     categoryLookup(locale),
     picturesFor("offer", ids),
     listOfferBranches(ids),
     listOfferPlaces(ids),
+    listCardPrices(ids),
   ]);
   return rows.map((row) => {
     const own = places.filter((p) => p.offer_id === row.id);
@@ -61,7 +63,10 @@ async function present(rows: OfferRow[], locale: Locale) {
       /** The categories it's in (from its branches, or the partner): [{ id, name, path, isShown }] */
       categories: offerCategories,
       originalPrice: original,
+      /** The best (lowest) price among its card types */
       offerPrice: price,
+      /** The card types it's for, the highest first: [{ cardType: { key, name, isActive }, discountKind, discountPercent, offerPrice, savings }] */
+      cardPrices: presentCardPrices(cardPrices, row.id, original, locale),
       /** original − offer price ("Save QR 139") */
       savings: original !== null && price !== null ? Math.round((original - price) * 100) / 100 : null,
       currency: row.currency,
@@ -153,10 +158,20 @@ async function check(values: OfferValues, current?: OfferRow) {
   }
 }
 
+/** The older single price: both prices or neither. */
+function checkSinglePrice(originalPrice: number | null, offerPrice: number | null) {
+  if ((originalPrice === null) !== (offerPrice === null)) throw new AppError("OFFER_PRICES_BOTH", "Give both prices, or neither");
+}
+
 export async function addOffer(input: CreateOfferBody, userId: string, locale: Locale) {
-  await check(input);
-  await checkBranches(input, input.branchIds, []);
-  const id = await insertOffer(input, userId);
+  // Its card types: as given, else every active card type at the one offer price
+  if (!input.cardPrices) checkSinglePrice(input.originalPrice, input.offerPrice);
+  const prices = await resolveCardPrices(input.cardPrices ?? (await allCardTypesAt(input.offerPrice)), input.originalPrice);
+  const values = { ...input, offerPrice: bestPrice(prices) };
+  await check(values);
+  await checkBranches(values, input.branchIds, []);
+  const id = await insertOffer(values, userId);
+  await saveCardPrices(id, prices);
   if (!input.allBranches) await setOfferBranches(id, [...new Set(input.branchIds)]);
   // Its branches (and partner) may become active with it
   await syncLiveStatus(input.partnerId);
@@ -182,12 +197,29 @@ export async function editOffer(id: string, changes: UpdateOfferBody, userId: st
     isActive: changes.isActive ?? current.status === "active",
     allBranches: changes.allBranches ?? current.all_branches,
   };
+  // Its card types: as given; or (the older form) all of them at a new single price; or the same ones
+  // as now, priced again against the original price
+  const existing = await listCardPrices([id]);
+  const existingKeys = existing.map((r) => r.card_type_key);
+  let cardInput: CardPriceInput[];
+  if (changes.cardPrices) cardInput = changes.cardPrices;
+  else {
+    checkSinglePrice(values.originalPrice, values.offerPrice);
+    if (changes.offerPrice !== undefined) {
+      cardInput = existingKeys.length ? existingKeys.map((key) => ({ cardType: key, discountKind: "price", offerPrice: changes.offerPrice })) : await allCardTypesAt(changes.offerPrice);
+    } else {
+      cardInput = existing.length ? repriceCardPrices(existing, id, values.originalPrice) : await allCardTypesAt(values.offerPrice);
+    }
+  }
+  const prices = await resolveCardPrices(cardInput, values.originalPrice, existingKeys);
+  values.offerPrice = bestPrice(prices);
   await check(values, current);
   const currentIds = current.all_branches ? [] : (await listOfferBranches([id])).map((b) => b.branch_id);
   // Another partner: the old branches don't apply, so new ones must be chosen (or all branches)
   const branchIds = changes.branchIds ?? (values.partnerId === current.partner_id ? currentIds : []);
   await checkBranches(values, branchIds, values.partnerId === current.partner_id ? currentIds : []);
   await updateOffer(id, values, userId);
+  await saveCardPrices(id, prices);
   await setOfferBranches(id, values.allBranches ? [] : [...new Set(branchIds)]);
   // Branches follow their offers: on with one, off with none left (the old partner too, if it moved)
   await syncLiveStatus(values.partnerId);

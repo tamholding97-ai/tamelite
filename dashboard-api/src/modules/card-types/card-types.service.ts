@@ -17,6 +17,7 @@ import {
   replacePrices,
   updateBenefit,
   updateCardType,
+  reorderPriorities,
   setPriority,
 } from "./card-types.repository";
 import type { Benefit, BenefitRow, CardType, CardTypeRow, PlanPrice, PriceRow, SubscriptionPlan } from "./card-types.types";
@@ -158,7 +159,7 @@ export async function addCardType(input: CreateCardTypeBody, userId: string, loc
   try {
     const id = await withTransaction(async (tx) => {
       const { priority, ...fields } = input;
-      // A new card type is the highest unless a priority is given (the ones from there up move up by one)
+      // A new card type goes to the bottom (the lowest) unless a priority is given (the ones from there down move down by one)
       const newId = await insertCardType({ ...fields, key, price: input.isFree ? 0 : (input.prices[0]?.price ?? 0) }, tx);
       if (priority !== undefined) await setPriority(newId, priority, tx);
       await replacePrices(key, input.isFree ? [] : input.prices, userId, tx);
@@ -189,6 +190,19 @@ export async function editCardType(id: string, changes: UpdateCardTypeBody, user
   });
   if (changes.isPopular) await clearOtherPopular(id);
   return cardTypeById(id, locale);
+}
+
+/**
+ * Drag and drop / up and down in the Card Types list: `ids` = every active card type, top first. They
+ * become priority 1, 2, 3... (1 = the highest); the inactive ones follow. Returns the list in its new order.
+ */
+export async function reorderCardTypes(ids: string[], locale: Locale) {
+  const active = (await listCardTypes({ includeInactive: false })).map((r) => r.id);
+  if (ids.length !== active.length || new Set(ids).size !== ids.length || !ids.every((id) => active.includes(id))) {
+    throw new AppError("CARD_TYPES_ORDER_INVALID", "Send every active card type once, in the new order");
+  }
+  await withTransaction((tx) => reorderPriorities(ids, tx));
+  return getCardTypes(locale, true);
 }
 
 /**

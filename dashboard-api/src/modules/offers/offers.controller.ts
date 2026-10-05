@@ -10,8 +10,10 @@ const manage = { permission: "offers.manage" };
 export const list = route(async ({ req, locale }) => ok(await getOffers(parseQuery(req, listOffersQuery), locale)), manage);
 
 // POST /api/v1/offers  { partnerId, titleEn, titleAr, descriptionEn?, descriptionAr?, termsEn?: [points], termsAr?: [points],
-//                        originalPrice?, offerPrice?, currency?, validFrom?, validTo?, isActive?,
-//                        allBranches? (default true), branchIds? (when not all branches) }
+//                        originalPrice?, cardPrices?: [{ cardType, discountKind: percent | price, discountPercent?, offerPrice? }],
+//                        currency?, validFrom?, validTo?, isActive?, allBranches? (default true), branchIds? (when not all branches) }
+// cardPrices: the card types it's for, each with its discount as a percent or as the price to pay (the
+// others see it locked). Left out: every active card type at offerPrice (the older single price).
 export const create = route(async ({ req, user, locale }) => created(await addOffer(await parseBody(req, createOfferBody), user.id, locale)), manage);
 
 // PATCH /api/v1/offers/:id  (any of the same fields)

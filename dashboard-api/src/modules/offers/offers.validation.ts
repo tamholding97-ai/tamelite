@@ -12,6 +12,13 @@ const points = z
 const nullable = <T extends z.ZodTypeAny>(schema: T) => z.preprocess((v) => (v === "" || v === undefined ? null : v), schema.nullable());
 const price = nullable(z.coerce.number().min(0).max(99_999_999).multipleOf(0.01, "At most 2 decimals"));
 const date = nullable(isoDate);
+// One card type the offer is for: its discount as a percent, or as the price to pay (the other is worked out)
+const cardPrice = z.object({
+  cardType: z.string().trim().min(1).max(60),
+  discountKind: z.enum(["percent", "price"]).default("percent"),
+  discountPercent: nullable(z.coerce.number().min(0, "Discount can't be negative").max(100, "Discount can't be more than 100%").multipleOf(0.01, "At most 2 decimals")).optional(),
+  offerPrice: price.optional(),
+});
 
 export const OFFER_SORTS = ["createdAt", "title", "offerPrice", "validTo", "likes"] as const;
 
@@ -41,7 +48,11 @@ const fields = {
   termsAr: points,
   // Both or neither (e.g. "20% off the bill" has no prices); the offer price is at most the original
   originalPrice: price,
+  // The older single price for every card type; with `cardPrices` it's worked out (the best of them)
   offerPrice: price,
+  // The card types it's for, each with its own discount (the others see it locked). Left out when adding:
+  // every active card type at `offerPrice`
+  cardPrices: z.array(cardPrice).min(1, "Choose at least one card type").max(50),
   currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "A 3-letter currency code"),
   validFrom: date,
   validTo: date,
@@ -59,6 +70,7 @@ export const createOfferBody = z.object({
   termsAr: points.default([]),
   originalPrice: price.default(null),
   offerPrice: price.default(null),
+  cardPrices: fields.cardPrices.optional(),
   currency: fields.currency.default("QAR"),
   validFrom: date.default(null),
   validTo: date.default(null),

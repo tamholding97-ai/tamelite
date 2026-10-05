@@ -13,7 +13,7 @@ const SELECT = `
 
 export function listCardTypes({ includeInactive }: { includeInactive: boolean }) {
   return queryRows<CardTypeRow>(
-    `${SELECT} ${includeInactive ? "" : "WHERE ct.is_active"} ORDER BY ct.sort_order, ct.name_en`,
+    `${SELECT} ${includeInactive ? "" : "WHERE ct.is_active"} ORDER BY ct.priority, ct.name_en`,
   );
 }
 
@@ -215,9 +215,9 @@ export async function updateBenefit(id: string, changes: Record<string, unknown>
 }
 
 /**
- * Moves a card type to a priority (1 = the lowest); the ones in between shift by one so priorities
- * stay unique and without gaps: e.g. moving VIP from 3 to 2 moves the card at 2 up to 3. A number
- * above the highest makes it the highest.
+ * Moves a card type to a priority (1 = the highest, at the top); the ones in between shift by one so priorities
+ * stay unique and without gaps: e.g. moving VIP from 3 to 2 moves the card at 2 down to 3. A number
+ * past the last makes it the last (the lowest).
  */
 export async function setPriority(id: string, priority: number, q: Queryable) {
   await q.query(`SET CONSTRAINTS card_types_priority_key DEFERRED`);
@@ -230,5 +230,22 @@ export async function setPriority(id: string, priority: number, q: Queryable) {
      FROM cur
      WHERE t.id = $1 OR (t.priority BETWEEN LEAST(cur.old, cur.new) AND GREATEST(cur.old, cur.new) AND t.id <> $1)`,
     [id, priority],
+  );
+}
+
+/**
+ * The Card Types list's drag and drop / up and down: the active card types in their new order get
+ * priorities 1, 2, 3... (1 = the highest, at the top); the inactive ones follow, in their current order.
+ */
+export async function reorderPriorities(activeIds: string[], q: Queryable) {
+  await q.query(`SET CONSTRAINTS card_types_priority_key DEFERRED`);
+  await q.query(
+    `WITH ordered AS (
+       SELECT id, row_number() OVER (ORDER BY CASE WHEN array_position($1::uuid[], id) IS NULL THEN 1 ELSE 0 END,
+                                              array_position($1::uuid[], id), priority) AS n
+       FROM card_types
+     )
+     UPDATE card_types t SET priority = o.n FROM ordered o WHERE o.id = t.id AND t.priority <> o.n`,
+    [activeIds],
   );
 }

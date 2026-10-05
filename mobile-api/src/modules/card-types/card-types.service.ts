@@ -135,7 +135,7 @@ export async function listSubscriptionPlans(locale: Locale) {
       icon: card.icon,
       cardColor: card.color,
       isPopular: card.isPopular,
-      /** Which card is higher (1 = the lowest): the app offers upgrades only to a higher priority */
+      /** Which card is higher (1 = the highest): the app offers upgrades only to a card with a smaller number */
       priority: card.priority,
       /** The Free card: nothing to pay, no period */
       isFree: card.isFree,

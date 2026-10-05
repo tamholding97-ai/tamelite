@@ -74,6 +74,7 @@ type OfferCardLike = {
   originalPrice: number | null;
   offerPrice: number | null;
   savings: number | null;
+  discountPercent?: number | null;
   currency: string;
   isLiked: boolean;
   isLocked: boolean;
@@ -96,6 +97,8 @@ export function flatOffer(o: OfferCardLike) {
     offerPrice: o.offerPrice,
     /** "SAVE QR 30" */
     savings: o.savings,
+    /** The discount for the member's card, in % */
+    discountPercent: o.discountPercent ?? null,
     currency: o.currency,
     distanceKm: o.branch?.distanceKm ?? null,
     isLiked: o.isLiked,

@@ -9,14 +9,21 @@ import {
   editCardType,
   getCardTypes,
   getSubscriptionPlans,
+  reorderCardTypes,
 } from "./card-types.service";
-import { createBenefitBody, createCardTypeBody, listCardTypesQuery, updateBenefitBody, updateCardTypeBody } from "./card-types.validation";
+import { createBenefitBody, createCardTypeBody, listCardTypesQuery, reorderCardTypesBody, updateBenefitBody, updateCardTypeBody } from "./card-types.validation";
 
 // GET /api/v1/card-types[?includeInactive=true]
 // Any signed-in admin (the add-card-request form needs the list); inactive ones only for managers.
 export const list = route(async ({ req, locale, user }) => {
   const { includeInactive } = parseQuery(req, listCardTypesQuery);
   return ok(await getCardTypes(locale, includeInactive && hasPermission(user, "cardTypes.manage")));
+});
+
+// PUT /api/v1/card-types/order  { ids: [every active card type, top first] }
+//   -> the list in its new order (priority 1, 2, 3... = the order; the inactive ones follow)
+export const order = route(async ({ req, locale }) => ok(await reorderCardTypes((await parseBody(req, reorderCardTypesBody)).ids, locale)), {
+  permission: "cardTypes.manage",
 });
 
 // POST /api/v1/card-types

@@ -2486,27 +2486,27 @@ describe("partner promotions and card type priority", { skip: !process.env.TEST_
     assert.equal((await call("POST", "/api/v1/locations", { token: admin, body: { nameEn: `Place Vendome ${stamp}`, nameAr: "x" } })).status, 201);
   });
 
-  test("card type priority: new ones on top or at a chosen place; moving one shifts the ones between", async () => {
+  test("card type priority: 1 = the highest; new ones last or at a chosen place; moving one shifts the ones between", async () => {
     const stamp = Date.now();
     const order = async () => (await call("GET", "/api/v1/card-types", { token: admin })).body.data.sort((a, b) => a.priority - b.priority);
     const before = await order();
     const all = async () => (await sql(`SELECT id, priority FROM card_types ORDER BY priority`)).map((r) => r.priority);
-    // Unique and without gaps, 1 = the lowest (inactive card types count too)
+    // Unique and without gaps, 1 = the highest (inactive card types count too)
     let priorities = await all();
     assert.deepEqual(priorities, priorities.map((_, i) => i + 1));
     const top = (await call("POST", "/api/v1/card-types", { token: admin, body: { nameEn: `Top ${stamp}`, nameAr: "أعلى", isFree: true } })).body.data;
-    assert.equal(top.priority, priorities.length + 1, "a new card type is the highest");
+    assert.equal(top.priority, priorities.length + 1, "a new card type goes last (the lowest)");
     const lowest = (await sql(`SELECT id FROM card_types WHERE priority = 2`))[0].id;
     const second = (await call("POST", "/api/v1/card-types", { token: admin, body: { nameEn: `Second ${stamp}`, nameAr: "ثاني", isFree: true, priority: 2 } })).body.data;
     assert.equal(second.priority, 2);
     priorities = await all();
     assert.deepEqual(priorities, priorities.map((_, i) => i + 1), "still without gaps");
-    assert.equal((await sql(`SELECT priority FROM card_types WHERE id = $1`, [lowest]))[0].priority, 3, "the old second moved up");
-    // Down to 1: the ones below move up by one
+    assert.equal((await sql(`SELECT priority FROM card_types WHERE id = $1`, [lowest]))[0].priority, 3, "the old second moved down one place");
+    // To 1 (the top): the ones above it move down by one
     const first = (await sql(`SELECT id FROM card_types WHERE priority = 1`))[0].id;
     await call("PATCH", `/api/v1/card-types/${top.id}`, { token: admin, body: { priority: 1 } });
     assert.deepEqual((await sql(`SELECT id FROM card_types WHERE priority <= 3 ORDER BY priority`)).map((r) => r.id), [top.id, first, second.id]);
-    // Above the highest: becomes the highest
+    // Past the last: becomes the last
     await call("PATCH", `/api/v1/card-types/${top.id}`, { token: admin, body: { priority: 999 } });
     priorities = await all();
     assert.deepEqual(priorities, priorities.map((_, i) => i + 1));
@@ -2514,5 +2514,70 @@ describe("partner promotions and card type priority", { skip: !process.env.TEST_
     assert.ok(before.length > 0);
     expectError(await call("PATCH", `/api/v1/card-types/${top.id}`, { token: admin, body: { priority: 0 } }), 400, "VALIDATION_ERROR");
     for (const t of [top, second]) await call("DELETE", `/api/v1/card-types/${t.id}`, { token: admin });
+  });
+
+  test("card types drag and drop / up and down: the active ones get 1, 2, 3... in the new order, inactive ones after", async () => {
+    const active = (await call("GET", "/api/v1/card-types", { token: admin })).body.data;
+    const ids = active.map((c) => c.id);
+    const flipped = [...ids].reverse();
+    const saved = await call("PUT", "/api/v1/card-types/order", { token: admin, body: { ids: flipped } });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    const now = (await call("GET", "/api/v1/card-types", { token: admin })).body.data;
+    assert.deepEqual(now.map((c) => c.id), flipped, "listed by priority, 1 on top");
+    assert.deepEqual(now.map((c) => c.priority), flipped.map((_, i) => i + 1));
+    const inactiveMin = (await sql(`SELECT min(priority)::int AS n FROM card_types WHERE NOT is_active`))[0].n;
+    assert.ok(inactiveMin === null || inactiveMin > flipped.length, "inactive ones after the active ones");
+    expectError(await call("PUT", "/api/v1/card-types/order", { token: admin, body: { ids: ids.slice(1) } }), 400, "CARD_TYPES_ORDER_INVALID");
+    expectError(await call("PUT", "/api/v1/card-types/order", { token: limited, body: { ids } }), 400, "PERMISSION_DENIED");
+    // Back as it was
+    await call("PUT", "/api/v1/card-types/order", { token: admin, body: { ids } });
+  });
+
+  test("offers: each card type its own discount (a percent or the price to pay); the others aren't included", async () => {
+    const stamp = Date.now();
+    const category = (await call("POST", "/api/v1/categories", { token: admin, body: { nameEn: `Priced ${stamp}`, nameAr: `أسعار ${stamp}` } })).body.data;
+    const partner = await livePartner({ nameEn: `Priced ${stamp}`, nameAr: `أسعار ${stamp}`, categoryId: category.id });
+    const base = { partnerId: partner.id, titleEn: `Dinner ${stamp}`, titleAr: `عشاء ${stamp}` };
+    const offer = (
+      await call("POST", "/api/v1/offers", {
+        token: admin,
+        body: {
+          ...base,
+          originalPrice: 100,
+          cardPrices: [
+            { cardType: "vip", discountKind: "percent", discountPercent: 50 },
+            { cardType: "premium", discountKind: "price", offerPrice: 70 },
+          ],
+        },
+      })
+    ).body.data;
+    const byKey = Object.fromEntries(offer.cardPrices.map((p) => [p.cardType.key, p]));
+    assert.deepEqual([byKey.vip.offerPrice, byKey.vip.discountPercent, byKey.vip.discountKind, byKey.vip.savings], [50, 50, "percent", 50]);
+    assert.deepEqual([byKey.premium.offerPrice, byKey.premium.discountPercent, byKey.premium.discountKind], [70, 30, "price"]);
+    assert.equal(byKey.free, undefined, "not ticked: not included");
+    assert.equal(offer.offerPrice, 50, "the offer's price is the best one");
+    // A new original price: each kept the way it was entered (percent re-worked, price kept)
+    const repriced = (await call("PATCH", `/api/v1/offers/${offer.id}`, { token: admin, body: { originalPrice: 200 } })).body.data;
+    const again = Object.fromEntries(repriced.cardPrices.map((p) => [p.cardType.key, p]));
+    assert.deepEqual([again.vip.offerPrice, again.premium.offerPrice, again.premium.discountPercent], [100, 70, 65]);
+    // Taking a card type off: kept in the database, switched off
+    const only = (await call("PATCH", `/api/v1/offers/${offer.id}`, { token: admin, body: { cardPrices: [{ cardType: "vip", discountKind: "percent", discountPercent: 10 }] } })).body.data;
+    assert.deepEqual(only.cardPrices.map((p) => [p.cardType.key, p.offerPrice]), [["vip", 180]]);
+    assert.deepEqual((await sql(`SELECT is_active FROM offer_card_prices WHERE offer_id = $1 AND card_type_key = 'premium'`, [offer.id]))[0], { is_active: false });
+    // Rules
+    const bad = (cardPrices, extra = {}) => call("POST", "/api/v1/offers", { token: admin, body: { ...base, originalPrice: 100, cardPrices, ...extra } });
+    expectError(await bad([]), 400, "VALIDATION_ERROR");
+    expectError(await bad([{ cardType: "vip", discountKind: "price", offerPrice: 150 }]), 400, "OFFER_PRICE_ABOVE_ORIGINAL");
+    expectError(await bad([{ cardType: "vip", discountKind: "percent", discountPercent: 120 }]), 400, "VALIDATION_ERROR");
+    expectError(await bad([{ cardType: "vip", discountKind: "percent" }]), 400, "OFFER_CARD_PRICE_REQUIRED");
+    expectError(await bad([{ cardType: "nope-card", discountKind: "percent", discountPercent: 5 }]), 400, "CARD_TYPE_NOT_FOUND");
+    // Without prices ("Buy 1 get 1"): only which card types
+    const noPrice = (await bad([{ cardType: "vip", discountKind: "percent" }], { originalPrice: null })).body.data;
+    assert.deepEqual(noPrice.cardPrices.map((p) => [p.cardType.key, p.offerPrice]), [["vip", null]]);
+    // The older single price (no cardPrices): every active card type at it
+    const single = (await call("POST", "/api/v1/offers", { token: admin, body: { ...base, originalPrice: 80, offerPrice: 60 } })).body.data;
+    const activeKeys = (await call("GET", "/api/v1/card-types", { token: admin })).body.data.map((c) => c.key);
+    assert.deepEqual(single.cardPrices.map((p) => p.cardType.key).sort(), [...activeKeys].sort());
+    assert.ok(single.cardPrices.every((p) => p.offerPrice === 60 && p.discountPercent === 25));
   });
 });

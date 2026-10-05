@@ -28,6 +28,7 @@ function useCardTypeMutation(mutationFn) {
 export const useCreateCardType = () => useCardTypeMutation(cardTypesService.create);
 export const useUpdateCardType = () => useCardTypeMutation(({ id, ...payload }) => cardTypesService.update(id, payload));
 export const useDeactivateCardType = () => useCardTypeMutation((id) => cardTypesService.deactivate(id));
+export const useReorderCardTypes = () => useCardTypeMutation((ids) => cardTypesService.reorder(ids));
 export const useAddBenefit = () => useCardTypeMutation(({ cardTypeId, ...payload }) => cardTypesService.addBenefit(cardTypeId, payload));
 export const useUpdateBenefit = () => useCardTypeMutation(({ id, ...payload }) => cardTypesService.updateBenefit(id, payload));
 

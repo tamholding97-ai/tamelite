@@ -18,7 +18,9 @@ import { useErrorMessage } from "@/hooks/use-error-message";
 import { cn } from "@/lib/cn";
 import { attachmentsService, savePicture } from "@/services/attachments.service";
 import { usePartnerOptions } from "@/features/partners/hooks/use-partners";
+import { useCardTypes } from "@/features/card-types/hooks/use-card-types";
 import { useCreateOffer, useUpdateOffer } from "../hooks/use-offers";
+import { CardPricesField, cardPriceRows, cardPricesPayload, checkCardPrices } from "./card-prices-field";
 
 const EMPTY = {
   partnerId: "",
@@ -29,7 +31,6 @@ const EMPTY = {
   termsEn: [],
   termsAr: [],
   originalPrice: "",
-  offerPrice: "",
   validFrom: "",
   validTo: "",
   isActive: true,
@@ -42,8 +43,8 @@ const points = (list) => list.map((p) => p.trim()).filter(Boolean);
 
 /**
  * Add (offer = null) or edit an offer: its partner (the offer is in the categories of the partner's
- * branches it's valid at), texts in both languages, prices
- * (both or neither; the saving is worked out), dates, a cover picture and more pictures.
+ * branches it's valid at), texts in both languages, the original price and each card type's discount
+ * (a percent or the price to pay; card types not ticked see it locked), dates, a cover picture and more pictures.
  */
 /** `lockPartner`: the partner ({ id, name }) when opened from its (or a branch's) page: fixed and shown read-only. */
 export function OfferDialog({ open, offer, defaults, lockPartner = null, onClose }) {
@@ -58,6 +59,10 @@ export function OfferDialog({ open, offer, defaults, lockPartner = null, onClose
   const [cover, setCover] = useState({});
   const [gallery, setGallery] = useState({ add: [], remove: [] });
   const [savingPictures, setSavingPictures] = useState(false);
+  // The price per card type (its own state: a table of rows)
+  const { data: cardTypes } = useCardTypes({ includeInactive: true, enabled: open });
+  const [cardRows, setCardRows] = useState([]);
+  const [cardError, setCardError] = useState(null);
 
   const price = z
     .string()
@@ -92,7 +97,6 @@ export function OfferDialog({ open, offer, defaults, lockPartner = null, onClose
       termsEn: terms,
       termsAr: terms,
       originalPrice: price,
-      offerPrice: price,
       validFrom: z.string(),
       validTo: z.string(),
       isActive: z.boolean(),
@@ -106,23 +110,11 @@ export function OfferDialog({ open, offer, defaults, lockPartner = null, onClose
           path: ["branchIds"],
           message: t("offers.fields.branchesRequired"),
         });
-      if ((v.originalPrice === "") !== (v.offerPrice === "")) {
-        ctx.addIssue({
-          code: "custom",
-          path: [v.originalPrice === "" ? "originalPrice" : "offerPrice"],
-          message: t("offers.fields.pricesBoth"),
-        });
-      } else if (v.originalPrice !== "" && Number(v.originalPrice) <= 0) {
+      if (v.originalPrice !== "" && Number(v.originalPrice) <= 0) {
         ctx.addIssue({
           code: "custom",
           path: ["originalPrice"],
           message: t("offers.fields.priceInvalid"),
-        });
-      } else if (v.originalPrice !== "" && Number(v.offerPrice) > Number(v.originalPrice)) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["offerPrice"],
-          message: t("offers.fields.priceAboveOriginal"),
         });
       }
       if (v.validFrom && v.validTo && v.validTo < v.validFrom)
@@ -155,7 +147,6 @@ export function OfferDialog({ open, offer, defaults, lockPartner = null, onClose
             termsEn: offer.termsEn,
             termsAr: offer.termsAr,
             originalPrice: offer.originalPrice === null ? "" : String(offer.originalPrice),
-            offerPrice: offer.offerPrice === null ? "" : String(offer.offerPrice),
             validFrom: offer.validFrom ?? "",
             validTo: offer.validTo ?? "",
             isActive: offer.isActive,
@@ -166,11 +157,15 @@ export function OfferDialog({ open, offer, defaults, lockPartner = null, onClose
     );
     setCover({});
     setGallery({ add: [], remove: [] });
+    setCardError(null);
   }, [open, offer, defaults, reset]);
+  // The table is filled once the card types are there
+  useEffect(() => {
+    if (open && cardTypes) setCardRows(cardPriceRows(cardTypes, offer));
+  }, [open, offer, cardTypes]);
 
-  const [original, offerPrice, chosenPartner, allBranches, branchIds, termsEn, termsAr] = watch([
+  const [original, chosenPartner, allBranches, branchIds, termsEn, termsAr] = watch([
     "originalPrice",
-    "offerPrice",
     "partnerId",
     "allBranches",
     "branchIds",
@@ -182,7 +177,6 @@ export function OfferDialog({ open, offer, defaults, lockPartner = null, onClose
     pointLabel: (n) => t("offers.fields.termPoint", { n }),
     removeLabel: (n) => t("offers.fields.removeTerm", { n }),
   };
-  const savings = original !== "" && offerPrice !== "" && Number(offerPrice) <= Number(original) ? Number(original) - Number(offerPrice) : null;
 
   // Partners to choose from: active ones, plus the offer's current one
   const partnerOptions = [...(partners ?? [])];
@@ -199,12 +193,15 @@ export function OfferDialog({ open, offer, defaults, lockPartner = null, onClose
     onClose();
   };
   const onSubmit = (values) => {
+    const problem = checkCardPrices(cardRows, values.originalPrice, t);
+    if (problem) return setCardError(problem);
+    setCardError(null);
     const payload = {
       ...values,
       termsEn: points(values.termsEn),
       termsAr: points(values.termsAr),
       originalPrice: toPrice(values.originalPrice),
-      offerPrice: toPrice(values.offerPrice),
+      cardPrices: cardPricesPayload(cardRows, values.originalPrice),
       validFrom: values.validFrom || null,
       validTo: values.validTo || null,
       branchIds: values.allBranches ? [] : values.branchIds,
@@ -373,27 +370,11 @@ export function OfferDialog({ open, offer, defaults, lockPartner = null, onClose
         <fieldset className="flex flex-col gap-2">
           <legend className="text-ink mb-1 text-sm font-medium">{t("offers.fields.prices")}</legend>
           <div className="grid gap-4 sm:grid-cols-3">
-            <Field label={t("offers.fields.originalPrice")} htmlFor="offer-original" error={errors.originalPrice?.message}>
-              <Input id="offer-original" dir="ltr" inputMode="decimal" placeholder="199" aria-invalid={!!errors.originalPrice} {...register("originalPrice")} />
+            <Field label={t("offers.fields.originalPrice")} htmlFor="offer-original" error={errors.originalPrice?.message} hint={t("offers.cardPrices.originalHint")}>
+              <Input id="offer-original" dir="ltr" inputMode="decimal" placeholder="100" aria-invalid={!!errors.originalPrice} {...register("originalPrice")} />
             </Field>
-            <Field label={t("offers.fields.offerPrice")} htmlFor="offer-price" error={errors.offerPrice?.message}>
-              <Input id="offer-price" dir="ltr" inputMode="decimal" placeholder="60" aria-invalid={!!errors.offerPrice} {...register("offerPrice")} />
-            </Field>
-            <div className="flex flex-col justify-end pb-2 text-sm">
-              {savings !== null && (
-                <span className="text-success font-semibold">
-                  {t("offers.save", {
-                    amount: format.number(savings, {
-                      style: "currency",
-                      currency: "QAR",
-                      maximumFractionDigits: 2,
-                    }),
-                  })}
-                </span>
-              )}
-            </div>
           </div>
-          <p className="text-muted text-[13px]">{t("offers.fields.pricesHint")}</p>
+          <CardPricesField rows={cardRows} onChange={setCardRows} original={/^\d+(\.\d{1,2})?$/.test(original ?? "") ? original : ""} error={cardError} />
         </fieldset>
 
         <div className="grid gap-4 sm:grid-cols-2">
