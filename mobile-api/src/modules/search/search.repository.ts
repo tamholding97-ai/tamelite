@@ -96,3 +96,18 @@ export function findBranchMatches(pattern: string) {
     [pattern],
   );
 }
+
+/** Each branch's best live offer (the biggest saving, else the newest): for search by type = offers. */
+export function bestOfferByBranch(branchIds: string[]) {
+  if (branchIds.length === 0) return Promise.resolve([] as { branch_id: string; title_en: string; title_ar: string }[]);
+  return queryRows<{ branch_id: string; title_en: string; title_ar: string }>(
+    `SELECT DISTINCT ON (b.id) b.id AS branch_id, f.title_en, f.title_ar
+     FROM partner_branches b
+     JOIN offers f ON f.partner_id = b.partner_id AND f.status = 'active'
+       AND (f.valid_from IS NULL OR f.valid_from <= CURRENT_DATE) AND (f.valid_to IS NULL OR f.valid_to >= CURRENT_DATE)
+       AND (f.all_branches OR EXISTS (SELECT 1 FROM offer_branches ob WHERE ob.offer_id = f.id AND ob.branch_id = b.id))
+     WHERE b.id = ANY($1::uuid[])
+     ORDER BY b.id, (f.original_price - f.offer_price) DESC NULLS LAST, f.created_at DESC`,
+    [branchIds],
+  );
+}

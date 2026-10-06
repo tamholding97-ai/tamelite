@@ -1706,7 +1706,9 @@ describe("category pages, offers and My List", { skip: !DATABASE_URL && "set TES
     // By a category name: the branches in it
     const byCategory = (await call("GET", `/api/v1/search?q=${encodeURIComponent(`Sushi ${stamp}`)}`, { token })).body.data;
     assert.ok(byCategory.items.some((b) => b.matchedBy === "category"), JSON.stringify(byCategory.items.map((b) => [b.title, b.matchedBy])));
-    missing(await call("GET", "/api/v1/search?q=", { token }), "VALIDATION_ERROR");
+    // Neither q nor type: nothing
+    const nothing = (await call("GET", "/api/v1/search?q=", { token })).body.data;
+    assert.deepEqual([nothing.items, nothing.total], [[], 0]);
 
     // Recent searches: only saved ones (save=true), one per different search, the latest first
     const fresh2 = await registerMember({ phone: null });
@@ -2419,6 +2421,39 @@ describe("global search: the branches anything leads to", { skip: !DATABASE_URL 
       assert.deepEqual(await hits(`Zorbplace ${stamp}`), []);
       const bad = await call("GET", "/api/v1/search?q=x&pageSize=500", { token });
       assert.deepEqual([bad.status, bad.body.success, bad.body.code], [200, false, "VALIDATION_ERROR"]);
+
+      // No q: the branches of one kind. With q, type is ignored
+      const byType = async (type, extra = "") => (await call("GET", `/api/v1/search?type=${type}&pageSize=50${extra}`, { token })).body.data;
+      const allTypes = await byType("branches", "&pageSize=50");
+      assert.equal(allTypes.type, "branches");
+      assert.ok(allTypes.total >= 3 && allTypes.items.every((b) => b.matchedBy === "branch"));
+      // Nearest first with lat / lng
+      const nearMe = await byType("branches", "&lat=25.2867&lng=51.5333");
+      const distances = nearMe.items.map((b) => b.distanceKm ?? Infinity);
+      assert.deepEqual(distances, [...distances].sort((a, b) => a - b));
+      const pages = await byType("branches", "&pageSize=1");
+      assert.ok(pages.items.length === 1 && pages.hasMore);
+      const find = (list, id) => list.items.find((b) => b.id === id) ?? null;
+      const everything = async (type) => {
+        const first = await byType(type);
+        const items = [...first.items];
+        for (let page = 2; items.length < first.total; page++) items.push(...(await byType(type, `&page=${page}`)).items);
+        return { items };
+      };
+      const cats = await everything("categories");
+      assert.deepEqual([find(cats, bay)?.matchedBy, find(cats, bay)?.matchedText], ["category", `Zorbcat ${stamp}`], "a sub-category's branch: its main category");
+      const subs = await everything("subcategories");
+      assert.equal(find(subs, bay)?.matchedText, `Zorbsub ${stamp}`);
+      assert.equal(find(subs, mall), null, "not in a sub-category");
+      const partners = await everything("partners");
+      assert.equal(find(partners, plain)?.matchedText, `Zorbpartner ${stamp}`);
+      const withOffers = await everything("offers");
+      assert.deepEqual([find(withOffers, mall)?.matchedBy, find(withOffers, mall)?.matchedText], ["offer", `Zorbride ${stamp}`]);
+      assert.equal(find(withOffers, bay), null, "no offer at this branch");
+      const both = (await call("GET", `/api/v1/search?q=${encodeURIComponent(`Zorbbay ${stamp}`)}&type=offers`, { token })).body.data;
+      assert.deepEqual(both.items.map((b) => b.id), [bay], "q wins over type");
+      const wrong = await call("GET", "/api/v1/search?type=malls", { token });
+      assert.deepEqual([wrong.body.success, wrong.body.code], [false, "VALIDATION_ERROR"]);
     } finally {
       await sql(`UPDATE partners SET status = 'inactive' WHERE id = $1`, [partner]);
     }

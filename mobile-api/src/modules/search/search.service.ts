@@ -8,7 +8,7 @@ import { accessView, suggestedCategoryNames } from "@/modules/categories/categor
 import { listLiveOffers } from "@/modules/offers/offers.repository";
 import { offerCards, type Near } from "@/modules/offers/offers.service";
 import { pageOf } from "@/lib/list-options";
-import { findBranchMatches, listRecentSearches, recentlyViewedBranches, removeRecentSearches, saveRecentSearch, trendingSearches, type MatchKind } from "./search.repository";
+import { bestOfferByBranch, findBranchMatches, listRecentSearches, recentlyViewedBranches, removeRecentSearches, saveRecentSearch, trendingSearches, type MatchKind } from "./search.repository";
 
 // The app's Search screen and "near you": one search across everything (branches, popular locations,
 // partners, categories, offers) that answers with the branches it leads to; the member's recent searches; the branches they
@@ -76,6 +76,56 @@ export async function searchBranches(memberId: string, locale: Locale, text: str
     );
   }
   return result;
+}
+
+export const SEARCH_TYPES = ["categories", "subcategories", "partners", "branches", "offers"] as const;
+export type SearchType = (typeof SEARCH_TYPES)[number];
+
+/**
+ * GET /search?type= (no q): the branches of one kind, 10 a page, nearest first with lat / lng (else by
+ * the name they're grouped by, then the branch):
+ * - branches: every open branch;
+ * - categories: every branch, with its main category (matchedText);
+ * - subcategories: the branches in a sub-category, with it;
+ * - partners: every branch, with its partner;
+ * - offers: the branches with a live offer, with the best one (the biggest saving).
+ */
+export async function branchesByType(memberId: string, locale: Locale, type: SearchType, page: number, pageSize: number, near: Near) {
+  const access = await accessView(memberId, locale);
+  const rows = await listOpenBranches(access.visible.map((c) => c.id));
+  const cards = await branchCards(rows, access, locale, near);
+  const rowOf = new Map(rows.map((r) => [r.id, r]));
+  const offers = type === "offers" ? new Map((await bestOfferByBranch(cards.filter((c) => c.offerCount > 0).map((c) => c.id))).map((o) => [o.branch_id, o])) : null;
+  // Why each branch is listed: [matchedBy, matchedText], or null when it isn't
+  const reason = (card: (typeof cards)[number]): [MatchKind, string] | null => {
+    const row = rowOf.get(card.id)!;
+    const category = row.category_id ? access.byId.get(row.category_id) : undefined;
+    if (type === "branches") return ["branch", card.name];
+    if (type === "partners") return ["partner", card.partner.name];
+    if (type === "categories") {
+      const main = category?.parent_id ? access.byId.get(category.parent_id) : category;
+      return main ? ["category", access.nameOf(main)] : null;
+    }
+    if (type === "subcategories") return category?.parent_id ? ["category", access.nameOf(category)] : null;
+    const offer = offers?.get(card.id);
+    return offer ? ["offer", locale === "ar" ? offer.title_ar || offer.title_en : offer.title_en] : null;
+  };
+  const listed = cards
+    .map((card) => ({ card, why: reason(card) }))
+    .filter((x): x is { card: (typeof cards)[number]; why: [MatchKind, string] } => x.why !== null)
+    .sort(
+      (a, b) =>
+        (near ? (a.card.distanceKm ?? Infinity) - (b.card.distanceKm ?? Infinity) : 0) ||
+        a.why[1].localeCompare(b.why[1]) ||
+        `${a.card.partner.name} ${a.card.name}`.localeCompare(`${b.card.partner.name} ${b.card.name}`),
+    );
+  const list = pageOf(listed, page, pageSize);
+  return {
+    query: "",
+    type,
+    ...list,
+    items: list.items.map(({ card, why }) => ({ ...flatBranch(card), matchedBy: why[0], matchedText: why[1] })),
+  };
 }
 
 /** GET /search/recent: the member's last searches, the latest first. */

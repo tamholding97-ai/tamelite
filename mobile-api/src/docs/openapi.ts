@@ -2763,10 +2763,21 @@ export const openApiSpec = {
           "Each branch comes once, with `matchedBy` (branch | location | partner | category | offer) and `matchedText` (what matched). " +
           "Best first: the name starts with the words, then a word starts with them, then contains them; then a branch's own name before " +
           "its location, partner, category or offer; then the nearest (with `lat` / `lng`) or by name. Send `save=true` only when the member " +
-          "pressed search or tapped a suggestion / trending chip (recent searches and trending); not while typing.",
+          "pressed search or tapped a suggestion / trending chip (recent searches and trending); not while typing.\n\n" +
+          "**Without `q`, with `type`:** the branches of one kind, nearest first with `lat` / `lng` (else by name): " +
+          "`branches` every open branch; `categories` every branch with its main category; `subcategories` the branches in a " +
+          "sub-category; `partners` every branch with its partner; `offers` the branches with a live offer (with the best one). " +
+          "`matchedBy` / `matchedText` say which. **With `q`, `type` is ignored. Neither:** an empty page.",
         security: [{ bearerAuth: [] }],
         parameters: [
-          { name: "q", in: "query", required: true, schema: { type: "string", minLength: 1, maxLength: 80 }, example: "place vendome" },
+          { name: "q", in: "query", required: false, schema: { type: "string", maxLength: 80 }, example: "place vendome", description: "The words searched; empty: `type` decides" },
+          {
+            name: "type",
+            in: "query",
+            required: false,
+            schema: { type: "string", enum: ["categories", "subcategories", "partners", "branches", "offers"] },
+            description: "Without q: the branches of this kind",
+          },
           { name: "save", in: "query", required: false, schema: { type: "boolean" }, description: "true: save in recent searches" },
           { name: "page", in: "query", required: false, schema: { type: "integer", minimum: 1, default: 1 } },
           { name: "pageSize", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 50, default: 10 } },
@@ -2779,6 +2790,7 @@ export const openApiSpec = {
               type: "object",
               properties: {
                 query: { type: "string" },
+                type: { type: "string", nullable: true, description: "The type used (null when q was searched)" },
                 items: {
                   type: "array",
                   items: {
@@ -2799,6 +2811,7 @@ export const openApiSpec = {
             },
             {
               query: "place vendome",
+              type: null,
               items: [{ ...FLAT_BRANCH_EXAMPLE, locationId: "0d7a8b9c-1e2f-4a3b-8c4d-5e6f7a8b9c0d", locationName: "Place Vendome", matchedBy: "location", matchedText: "Place Vendome" }],
               total: 1,
               page: 1,
