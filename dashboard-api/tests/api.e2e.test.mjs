@@ -1343,26 +1343,25 @@ describe("partners, offers, pictures and category icons", () => {
       "PARTNER_NEEDS_BRANCH",
     );
     const hours = [1, 2, 3, 4, 5, 6, 7].map((day) => ({ day, slots: [{ opens: "09:00", closes: "22:00" }] }));
-    // A branch is active only with an offer: the first one waits, and so does the partner
+    // A new branch is active at once, and with it the partner (members see them once there's an offer)
     const only = (await call("POST", `/api/v1/partners/${partner.id}/branches`, { token: admin, body: { nameEn: "Only", nameAr: "الوحيد", openingHours: hours } })).body.data;
-    assert.deepEqual([only.isActive, only.inactiveReason, only.hasOffer, only.partnerActivated], [false, "no_offers", false, false]);
-    expectError(await call("PATCH", `/api/v1/partners/${partner.id}/branches/${only.id}`, { token: admin, body: { isActive: true } }), 400, "BRANCH_NEEDS_OFFER");
-    // Its first offer (all branches) makes the branch active, and with it the partner
-    const starter = (await call("POST", "/api/v1/offers", { token: admin, body: { partnerId: partner.id, titleEn: `Starter ${stamp}`, titleAr: `بداية ${stamp}` } })).body.data;
+    assert.deepEqual([only.isActive, only.inactiveReason, only.hasOffer, only.partnerActivated], [true, null, false, true]);
     let state = (await call("GET", `/api/v1/partners/${partner.id}`, { token: admin })).body.data;
-    assert.deepEqual([state.isActive, state.inactiveReason, state.branches[0].isActive, state.branches[0].inactiveReason], [true, null, true, null]);
-    // A new branch is active at once: the partner has an offer for all branches
+    assert.deepEqual([state.isActive, state.inactiveReason], [true, null]);
+    // An offer doesn't change the status; it only tells the admin the branch is in the app
+    const starter = (await call("POST", "/api/v1/offers", { token: admin, body: { partnerId: partner.id, titleEn: `Starter ${stamp}`, titleAr: `بداية ${stamp}` } })).body.data;
+    assert.equal((await call("GET", `/api/v1/partners/${partner.id}`, { token: admin })).body.data.branches[0].hasOffer, true);
     const second = (await call("POST", `/api/v1/partners/${partner.id}/branches`, { token: admin, body: { nameEn: "Second", nameAr: "الثاني", openingHours: hours } })).body.data;
     assert.deepEqual([second.isActive, second.partnerActivated], [true, false]);
     await call("DELETE", `/api/v1/partners/${partner.id}/branches/${second.id}`, { token: admin });
     assert.equal((await call("GET", `/api/v1/partners/${partner.id}`, { token: admin })).body.data.branches[1].inactiveReason, "manual", "closed by an admin");
-    // Without an offer left, branch and partner go inactive by themselves, and come back with one
+    // Without an offer the branch stays active (it just isn't in the app); reopening needs no offer
     await call("DELETE", `/api/v1/offers/${starter.id}`, { token: admin });
     state = (await call("GET", `/api/v1/partners/${partner.id}`, { token: admin })).body.data;
-    assert.deepEqual([state.isActive, state.inactiveReason, state.branches.map((b) => [b.isActive, b.inactiveReason])], [false, "no_branches", [[false, "no_offers"], [false, "manual"]]]);
+    assert.deepEqual([state.isActive, state.branches.map((b) => [b.isActive, b.hasOffer])], [true, [[true, false], [false, false]]]);
+    assert.equal((await call("PATCH", `/api/v1/partners/${partner.id}/branches/${second.id}`, { token: admin, body: { isActive: true } })).body.data.isActive, true);
+    await call("DELETE", `/api/v1/partners/${partner.id}/branches/${second.id}`, { token: admin });
     await call("PATCH", `/api/v1/offers/${starter.id}`, { token: admin, body: { isActive: true } });
-    state = (await call("GET", `/api/v1/partners/${partner.id}`, { token: admin })).body.data;
-    assert.deepEqual([state.isActive, state.branches.map((b) => b.isActive)], [true, [true, false]], "the closed branch stays closed");
     // Its last active branch can't be switched off while it's active
     expectError(await call("DELETE", `/api/v1/partners/${partner.id}/branches/${only.id}`, { token: admin }), 400, "LAST_ACTIVE_BRANCH");
     expectError(await call("POST", "/api/v1/partners", { token: admin, body: { nameEn: "No category", nameAr: "x" } }), 400, "VALIDATION_ERROR");
@@ -1465,8 +1464,8 @@ describe("partners, offers, pictures and category icons", () => {
     expectError(await bad({ openingHours: week(() => [{ opens: "10:00", closes: "10:00" }]) }), 400, "VALIDATION_ERROR");
     assert.equal((await bad({ openingHours: week(() => [{ opens: "00:00", closes: "24:00" }]) })).body.data.openingHours[3].slots[0].closes, "24:00", "open all day");
     expectError(await bad({ openingHours: null }), 400, "VALIDATION_ERROR");
-    // (still inactive: no offer yet)
-    assert.ok((await call("GET", `/api/v1/partners?status=inactive&phone=${encodeURIComponent("5500 2222")}`, { token: admin })).body.data.items.some((p) => p.id === partner.id), "a branch's second number");
+    // (active with its first branch)
+    assert.ok((await call("GET", `/api/v1/partners?phone=${encodeURIComponent("5500 2222")}`, { token: admin })).body.data.items.some((p) => p.id === partner.id), "a branch's second number");
     assert.deepEqual([pearl.latitude, pearl.longitude, pearl.hasPin, pearl.outsideQatar], [25.370512, 51.5512, true, false], "rounded to 6 decimals");
     const souq = (await branch({ nameEn: "Souq Waqif", nameAr: "سوق واقف", latitude: 25.2867, longitude: 51.5333, categoryId: specialty.id })).body.data;
     assert.deepEqual(souq.category.path, [`Cafes ${stamp}`, `Specialty ${stamp}`], "or a sub-category of it");

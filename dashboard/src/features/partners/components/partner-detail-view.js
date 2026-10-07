@@ -265,8 +265,13 @@ export function PartnerDetailView({ id }) {
                           {b.name}
                         </Link>
                         {!b.isActive && (
-                          <Badge tone={b.inactiveReason === "no_offers" ? "warning" : "neutral"} dot>
-                            {b.inactiveReason === "no_offers" ? t("partners.branches.noOffers") : t("partners.detail.closed")}
+                          <Badge tone="neutral" dot>
+                            {t("partners.detail.closed")}
+                          </Badge>
+                        )}
+                        {b.isActive && !b.hasOffer && (
+                          <Badge tone="warning" dot title={t("partners.branches.needsOffer")}>
+                            {t("partners.branches.noOffers")}
                           </Badge>
                         )}
                       </p>
@@ -319,8 +324,6 @@ export function PartnerDetailView({ id }) {
                           loading={(updateBranch.isPending || deactivateBranch.isPending) && (updateBranch.variables?.id ?? deactivateBranch.variables?.id) === b.id}
                           aria-label={t(b.isActive ? "partners.branches.deactivateLabel" : "partners.branches.activateLabel", { name: b.name })}
                           className={b.isActive ? "text-warning hover:bg-warning-soft" : undefined}
-                          disabled={!b.isActive && !b.hasOffer}
-                          tooltip={!b.isActive && !b.hasOffer ? t("partners.branches.needsOffer") : undefined}
                         >
                           {b.isActive ? <PowerOff className="size-4" /> : <RotateCcw className="size-4" />}
                         </Button>
@@ -368,7 +371,7 @@ function SetupNotice({ partner, onActivate, activating }) {
   const steps = [
     { key: "pictures", done: Boolean(partner.logo && partner.cover), level: "recommended" },
     { key: "branch", done: partner.branches.length > 0, level: "required" },
-    { key: "offers", done: partner.branchCount > 0, level: "required" },
+    { key: "offers", done: partner.branches.some((b) => b.isActive && b.hasOffer), level: "required" },
     { key: "menu", done: Boolean(partner.menu), level: "optional" },
   ];
   const ready = partner.branchCount > 0;

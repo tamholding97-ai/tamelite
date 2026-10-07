@@ -261,7 +261,6 @@
     "REDEMPTION_NOT_REDEEMED": "Only redeemed offers can be voided.",
     "PARTNER_USER_EMAIL_TAKEN": "Another partner app account uses this email.",
     "PARTNER_USER_NOT_FOUND": "This account doesn't exist.",
-    "BRANCH_NEEDS_OFFER": "This branch has no offer. Add an offer for it (or for all branches) and it becomes active by itself.",
     "PROMOTION_NOT_FOUND": "This promotion doesn't exist anymore.",
     "PROMOTION_DATES_INVALID": "The end date can't be before the start date.",
     "PROMOTION_ENDED": "The end date has passed. Choose a later end date to make it active.",
@@ -1711,8 +1710,8 @@
       "logo": "Logo",
       "logoHint": "Optional. Without one, the partner's logo is shown in the app.",
       "partnerLogo": "Partner's logo (change)",
-      "noOffers": "No offer yet",
-      "needsOffer": "No offer: it becomes active by itself with its first offer",
+      "noOffers": "No offer yet: not in the app",
+      "needsOffer": "Members don't see this branch until it has an offer (for it or for all branches)",
       "location": "Popular location",
       "locationHint": "Optional: the mall, area or hotel this branch is in. Members searching for it find this branch.",
       "noLocation": "None",
@@ -1788,19 +1787,19 @@
     "fromApplication": "From application",
     "setup": {
       "title": "This partner is inactive: members don't see it in the app yet",
-      "text": "It becomes active by itself, and shows in the app, once a branch has an offer: a branch is active only while it has an offer, and a partner only while it has an active branch.",
+      "text": "It becomes active by itself with its first active branch. Members see it in the app once a branch has an offer.",
       "steps": {
         "pictures": "Add the logo and cover picture (Edit)",
-        "branch": "Add its branches (location and opening hours)",
+        "branch": "Add its branches (location and opening hours): the partner becomes active automatically",
         "menu": "Add the menu",
-        "offers": "Add an offer (Offers & Discounts): its branches and the partner become active automatically"
+        "offers": "Add an offer (Offers & Discounts): then it shows in the app"
       },
       "required": "required",
       "recommended": "recommended",
       "activate": "Make active",
       "needsBranch": "Add an active branch first",
       "needsBranchShort": "needs an active branch first",
-      "newStartsInactive": "New partners start inactive. Save, add its branches, then its offers: it becomes active automatically.",
+      "newStartsInactive": "New partners start inactive. Save, then add a branch: the partner becomes active automatically. Add an offer to show it in the app.",
       "optional": "optional",
       "activatedByBranch": "The partner is now active and shows in the app"
     },
