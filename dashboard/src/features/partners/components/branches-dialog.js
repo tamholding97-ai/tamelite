@@ -59,8 +59,8 @@ export function BranchesDialog({ partner, onClose }) {
                     <p className="flex flex-wrap items-center gap-2 font-medium">
                       {branch.name}
                       {!branch.isActive && (
-                        <Badge tone={branch.inactiveReason === "no_offers" ? "warning" : "neutral"} dot>
-                          {branch.inactiveReason === "no_offers" ? t("partners.branches.noOffers") : t("partners.inactive")}
+                        <Badge tone="neutral" dot>
+                          {t("partners.inactive")}
                         </Badge>
                       )}
                     </p>

@@ -12,8 +12,9 @@ import { checkCategory } from "./partners.service";
 
 // Branches: a partner's places, each with its map pin. Never deleted: a closed branch becomes
 // inactive (offers limited to it stop showing there; an offer left with no active branch is hidden).
-// A branch is active only while it has an offer: it switches on with its first offer and off when
-// it has none left (see syncLiveStatus); its partner follows (active with an active branch).
+// A branch is active when added and changes only when an admin changes it; its partner follows
+// (active with its first active branch, see syncLiveStatus). The app shows a branch only while it has
+// a live offer (checked in the Mobile API): `hasOffer` tells the admin.
 
 const pick = (en: string, ar: string, locale: Locale) => (locale === "ar" ? ar || en : en);
 const coordinate = (v: string | null) => (v === null ? null : Number(v));
@@ -70,9 +71,9 @@ export function presentBranch(row: BranchRow, locale: Locale, categories: Lookup
     /** The partner's category or a sub-category of it ({ id, name, path, isShown }) */
     category: categories.present(row.category_id),
     isActive: row.status === "active",
-    /** Why it's inactive: "manual" (an admin), "no_offers" (automatic: active again with an offer); null when active */
+    /** Why it's inactive: "manual" (an admin); null when active */
     inactiveReason: row.status === "active" ? null : (row.inactive_reason ?? "manual"),
-    /** It has an offer (active, in its dates, for it or for all branches), so it can be active */
+    /** It has a live offer (active, in its dates, for it or for all branches): without one the app doesn't show it */
     hasOffer: row.has_offer,
     /** The popular location it's in (a mall, an area...), or null */
     location: row.location_id ? { id: row.location_id, name: pick(row.location_name_en ?? "", row.location_name_ar ?? "", locale), isActive: row.location_active === true } : null,
@@ -109,10 +110,9 @@ export async function addBranch(partnerId: string, input: CreateBranchBody, user
   if (!partner.category_id) throw new AppError("PARTNER_NO_CATEGORY", "Set the partner's category first");
   const categoryId = input.categoryId ?? partner.category_id;
   if (input.categoryId) await checkBranchCategory(partner.category_id, input.categoryId, locale);
-  // A new branch is active once it has an offer: right away when the partner has one for all its
-  // branches, otherwise with its first offer. Its partner becomes active with its first active branch.
+  // A new branch is active (unless added as inactive); its partner becomes active with its first active branch
   if (input.locationId) await checkLocation(input.locationId);
-  const id = await insertBranch(partnerId, { ...input, categoryId, isActive: false, inactiveReason: input.isActive === false ? "manual" : "no_offers" }, userId);
+  const id = await insertBranch(partnerId, { ...input, categoryId, isActive: input.isActive !== false, inactiveReason: input.isActive === false ? "manual" : null }, userId);
   await syncLiveStatus(partnerId);
   const after = await findPartner(partnerId);
   return {
@@ -145,13 +145,9 @@ export async function editBranch(partnerId: string, id: string, changes: UpdateB
     categoryId: changes.categoryId ?? current.category_id,
     isActive: changes.isActive ?? current.status === "active",
     locationId: changes.locationId !== undefined ? changes.locationId : current.location_id,
-    // Made inactive by an admin: stays so. Otherwise it keeps its reason (e.g. no offers yet)
-    inactiveReason: changes.isActive === false ? "manual" : current.inactive_reason === "no_offers" ? "no_offers" : "manual",
+    // Made inactive by an admin
+    inactiveReason: "manual",
   };
-  // Active only with an offer
-  if (changes.isActive === true && current.status !== "active" && !current.has_offer) {
-    throw new AppError("BRANCH_NEEDS_OFFER", "This branch has no offer. Add an offer for it (or for all branches) and it becomes active by itself.");
-  }
   if (changes.categoryId && changes.categoryId !== current.category_id) {
     const partner = await findPartner(partnerId);
     if (!partner?.category_id) throw new AppError("PARTNER_NO_CATEGORY", "Set the partner's category first");

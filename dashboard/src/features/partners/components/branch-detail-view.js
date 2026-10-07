@@ -98,9 +98,14 @@ export function BranchDetailView({ partnerId, branchId }) {
                 </span>
               )}
               <h1 className="text-ink text-xl font-semibold">{branch.name}</h1>
-              <Badge tone={branch.isActive ? "success" : branch.inactiveReason === "no_offers" ? "warning" : "neutral"} dot>
-                {branch.isActive ? t("partners.branchDetail.open") : branch.inactiveReason === "no_offers" ? t("partners.branches.noOffers") : t("partners.detail.closed")}
+              <Badge tone={branch.isActive ? "success" : "neutral"} dot>
+                {branch.isActive ? t("partners.branchDetail.open") : t("partners.detail.closed")}
               </Badge>
+              {branch.isActive && !branch.hasOffer && (
+                <Badge tone="warning" dot title={t("partners.branches.needsOffer")}>
+                  {t("partners.branches.noOffers")}
+                </Badge>
+              )}
             </div>
             <p className="text-muted mt-1 text-sm">
               <Link href={`/partners/${partnerId}`} className="hover:text-brand hover:underline">
@@ -167,8 +172,6 @@ export function BranchDetailView({ partnerId, branchId }) {
                 onClick={toggle}
                 loading={update.isPending || deactivate.isPending}
                 className={branch.isActive ? "text-warning hover:bg-warning-soft" : undefined}
-                disabled={!branch.isActive && !branch.hasOffer}
-                tooltip={!branch.isActive && !branch.hasOffer ? t("partners.branches.needsOffer") : undefined}
               >
                 {branch.isActive ? <PowerOff className="size-4" aria-hidden /> : <RotateCcw className="size-4" aria-hidden />}
                 {branch.isActive ? t("partners.branchDetail.close") : t("partners.branchDetail.reopen")}
