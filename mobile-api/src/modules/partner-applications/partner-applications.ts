@@ -8,7 +8,7 @@ import { ok, created } from "@/lib/response";
 import { pageOf } from "@/lib/list-options";
 import { parseBody, parseQuery, route } from "@/middleware/route";
 import { pageQuery } from "@/modules/offers/offers.validation";
-import { accessView } from "@/modules/categories/categories.service";
+import { accessView, loadTree } from "@/modules/categories/categories.service";
 import { applicationReceivedEmail } from "./partner-applications.emails";
 
 // "Apply to Become a Partner": a member sends their business; the super admin approves or rejects
@@ -28,9 +28,13 @@ const applicationBody = z.object({
 });
 
 /** The main categories to choose from (active ones). */
+/** Every active main category, empty ones too: a new business may be the first in its category. */
 async function categoryChoices(memberId: string, locale: Locale) {
-  const access = await accessView(memberId, locale);
-  return access.visible.filter((c) => !c.parent_id).map((c) => ({ id: c.id, name: access.nameOf(c) }));
+  const [access, tree] = await Promise.all([accessView(memberId, locale), loadTree()]);
+  return tree.rows
+    .filter((c) => !c.parent_id && tree.active.get(c.id))
+    .sort((a, b) => a.sort_order - b.sort_order || a.name_en.localeCompare(b.name_en))
+    .map((c) => ({ id: c.id, name: access.nameOf(c) }));
 }
 
 // GET /api/v1/partner-applications/categories  (signed in) -> { items: [{ id, name }] }   the Category dropdown

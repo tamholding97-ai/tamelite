@@ -1,7 +1,9 @@
+import { z } from "zod";
 import { Errors } from "@/lib/errors";
 import { ok } from "@/lib/response";
 import { hasPermission } from "@/middleware/auth.middleware";
 import { parseBody, parseQuery, route } from "@/middleware/route";
+import { getMemberProfile, getMemberSection } from "./member-profile";
 import { changeMemberStatus, disableMemberTwoFactor, editMember, getMember, getMembers, renewMember } from "./members.service";
 import { changeMemberStatusBody, listMembersQuery, renewMemberBody, updateMemberBody } from "./members.validation";
 
@@ -20,6 +22,29 @@ export const list = route(
 export const get = route<{ id: string }>(async ({ params, locale }) => ok(await getMember(params.id, locale)), {
   permission: "members.view",
 });
+
+// GET /api/v1/members/:id/profile -> { member, card, openRequest, notificationsOff, totalSaved, counts }
+// The top of the member page: details, card, membership and how many rows each tab has.
+export const profile = route<{ id: string }>(async ({ params, locale }) => ok(await getMemberProfile(params.id, locale)), {
+  permission: "members.view",
+});
+
+const sectionQuery = z.object({
+  page: z.preprocess((v) => (v === "" || v === null ? undefined : v), z.coerce.number().int().min(1).default(1)),
+  pageSize: z.preprocess((v) => (v === "" || v === null ? undefined : v), z.coerce.number().int().min(1).max(100).default(10)),
+});
+
+// GET /api/v1/members/:id/history/:section?page=&pageSize=   -> { section, items, total, page, pageSize, hasMore }
+// One tab of the member page, newest first. Sections: redemptions, memberships, requests, likedOffers,
+// likedBranches, likedPartners, signIns, devices, sessions, notifications, searches, activity, scans,
+// applications, cardRequests.
+export const history = route<{ id: string; section: string }>(
+  async ({ req, params, locale }) => {
+    const { page, pageSize } = parseQuery(req, sectionQuery);
+    return ok(await getMemberSection(params.id, params.section, page, pageSize, locale));
+  },
+  { permission: "members.view" },
+);
 
 // PUT /api/v1/members/:id  { name, email, phone, cardType }  (super admin)
 export const update = route<{ id: string }>(

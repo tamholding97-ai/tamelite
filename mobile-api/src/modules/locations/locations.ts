@@ -10,22 +10,23 @@ import { branchCards } from "@/modules/branches/branches.service";
 import { listOpenBranchesByIds } from "@/modules/branches/branches.repository";
 import { accessView } from "@/modules/categories/categories.service";
 import { nearQuery, pageQuery } from "@/modules/offers/offers.validation";
+import { BRANCH_HAS_OFFER } from "@/modules/offers/offers.repository";
 import type { Near } from "@/modules/offers/offers.service";
 
 // Popular Locations: places the super admin adds in the dashboard (malls, areas, hotels...), each with
-// the branches in it. Every active one is sent (with how many branches the app shows there); the
+// the branches in it. Only active ones with a branch the app shows (open, with a live offer); the
 // branches of one come by its id.
 
 const pick = (en: string, ar: string, locale: Locale) => (locale === "ar" ? ar || en : en);
 
-/** Every active location with its open branches (among the categories the app shows; none = an empty list). */
+/** Active locations with their open branches that have a live offer (among the categories the app shows); none: left out. */
 async function branchIdsByLocation(categoryIds: string[], locationId: string | null = null) {
   return queryRows<{ location_id: string; name_en: string; name_ar: string; branch_ids: string[] }>(
     `SELECT l.id AS location_id, l.name_en, l.name_ar,
             COALESCE(array_agg(b.id) FILTER (WHERE b.id IS NOT NULL), '{}') AS branch_ids
      FROM popular_locations l
-     LEFT JOIN (partner_branches b JOIN partners p ON p.id = b.partner_id AND p.status = 'active')
-       ON b.location_id = l.id AND b.status = 'active' AND COALESCE(b.category_id, p.category_id) = ANY($1::uuid[])
+     JOIN (partner_branches b JOIN partners p ON p.id = b.partner_id AND p.status = 'active')
+       ON b.location_id = l.id AND b.status = 'active' AND ${BRANCH_HAS_OFFER} AND COALESCE(b.category_id, p.category_id) = ANY($1::uuid[])
      WHERE l.status = 'active' AND ($2::uuid IS NULL OR l.id = $2)
      GROUP BY l.id
      ORDER BY count(b.id) DESC, lower(l.name_en)`,
@@ -33,7 +34,7 @@ async function branchIdsByLocation(categoryIds: string[], locationId: string | n
   );
 }
 
-/** GET /popular-locations: every active popular location, the ones with the most branches first. */
+/** GET /popular-locations: active popular locations with a branch, the ones with the most branches first. */
 export async function getLocations(memberId: string, locale: Locale, page: number, pageSize: number) {
   const access = await accessView(memberId, locale);
   const rows = await branchIdsByLocation(access.visible.map((c) => c.id));
@@ -64,6 +65,8 @@ export async function getLocationBranches(memberId: string, locale: Locale, id: 
   const access = await accessView(memberId, locale);
   const visible = access.visible.map((c) => c.id);
   const [row] = await branchIdsByLocation(visible, id);
+  // Nothing in it now: not sent
+  if (!row) throw new AppError("LOCATION_NOT_FOUND", "This location isn't available");
   const rows = await listOpenBranchesByIds(row?.branch_ids ?? [], visible);
   const cards = (await branchCards(rows, access, locale, near)).sort(
     (a, b) => (near ? (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity) : 0) || `${a.partner.name} ${a.name}`.localeCompare(`${b.partner.name} ${b.name}`),
@@ -73,7 +76,7 @@ export async function getLocationBranches(memberId: string, locale: Locale, id: 
 }
 
 // GET /api/v1/popular-locations?page=&pageSize=  (signed in) -> { items: [{ id, name, image, branchCount }], total, page, pageSize, hasMore }
-// Every active popular location (branchCount can be 0).
+// Active popular locations with at least one branch the app shows.
 export const listLocations = route(
   async ({ req, member, locale }) => {
     const { page, pageSize } = parseQuery(req, pageQuery);

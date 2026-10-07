@@ -1,6 +1,6 @@
 import { queryOne, queryRows } from "@/lib/db";
 import { NEW_DAYS } from "@/lib/list-options";
-import { IN_CATEGORIES, LIVE, type BranchRow } from "@/modules/offers/offers.repository";
+import { BRANCH_HAS_OFFER, IN_CATEGORIES, LIVE, type BranchRow } from "@/modules/offers/offers.repository";
 
 export interface PartnerRow {
   id: string;
@@ -15,9 +15,11 @@ export interface PartnerRow {
   is_new: boolean;
 }
 
-// Active partners in (or with an active branch in) these shown categories
-const IN_SHOWN = (param: string) => `p.status = 'active' AND (p.category_id = ANY(${param}::uuid[]) OR EXISTS (
-  SELECT 1 FROM partner_branches b WHERE b.partner_id = p.id AND b.status = 'active' AND b.category_id = ANY(${param}::uuid[])))`;
+// Active partners with an open branch that has a live offer, in these shown categories (the branch's
+// category, else the partner's): a partner with nothing to offer isn't sent
+const IN_SHOWN = (param: string) => `p.status = 'active' AND EXISTS (
+  SELECT 1 FROM partner_branches b WHERE b.partner_id = p.id AND b.status = 'active' AND ${BRANCH_HAS_OFFER}
+    AND COALESCE(b.category_id, p.category_id) = ANY(${param}::uuid[]))`;
 
 /** Every active partner in these categories (optionally matching a name), by name. */
 export function listActivePartners(categoryIds: string[], search: string | null) {
@@ -45,7 +47,7 @@ export function openBranches(partnerIds: string[]) {
     `SELECT b.partner_id, b.partner_id AS offer_id, b.id, b.name_en, b.name_ar, b.address_en, b.address_ar, b.latitude::text, b.longitude::text,
             b.phones, b.email, b.opening_hours, COALESCE(b.category_id, p.category_id) AS category_id
      FROM partner_branches b JOIN partners p ON p.id = b.partner_id
-     WHERE b.partner_id = ANY($1::uuid[]) AND b.status = 'active'
+     WHERE b.partner_id = ANY($1::uuid[]) AND b.status = 'active' AND ${BRANCH_HAS_OFFER}
      ORDER BY b.sort_order, b.created_at`,
     [partnerIds],
   );

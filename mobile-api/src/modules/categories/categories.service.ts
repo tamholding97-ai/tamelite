@@ -6,7 +6,7 @@ import { localized } from "@/lib/locale";
 import { picturesFor, type Picture } from "@/lib/media";
 import { pageOf } from "@/lib/list-options";
 import { livePlaces } from "@/modules/offers/offers.repository";
-import { categoryInterest, listActivePlans, listCategoryRows, memberCategoryUsage, memberPlan, trendingRows, type CategoryRow } from "./categories.repository";
+import { categoriesWithContent, categoryInterest, listActivePlans, listCategoryRows, memberCategoryUsage, memberPlan, trendingRows, type CategoryRow } from "./categories.repository";
 
 // Categories in the app, one level at a time: the main categories (a page at a time; the home screen
 // asks for the first few), then a category's sub-categories when it's opened, its offers, and
@@ -45,23 +45,36 @@ export interface AppCategory {
   subCategoryCount: number;
 }
 
-/** The shown tree (active, with every parent active) with each category's effective plans. */
+/**
+ * The shown tree with each category's effective plans. Shown = active (with every parent active) and
+ * something in it or under it: an open branch with a live offer. `active`: active, empty or not (the
+ * partner application form lists those).
+ */
 export async function loadTree() {
-  const [rows, plans] = await Promise.all([listCategoryRows(), listActivePlans()]);
+  const [rows, plans, content] = await Promise.all([listCategoryRows(), listActivePlans(), categoriesWithContent()]);
   const byId = new Map(rows.map((r) => [r.id, r]));
   const all = plans.map((p) => p.key);
   const effective = new Map<string, string[]>();
-  const shown = new Map<string, boolean>();
+  const active = new Map<string, boolean>();
   const resolve = (row: CategoryRow): void => {
     if (effective.has(row.id)) return;
     const parent = row.parent_id ? byId.get(row.parent_id) : undefined;
     if (parent) resolve(parent);
     const parentPlans = parent ? effective.get(parent.id)! : all;
     effective.set(row.id, row.restricted ? parentPlans.filter((k) => row.card_types.includes(k)) : parentPlans);
-    shown.set(row.id, row.is_active && (parent ? shown.get(parent.id)! : true));
+    active.set(row.id, row.is_active && (parent ? active.get(parent.id)! : true));
   };
   rows.forEach(resolve);
-  return { rows, byId, plans, effective, shown };
+  // Something in it or under it (any depth)
+  const children = new Map<string, CategoryRow[]>();
+  for (const row of rows) if (row.parent_id) children.set(row.parent_id, [...(children.get(row.parent_id) ?? []), row]);
+  const filled = new Map<string, boolean>();
+  const hasContent = (row: CategoryRow): boolean => {
+    if (!filled.has(row.id)) filled.set(row.id, content.has(row.id) || (children.get(row.id) ?? []).some((c) => active.get(c.id) && hasContent(c)));
+    return filled.get(row.id)!;
+  };
+  const shown = new Map(rows.map((row) => [row.id, active.get(row.id)! && hasContent(row)]));
+  return { rows, byId, plans, effective, shown, active };
 }
 
 /**
@@ -99,7 +112,7 @@ export function categoryRef(access: Access, id: string | null) {
 }
 
 /** Everything needed to show categories to one member, in their order. */
-async function memberView(memberId: string, locale: Locale) {
+export async function memberView(memberId: string, locale: Locale) {
   const [access, usage, placeRows] = await Promise.all([accessView(memberId, locale), memberCategoryUsage(memberId), livePlaces()]);
   const { visible, childrenOf } = access;
   const opens = new Map(usage.map((u) => [u.category_id, u.opens]));
@@ -351,7 +364,8 @@ export async function getTrendingCategories(memberId: string, locale: Locale, pa
   const candidates = rows.filter((r) => visible.has(r.id) && r.mode !== "hidden");
   const cards = new Map((await view.present(candidates.map((r) => visible.get(r.id)!))).map((c) => [c.id, c]));
   const score = (r: (typeof rows)[number]) => r.opens + 3 * r.likes + 5 * r.redeems;
-  const pinned = candidates.filter((r) => r.mode === "pinned").sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+  // Pinned ones too only with offers (nothing empty is sent)
+  const pinned = candidates.filter((r) => r.mode === "pinned" && cards.get(r.id)!.offerCount > 0).sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
   const auto = candidates
     .filter((r) => !r.mode && cards.get(r.id)!.offerCount > 0)
     .sort((a, b) => score(b) - score(a) || visible.get(a.id)!.sort_order - visible.get(b.id)!.sort_order);

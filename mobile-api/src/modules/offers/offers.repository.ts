@@ -7,6 +7,16 @@ import { NEW_DAYS } from "@/lib/list-options";
 /** In one of these categories through an open branch it's valid at (or its partner): the offer_places view */
 export const IN_CATEGORIES = (param: string) => `o.id IN (SELECT offer_id FROM offer_places WHERE is_open AND category_id = ANY(${param}::uuid[]))`;
 
+// The app's chain: category -> sub-category -> partner -> branch -> offer. Nothing empty is sent: a
+// branch only with a live offer there, a partner only with such a branch, a category only with such a
+// branch in it or under it (categories.service), a popular location / promotion likewise.
+/** The branch (alias `b`) has a live offer now: its partner's, active, in its dates, for all branches or for it. */
+export const BRANCH_HAS_OFFER = `EXISTS (SELECT 1 FROM offers lo WHERE lo.partner_id = b.partner_id AND lo.status = 'active'
+  AND (lo.valid_from IS NULL OR lo.valid_from <= CURRENT_DATE) AND (lo.valid_to IS NULL OR lo.valid_to >= CURRENT_DATE)
+  AND (lo.all_branches OR EXISTS (SELECT 1 FROM offer_branches lob WHERE lob.offer_id = lo.id AND lob.branch_id = b.id)))`;
+/** The partner (alias `p`) is active and has an open branch with a live offer. */
+export const PARTNER_HAS_BRANCH = `p.status = 'active' AND EXISTS (SELECT 1 FROM partner_branches b WHERE b.partner_id = p.id AND b.status = 'active' AND ${BRANCH_HAS_OFFER})`;
+
 export const LIVE = `o.status = 'active' AND p.status = 'active'
               AND (o.valid_from IS NULL OR o.valid_from <= CURRENT_DATE) AND (o.valid_to IS NULL OR o.valid_to >= CURRENT_DATE)
               AND (o.all_branches OR EXISTS (SELECT 1 FROM offer_branches ob JOIN partner_branches b ON b.id = ob.branch_id

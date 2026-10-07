@@ -1,3 +1,4 @@
+import { BRANCH_HAS_OFFER } from "@/modules/offers/offers.repository";
 import { db, queryOne, queryRows, type Queryable } from "@/lib/db";
 
 export interface CategoryRow {
@@ -46,6 +47,16 @@ export function memberCategoryUsage(memberId: string) {
 }
 
 /** The card type that decides what the member can open; an expired member counts as on the Free card. */
+/** The categories that have an open branch with a live offer (the branch's category, else its partner's). */
+export async function categoriesWithContent() {
+  const rows = await queryRows<{ category_id: string }>(
+    `SELECT DISTINCT COALESCE(b.category_id, p.category_id) AS category_id
+     FROM partner_branches b JOIN partners p ON p.id = b.partner_id
+     WHERE b.status = 'active' AND p.status = 'active' AND ${BRANCH_HAS_OFFER} AND COALESCE(b.category_id, p.category_id) IS NOT NULL`,
+  );
+  return new Set(rows.map((r) => r.category_id));
+}
+
 export async function memberPlan(memberId: string) {
   const row = await queryOne<{ plan: string | null }>(
     `SELECT CASE WHEN status = 'expired'

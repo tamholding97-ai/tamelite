@@ -1,9 +1,9 @@
 import { queryOne, queryRows } from "@/lib/db";
 import { NEW_DAYS } from "@/lib/list-options";
-import { IN_CATEGORIES, LIVE, type BranchRow } from "@/modules/offers/offers.repository";
+import { BRANCH_HAS_OFFER, IN_CATEGORIES, LIVE, type BranchRow } from "@/modules/offers/offers.repository";
 
-// Branches in the app: open branches of active partners, in a shown category (the branch's own,
-// else its partner's).
+// Branches in the app: open branches of active partners that have a live offer, in a shown category
+// (the branch's own, else its partner's).
 
 export interface OpenBranchRow extends BranchRow {
   partner_id: string;
@@ -31,7 +31,7 @@ const SELECT = `
          l.id AS location_id, l.name_en AS location_name_en, l.name_ar AS location_name_ar
   FROM partner_branches b JOIN partners p ON p.id = b.partner_id
   LEFT JOIN popular_locations l ON l.id = b.location_id AND l.status = 'active'
-  WHERE b.status = 'active' AND p.status = 'active' AND COALESCE(b.category_id, p.category_id) = ANY($1::uuid[])`;
+  WHERE b.status = 'active' AND p.status = 'active' AND ${BRANCH_HAS_OFFER} AND COALESCE(b.category_id, p.category_id) = ANY($1::uuid[])`;
 
 /** Open branches in these categories: optionally of one partner, or matching a name (branch, partner or address). */
 export function listOpenBranches(categoryIds: string[], filters: { partnerId?: string | null; search?: string | null } = {}) {

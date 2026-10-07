@@ -14,6 +14,20 @@ export function useMembers(params, { enabled = true } = {}) {
   });
 }
 
+export function useMemberProfile(id) {
+  const locale = useLocale();
+  return useQuery({ queryKey: ["members", "profile", id, locale], queryFn: () => membersService.profile(id) });
+}
+
+export function useMemberSection(id, section, page, pageSize) {
+  const locale = useLocale();
+  return useQuery({
+    queryKey: ["members", "history", id, section, page, pageSize, locale],
+    queryFn: () => membersService.history(id, section, { page, pageSize }),
+    placeholderData: keepPreviousData,
+  });
+}
+
 function useMemberChange(mutationFn) {
   const queryClient = useQueryClient();
   return useMutation({

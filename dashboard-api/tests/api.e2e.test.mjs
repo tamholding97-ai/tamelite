@@ -2486,6 +2486,25 @@ describe("partner promotions and card type priority", { skip: !process.env.TEST_
     assert.equal((await call("POST", "/api/v1/locations", { token: admin, body: { nameEn: `Place Vendome ${stamp}`, nameAr: "x" } })).status, 201);
   });
 
+  test("a member's page: profile with counts, and every tab in pages, newest first", async () => {
+    const stamp = Date.now();
+    const [m] = await sql(`INSERT INTO members (name, email, status) VALUES ('Page Member', $1, 'active') RETURNING id`, [`page.${stamp}@example.com`]);
+    await sql(`INSERT INTO member_sign_ins (member_id, method, success, email_attempted) SELECT $1, 'password', true, 'x' FROM generate_series(1, 3)`, [m.id]);
+    await sql(`INSERT INTO member_recent_searches (member_id, query, query_key) VALUES ($1, 'pizza', 'pizza')`, [m.id]);
+    const profile = (await call("GET", `/api/v1/members/${m.id}/profile`, { token: admin })).body.data;
+    assert.deepEqual([profile.member.name, profile.counts.signIns, profile.counts.searches, profile.counts.redemptions, profile.totalSaved], ["Page Member", 3, 1, 0, 0]);
+    assert.ok("card" in profile && "notificationsOff" in profile);
+    const signIns = (await call("GET", `/api/v1/members/${m.id}/history/signIns?pageSize=2`, { token: admin })).body.data;
+    assert.deepEqual([signIns.total, signIns.items.length, signIns.hasMore, signIns.items[0].method], [3, 2, true, "password"]);
+    const sections = ["redemptions", "memberships", "requests", "interests", "likedOffers", "likedBranches", "likedPartners", "devices", "sessions", "notifications", "searches", "activity", "scans", "applications", "cardRequests"];
+    for (const section of sections) {
+      const res = await call("GET", `/api/v1/members/${m.id}/history/${section}`, { token: admin });
+      assert.equal(res.body.success, true, `${section}: ${JSON.stringify(res.body)}`);
+    }
+    expectError(await call("GET", `/api/v1/members/${m.id}/history/nope`, { token: admin }), 400, "SECTION_NOT_FOUND");
+    expectError(await call("GET", "/api/v1/members/00000000-0000-0000-0000-000000000000/profile", { token: admin }), 400, "MEMBER_NOT_FOUND");
+  });
+
   test("card type priority: 1 = the highest; new ones last or at a chosen place; moving one shifts the ones between", async () => {
     const stamp = Date.now();
     const order = async () => (await call("GET", "/api/v1/card-types", { token: admin })).body.data.sort((a, b) => a.priority - b.priority);
