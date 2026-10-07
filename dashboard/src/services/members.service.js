@@ -8,6 +8,10 @@ export const membersService = {
       query: { page, pageSize, name, email, phone, cardNumber, cardType, status, source, dateFrom, dateTo, sortBy, sortDir },
     }),
   get: (id) => apiFetch(`/api/v1/members/${id}`),
+  // The member page: details, card, membership, counts per tab
+  profile: (id) => apiFetch(`/api/v1/members/${id}/profile`),
+  // One tab of the member page (redemptions, memberships, likedOffers, signIns...), newest first
+  history: (id, section, { page = 1, pageSize = 10 } = {}) => apiFetch(`/api/v1/members/${id}/history/${section}`, { query: { page, pageSize } }),
   // Super admin: { name, email, phone, cardType }
   update: (id, payload) => apiFetch(`/api/v1/members/${id}`, { method: "PUT", body: payload }),
   // Super admin: "suspended" | "active" (reactivate) | "deactivated". Only the status changes.

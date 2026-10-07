@@ -32,6 +32,10 @@ import { MemberStatusDialog, statusTargets } from "./member-status-dialog";
 import { RenewDialog } from "./renew-dialog";
 import { TwoFactorOffDialog } from "./two-factor-off-dialog";
 import { formatCardNumber } from "@/lib/card-number";
+import { useRouter } from "@/i18n/navigation";
+
+// A click on a button, link or field inside a row does only that; anywhere else opens the member
+const isControl = (e) => Boolean(e.target.closest("button, a, input, select, [role=dialog]"));
 
 const STATUS_TONES = { active: "success", waiting: "warning", suspended: "danger", expired: "warning", deactivated: "neutral", deleted: "neutral" };
 const SOURCE_ICONS = { mobile_app: Smartphone, admin_request: UserPlus };
@@ -42,6 +46,7 @@ const STICKY_END = "sticky end-0 z-[1] shadow-[-8px_0_8px_-8px_rgb(19_35_43/0.18
 
 export function MembersView() {
   const t = useTranslations();
+  const router = useRouter();
   const format = useFormatter();
   const errorMessage = useErrorMessage();
   const { can } = useAuth();
@@ -193,7 +198,11 @@ export function MembersView() {
                   const SourceIcon = SOURCE_ICONS[member.source] ?? Smartphone;
                   const changed = member.statusChangedAt && ["suspended", "expired", "deactivated", "deleted"].includes(member.status);
                   return (
-                    <tr key={member.id} className="group hover:bg-paper/50">
+                    <tr
+                      key={member.id}
+                      onClick={(e) => !isControl(e) && router.push(`/members/${member.id}`)}
+                      className="group hover:bg-paper/50 cursor-pointer"
+                    >
                       <Td>
                         <div className="flex items-center gap-3">
                           <Avatar name={member.name} />

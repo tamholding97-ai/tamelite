@@ -3,6 +3,7 @@ import { queryRows } from "@/lib/db";
 import { ok } from "@/lib/response";
 import { picturesFor } from "@/lib/media";
 import { pageOf } from "@/lib/list-options";
+import { PARTNER_HAS_BRANCH } from "@/modules/offers/offers.repository";
 import { parseQuery, route } from "@/middleware/route";
 import { pageQuery } from "@/modules/offers/offers.validation";
 
@@ -17,7 +18,7 @@ export async function getPromotions(locale: Locale) {
   const rows = await queryRows<{ id: string; partner_id: string; name_en: string; name_ar: string; starts_on: string; ends_on: string }>(
     `SELECT pr.id, pr.partner_id, p.name_en, p.name_ar, pr.starts_on::text, pr.ends_on::text
      FROM partner_promotions pr JOIN partners p ON p.id = pr.partner_id
-     WHERE pr.status = 'active' AND p.status = 'active' AND pr.starts_on <= CURRENT_DATE AND pr.ends_on >= CURRENT_DATE
+     WHERE pr.status = 'active' AND ${PARTNER_HAS_BRANCH} AND pr.starts_on <= CURRENT_DATE AND pr.ends_on >= CURRENT_DATE
      ORDER BY pr.sort_order, pr.starts_on DESC, pr.created_at DESC`,
   );
   const [pictures, logos] = await Promise.all([

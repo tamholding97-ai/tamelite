@@ -1,4 +1,5 @@
 import { queryRows } from "@/lib/db";
+import { BRANCH_HAS_OFFER } from "@/modules/offers/offers.repository";
 
 // The member's search history (member_recent_searches) and what they viewed (member_usage_events).
 
@@ -73,7 +74,7 @@ export function findBranchMatches(pattern: string) {
        SELECT b.id, b.partner_id, b.name_en, b.name_ar, b.address_en, b.address_ar, b.location_id, COALESCE(b.category_id, p.category_id) AS category_id,
               p.name_en AS partner_en, p.name_ar AS partner_ar
        FROM partner_branches b JOIN partners p ON p.id = b.partner_id
-       WHERE b.status = 'active' AND p.status = 'active'
+       WHERE b.status = 'active' AND p.status = 'active' AND ${BRANCH_HAS_OFFER}
      )
      SELECT id AS branch_id, 'branch' AS kind, ARRAY[name_en, name_ar, address_en, address_ar] AS texts FROM open
      WHERE name_en ILIKE $1 OR name_ar ILIKE $1 OR address_en ILIKE $1 OR address_ar ILIKE $1

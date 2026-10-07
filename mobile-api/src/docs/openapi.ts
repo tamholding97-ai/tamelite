@@ -1786,6 +1786,131 @@ export const openApiSpec = {
         },
       },
     },
+    "/api/v1/your-interests": {
+      get: {
+        tags: ["Categories"],
+        summary: "Your interests (picked by the member)",
+        description:
+          "The categories the member picked themselves (sub-categories, or main categories without sub-categories), in the order " +
+          "they picked them. Only active ones that have something in them (an open branch or a live offer) are sent; one that becomes " +
+          "empty or hidden later is kept but left out. Change the list with PUT; the choices are in GET /your-interests/options.",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: ok(
+            "The member's interests",
+            {
+              type: "object",
+              properties: {
+                total: { type: "integer" },
+                items: { type: "array", items: { allOf: [{
+  type: "object",
+  properties: {
+    id: { type: "string", format: "uuid" },
+    name: { type: "string", example: "Golf" },
+    parentId: { type: "string", format: "uuid", description: "The main category it's under" },
+    parentName: { type: "string", nullable: true, example: "Sports & Fitness" },
+    image: { type: "string", nullable: true, description: "Picture URL; null: show icon / iconSvg" },
+    icon: { type: "string", nullable: true },
+    iconSvg: { type: "string", nullable: true },
+    offerCount: { type: "integer" },
+    isLocked: { type: "boolean", description: "Its offers aren't in the member's card (it can still be picked)" },
+  },
+}, { type: "object", properties: { selectedAt: { type: "string", format: "date-time" } } }] } },
+              },
+            },
+            {
+              total: 1,
+              items: [{ id: "5b3f0c1e-2d4a-4b6c-8e9f-0a1b2c3d4e5f", name: "Golf", parentId: "1a2b3c4d-0000-4000-8000-000000000001", parentName: "Sports & Fitness", image: null, icon: "⛳", iconSvg: null, offerCount: 4, isLocked: false, selectedAt: "2026-10-07T10:00:00.000Z" }],
+            },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+      put: {
+        tags: ["Categories"],
+        summary: "Save your interests",
+        description:
+          "The member's new list (`categoryIds`, in the order picked), up to 50. It replaces the old list; `[]` clears it. Ones taken " +
+          "out are kept in the database (marked removed) and come back if picked again. Only what /options offers can be picked: a " +
+          "main category with sub-categories, an empty, hidden or unknown one is `INTEREST_NOT_AVAILABLE`. Answers the saved list, as GET.",
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody(
+          { type: "object", required: ["categoryIds"], properties: { categoryIds: { type: "array", maxItems: 50, items: { type: "string", format: "uuid" } } } },
+          { categoryIds: ["5b3f0c1e-2d4a-4b6c-8e9f-0a1b2c3d4e5f"] },
+        ),
+        responses: {
+          200: ok("The saved list", { type: "object", properties: { total: { type: "integer" }, items: { type: "array", items: {
+  type: "object",
+  properties: {
+    id: { type: "string", format: "uuid" },
+    name: { type: "string", example: "Golf" },
+    parentId: { type: "string", format: "uuid", description: "The main category it's under" },
+    parentName: { type: "string", nullable: true, example: "Sports & Fitness" },
+    image: { type: "string", nullable: true, description: "Picture URL; null: show icon / iconSvg" },
+    icon: { type: "string", nullable: true },
+    iconSvg: { type: "string", nullable: true },
+    offerCount: { type: "integer" },
+    isLocked: { type: "boolean", description: "Its offers aren't in the member's card (it can still be picked)" },
+  },
+} } } }),
+          400: errors(400, [["INTEREST_NOT_AVAILABLE", "Not a sub-category the app shows"], ["VALIDATION_ERROR", "Not a list of ids, or more than 50"]]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/your-interests/options": {
+      get: {
+        tags: ["Categories"],
+        summary: "Interests to pick from",
+        description:
+          "Everything to pick from, by main category (both by name), the member's picked ones marked `isSelected`. A main category with " +
+          "sub-categories lists the ones that can be picked; one without sub-categories is picked itself (`isPickable: true`, " +
+          "`subCategories: []`). Only active categories with something in them (an open branch or a live offer); main categories " +
+          "with nothing to pick are left out.",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: ok(
+            "Main categories with their sub-categories",
+            {
+              type: "object",
+              properties: {
+                selectedCount: { type: "integer" },
+                max: { type: "integer", example: 50 },
+                items: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      id: { type: "string", format: "uuid" },
+                      name: { type: "string", example: "Sports & Fitness" },
+                      icon: { type: "string", nullable: true },
+                      iconSvg: { type: "string", nullable: true },
+                      isPickable: { type: "boolean", description: "No sub-categories: pick this main category itself" },
+                      isSelected: { type: "boolean" },
+                      subCategories: { type: "array", items: { allOf: [{
+  type: "object",
+  properties: {
+    id: { type: "string", format: "uuid" },
+    name: { type: "string", example: "Golf" },
+    parentId: { type: "string", format: "uuid", description: "The main category it's under" },
+    parentName: { type: "string", nullable: true, example: "Sports & Fitness" },
+    image: { type: "string", nullable: true, description: "Picture URL; null: show icon / iconSvg" },
+    icon: { type: "string", nullable: true },
+    iconSvg: { type: "string", nullable: true },
+    offerCount: { type: "integer" },
+    isLocked: { type: "boolean", description: "Its offers aren't in the member's card (it can still be picked)" },
+  },
+}, { type: "object", properties: { isSelected: { type: "boolean" } } }] } },
+                    },
+                  },
+                },
+              },
+            },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
     "/api/v1/promotions": {
       get: {
         tags: ["Partners"],
@@ -2828,8 +2953,8 @@ export const openApiSpec = {
         tags: ["Search"],
         summary: "Popular locations",
         description:
-          "Places the super admin adds (malls, areas, hotels: Popular Locations in the dashboard). Every active one, the ones with the most " +
-          "branches first (`branchCount`: the branches the app shows there; can be 0). Its branches: `GET /popular-locations/{id}/branches`.",
+          "Places the super admin adds (malls, areas, hotels: Popular Locations in the dashboard). Only active ones with a branch that has " +
+          "a live offer, the ones with the most branches first. Its branches: `GET /popular-locations/{id}/branches`.",
         security: [{ bearerAuth: [] }],
         parameters: [...PAGE_PARAMS],
         responses: {
@@ -2863,7 +2988,7 @@ export const openApiSpec = {
       get: {
         tags: ["Search"],
         summary: "Branches in a popular location",
-        description: "The open branches in one active popular location, the nearest first (with `lat` / `lng`), else by name. An inactive or unknown one is `LOCATION_NOT_FOUND`.",
+        description: "The open branches (with a live offer) in one active popular location, the nearest first (with `lat` / `lng`), else by name. An inactive, empty or unknown one is `LOCATION_NOT_FOUND`.",
         security: [{ bearerAuth: [] }],
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }, ...PAGE_PARAMS, ...NEAR_PARAMS],
         responses: {
