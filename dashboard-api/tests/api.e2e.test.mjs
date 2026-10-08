@@ -2485,6 +2485,33 @@ describe("partner promotions and card type priority", { skip: !process.env.TEST_
     assert.equal((await call("POST", "/api/v1/locations", { token: admin, body: { nameEn: `Place Vendome ${stamp}`, nameAr: "x" } })).status, 201);
   });
 
+  test("adding (or reopening) a branch switches its partner on, even one made inactive, so offers can be added", async () => {
+    const stamp = Date.now();
+    const category = (await call("POST", "/api/v1/categories", { token: admin, body: { nameEn: `Switch ${stamp}`, nameAr: `تشغيل ${stamp}` } })).body.data;
+    const partner = (await call("POST", "/api/v1/partners", { token: admin, body: { nameEn: `Switch ${stamp}`, nameAr: `تشغيل ${stamp}`, categoryId: category.id } })).body.data;
+    const hours = [1, 2, 3, 4, 5, 6, 7].map((day) => ({ day, slots: [{ opens: "09:00", closes: "22:00" }] }));
+    const add = (name) => call("POST", `/api/v1/partners/${partner.id}/branches`, { token: admin, body: { nameEn: name, nameAr: name, openingHours: hours } });
+    const first = (await add("First")).body.data;
+    // Made inactive by an admin (as old live data was marked), with its branch still open
+    await call("DELETE", `/api/v1/partners/${partner.id}`, { token: admin });
+    let state = (await call("GET", `/api/v1/partners/${partner.id}`, { token: admin })).body.data;
+    assert.deepEqual([state.isActive, state.inactiveReason], [false, "manual"]);
+    // A new branch switches it on, and offers can be added
+    const second = (await add("Second")).body.data;
+    assert.equal(second.partnerActivated, true);
+    state = (await call("GET", `/api/v1/partners/${partner.id}`, { token: admin })).body.data;
+    assert.deepEqual([state.isActive, state.inactiveReason, state.isShownInApp], [true, null, false], "active, but not in the app: no offer yet");
+    assert.ok((await call("GET", "/api/v1/partners/options", { token: admin })).body.data.some((p) => p.id === partner.id), "in the offer form");
+    assert.equal((await call("POST", "/api/v1/offers", { token: admin, body: { partnerId: partner.id, titleEn: `Deal ${stamp}`, titleAr: `عرض ${stamp}` } })).status, 201);
+    assert.equal((await call("GET", `/api/v1/partners/${partner.id}`, { token: admin })).body.data.isShownInApp, true, "in the app with a live offer");
+    // Reopening a closed branch does the same
+    await call("DELETE", `/api/v1/partners/${partner.id}/branches/${second.id}`, { token: admin });
+    await call("DELETE", `/api/v1/partners/${partner.id}`, { token: admin });
+    assert.equal((await call("PATCH", `/api/v1/partners/${partner.id}/branches/${second.id}`, { token: admin, body: { isActive: true } })).body.data.isActive, true);
+    assert.equal((await call("GET", `/api/v1/partners/${partner.id}`, { token: admin })).body.data.isActive, true);
+    assert.ok(first.id);
+  });
+
   test("a member's page: profile with counts, and every tab in pages, newest first", async () => {
     const stamp = Date.now();
     const [m] = await sql(`INSERT INTO members (name, email, status) VALUES ('Page Member', $1, 'active') RETURNING id`, [`page.${stamp}@example.com`]);

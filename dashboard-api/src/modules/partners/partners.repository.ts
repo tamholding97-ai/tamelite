@@ -16,6 +16,7 @@ export interface PartnerRow {
   from_application: boolean;
   offer_count: number;
   branch_count: number;
+  has_live_offer: boolean;
   created_at: Date;
   updated_at: Date;
 }
@@ -23,7 +24,12 @@ export interface PartnerRow {
 const SELECT = `SELECT p.id, p.name_en, p.name_ar, p.category_id, p.phone, p.email, p.description_en, p.description_ar, p.status, p.inactive_reason, p.created_at, p.updated_at,
                        EXISTS (SELECT 1 FROM partner_applications a WHERE a.partner_id = p.id AND a.status = 'approved') AS from_application,
                        (SELECT count(*)::int FROM offers o WHERE o.partner_id = p.id AND o.status = 'active') AS offer_count,
-                       (SELECT count(*)::int FROM partner_branches b WHERE b.partner_id = p.id AND b.status = 'active') AS branch_count
+                       (SELECT count(*)::int FROM partner_branches b WHERE b.partner_id = p.id AND b.status = 'active') AS branch_count,
+                       -- An open branch with a live offer (active, in its dates, for it or all branches): what the app needs to show it
+                       EXISTS (SELECT 1 FROM partner_branches b WHERE b.partner_id = p.id AND b.status = 'active' AND EXISTS (
+                         SELECT 1 FROM offers lo WHERE lo.partner_id = p.id AND lo.status = 'active'
+                           AND (lo.valid_from IS NULL OR lo.valid_from <= CURRENT_DATE) AND (lo.valid_to IS NULL OR lo.valid_to >= CURRENT_DATE)
+                           AND (lo.all_branches OR EXISTS (SELECT 1 FROM offer_branches lob WHERE lob.offer_id = lo.id AND lob.branch_id = b.id)))) AS has_live_offer
                 FROM partners p`;
 
 const SORT_SQL: Record<ListPartnersQuery["sortBy"], string> = {

@@ -7,7 +7,7 @@ import { categoryLookup } from "@/modules/categories/categories.service";
 import { isUuid } from "@/utils/validation";
 import { findBranch, insertBranch, listBranches, updateBranch, type BranchRow, type BranchValues } from "./branches.repository";
 import type { CreateBranchBody, UpdateBranchBody } from "./branches.validation";
-import { findPartner, syncLiveStatus } from "./partners.repository";
+import { findPartner, syncLiveStatus, updatePartner } from "./partners.repository";
 import { checkCategory } from "./partners.service";
 
 // Branches: a partner's places, each with its map pin. Never deleted: a closed branch becomes
@@ -110,9 +110,12 @@ export async function addBranch(partnerId: string, input: CreateBranchBody, user
   if (!partner.category_id) throw new AppError("PARTNER_NO_CATEGORY", "Set the partner's category first");
   const categoryId = input.categoryId ?? partner.category_id;
   if (input.categoryId) await checkBranchCategory(partner.category_id, input.categoryId, locale);
-  // A new branch is active (unless added as inactive); its partner becomes active with its first active branch
+  // A new branch is active (unless added as inactive), and so is its partner: an inactive partner is
+  // switched on by adding a branch, whatever made it inactive (offers can then be added). Members see
+  // them only once a branch has a live offer.
   if (input.locationId) await checkLocation(input.locationId);
   const id = await insertBranch(partnerId, { ...input, categoryId, isActive: input.isActive !== false, inactiveReason: input.isActive === false ? "manual" : null }, userId);
+  if (input.isActive !== false) await activatePartner(partnerId, userId);
   await syncLiveStatus(partnerId);
   const after = await findPartner(partnerId);
   return {
@@ -155,6 +158,14 @@ export async function editBranch(partnerId: string, id: string, changes: UpdateB
   }
   if (changes.locationId && changes.locationId !== current.location_id) await checkLocation(changes.locationId);
   await updateBranch(id, values, userId);
+  // Reopening a branch switches its partner on too
+  if (changes.isActive === true && current.status !== "active") await activatePartner(partnerId, userId);
   await syncLiveStatus(partnerId);
   return getBranch(id, locale);
+}
+
+/** An inactive partner becomes active (with an active branch, so offers can be added to it). */
+async function activatePartner(partnerId: string, userId: string) {
+  const partner = await findPartner(partnerId);
+  if (partner && partner.status !== "active") await updatePartner(partnerId, { status: "active", inactiveReason: null }, userId);
 }

@@ -149,6 +149,11 @@ export function PartnerDetailView({ id }) {
                 {partner.isActive ? t("partners.active") : t("partners.inactive")}
               </Badge>
               {partner.fromApplication && <Badge tone="brand" className="whitespace-nowrap">{t("partners.fromApplication")}</Badge>}
+              {partner.isActive && !partner.isShownInApp && (
+                <Badge tone="warning" dot className="whitespace-nowrap" title={t("partners.notInAppHint")}>
+                  {t("partners.notInApp")}
+                </Badge>
+              )}
               {partner.category ? (
                 <Link href={`/categories/${partner.category.id}`} className="hover:opacity-80">
                   <Badge tone="brand">{partner.category.name}</Badge>
