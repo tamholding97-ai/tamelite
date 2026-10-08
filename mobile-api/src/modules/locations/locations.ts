@@ -6,7 +6,7 @@ import { pageOf } from "@/lib/list-options";
 import { picturesFor } from "@/lib/media";
 import { ok } from "@/lib/response";
 import { parseQuery, route } from "@/middleware/route";
-import { branchCards } from "@/modules/branches/branches.service";
+import { branchCardsInOrder, branchSortKeys } from "@/modules/branches/branches.service";
 import { listOpenBranchesByIds } from "@/modules/branches/branches.repository";
 import { accessView } from "@/modules/categories/categories.service";
 import { nearQuery, pageQuery } from "@/modules/offers/offers.validation";
@@ -68,11 +68,17 @@ export async function getLocationBranches(memberId: string, locale: Locale, id: 
   // Nothing in it now: not sent
   if (!row) throw new AppError("LOCATION_NOT_FOUND", "This location isn't available");
   const rows = await listOpenBranchesByIds(row?.branch_ids ?? [], visible);
-  const cards = (await branchCards(rows, access, locale, near)).sort(
+  const keys = branchSortKeys(rows, locale, near).sort(
     (a, b) => (near ? (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity) : 0) || `${a.partner.name} ${a.name}`.localeCompare(`${b.partner.name} ${b.name}`),
   );
-  const list = pageOf(cards, page, pageSize);
-  return { location: { id, name: pick(exists.name_en, exists.name_ar, locale) }, ...list, items: list.items.map(flatBranch) };
+  const list = pageOf(keys, page, pageSize);
+  const cards = await branchCardsInOrder(
+    list.items.map((k) => k.row),
+    access,
+    locale,
+    near,
+  );
+  return { location: { id, name: pick(exists.name_en, exists.name_ar, locale) }, ...list, items: cards.map(flatBranch) };
 }
 
 // GET /api/v1/popular-locations?page=&pageSize=  (signed in) -> { items: [{ id, name, image, branchCount }], total, page, pageSize, hasMore }

@@ -2,11 +2,11 @@ import type { Locale } from "@/config/constants";
 import { AppError } from "@/lib/errors";
 import { flatBranch, flatOffer, matchRank, searchKey } from "@/lib/flat";
 import { recordSearch } from "@/lib/popularity";
-import { branchCards } from "@/modules/branches/branches.service";
-import { listOpenBranches, listOpenBranchesByIds } from "@/modules/branches/branches.repository";
+import { branchCards, branchCardsInOrder, branchSortKeys } from "@/modules/branches/branches.service";
+import { listOpenBranches, listOpenBranchesByIds, liveOfferCountsByBranch } from "@/modules/branches/branches.repository";
 import { accessView, suggestedCategoryNames } from "@/modules/categories/categories.service";
 import { listLiveOffers } from "@/modules/offers/offers.repository";
-import { offerCards, type Near } from "@/modules/offers/offers.service";
+import { offerCards, offerSortKeys, type Near } from "@/modules/offers/offers.service";
 import { pageOf } from "@/lib/list-options";
 import { bestOfferByBranch, findBranchMatches, listRecentSearches, recentlyViewedBranches, removeRecentSearches, saveRecentSearch, trendingSearches, type MatchKind } from "./search.repository";
 
@@ -47,16 +47,22 @@ export async function searchBranches(memberId: string, locale: Locale, text: str
     [...best.keys()],
     access.visible.map((c) => c.id),
   );
-  const cards = (await branchCards(rows, access, locale, near)).sort((a, b) => {
+  const keys = branchSortKeys(rows, locale, near).sort((a, b) => {
     const x = best.get(a.id)!;
     const y = best.get(b.id)!;
     return x.rank - y.rank || x.order - y.order || (near ? (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity) : 0) || `${a.partner.name} ${a.name}`.localeCompare(`${b.partner.name} ${b.name}`);
   });
-  const list = pageOf(cards, page, pageSize);
+  const list = pageOf(keys, page, pageSize);
+  const cards = await branchCardsInOrder(
+    list.items.map((k) => k.row),
+    access,
+    locale,
+    near,
+  );
   const result = {
     query: q,
     ...list,
-    items: list.items.map((card) => {
+    items: cards.map((card) => {
       const match = best.get(card.id)!;
       return {
         ...flatBranch(card),
@@ -72,7 +78,7 @@ export async function searchBranches(memberId: string, locale: Locale, text: str
     await recordSearch(
       memberId,
       q,
-      [...new Set(cards.slice(0, 10).map((c) => c.partner.id))].map((partnerId) => ({ partnerId })),
+      [...new Set(keys.slice(0, 10).map((k) => k.partner.id))].map((partnerId) => ({ partnerId })),
     );
   }
   return result;
@@ -92,13 +98,18 @@ export type SearchType = (typeof SEARCH_TYPES)[number];
  */
 export async function branchesByType(memberId: string, locale: Locale, type: SearchType, page: number, pageSize: number, near: Near) {
   const access = await accessView(memberId, locale);
-  const rows = await listOpenBranches(access.visible.map((c) => c.id));
-  const cards = await branchCards(rows, access, locale, near);
-  const rowOf = new Map(rows.map((r) => [r.id, r]));
-  const offers = type === "offers" ? new Map((await bestOfferByBranch(cards.filter((c) => c.offerCount > 0).map((c) => c.id))).map((o) => [o.branch_id, o])) : null;
+  const visible = access.visible.map((c) => c.id);
+  const rows = await listOpenBranches(visible);
+  const keys = branchSortKeys(rows, locale, near);
+  let offers: Map<string, { title_en: string; title_ar: string }> | null = null;
+  if (type === "offers") {
+    // The branches with an offer available now (in a shown category), and the best one at each
+    const withOffers = (await liveOfferCountsByBranch(keys.map((k) => k.id), visible)).filter((c) => c.n > 0).map((c) => c.branch_id);
+    offers = new Map((await bestOfferByBranch(withOffers)).map((o) => [o.branch_id, o]));
+  }
   // Why each branch is listed: [matchedBy, matchedText], or null when it isn't
-  const reason = (card: (typeof cards)[number]): [MatchKind, string] | null => {
-    const row = rowOf.get(card.id)!;
+  const reason = (card: (typeof keys)[number]): [MatchKind, string] | null => {
+    const row = card.row;
     const category = row.category_id ? access.byId.get(row.category_id) : undefined;
     if (type === "branches") return ["branch", card.name];
     if (type === "partners") return ["partner", card.partner.name];
@@ -110,21 +121,27 @@ export async function branchesByType(memberId: string, locale: Locale, type: Sea
     const offer = offers?.get(card.id);
     return offer ? ["offer", locale === "ar" ? offer.title_ar || offer.title_en : offer.title_en] : null;
   };
-  const listed = cards
-    .map((card) => ({ card, why: reason(card) }))
-    .filter((x): x is { card: (typeof cards)[number]; why: [MatchKind, string] } => x.why !== null)
+  const listed = keys
+    .map((key) => ({ key, why: reason(key) }))
+    .filter((x): x is { key: (typeof keys)[number]; why: [MatchKind, string] } => x.why !== null)
     .sort(
       (a, b) =>
-        (near ? (a.card.distanceKm ?? Infinity) - (b.card.distanceKm ?? Infinity) : 0) ||
+        (near ? (a.key.distanceKm ?? Infinity) - (b.key.distanceKm ?? Infinity) : 0) ||
         a.why[1].localeCompare(b.why[1]) ||
-        `${a.card.partner.name} ${a.card.name}`.localeCompare(`${b.card.partner.name} ${b.card.name}`),
+        `${a.key.partner.name} ${a.key.name}`.localeCompare(`${b.key.partner.name} ${b.key.name}`),
     );
   const list = pageOf(listed, page, pageSize);
+  const cards = await branchCardsInOrder(
+    list.items.map(({ key }) => key.row),
+    access,
+    locale,
+    near,
+  );
   return {
     query: "",
     type,
     ...list,
-    items: list.items.map(({ card, why }) => ({ ...flatBranch(card), matchedBy: why[0], matchedText: why[1] })),
+    items: list.items.map(({ why }, i) => ({ ...flatBranch(cards[i]), matchedBy: why[0], matchedText: why[1] })),
   };
 }
 
@@ -183,11 +200,16 @@ export async function getSearchHome(memberId: string, locale: Locale, near: Near
 export async function getNearbyBranches(memberId: string, locale: Locale, near: NonNullable<Near>, radiusKm: number, page: number, pageSize: number, openNow: boolean) {
   const access = await accessView(memberId, locale);
   const rows = await listOpenBranches(access.visible.map((c) => c.id));
-  const close = (await branchCards(rows, access, locale, near))
+  const close = branchSortKeys(rows, locale, near)
     .filter((b) => b.distanceKm !== null && b.distanceKm <= radiusKm && (!openNow || b.isOpenNow === true))
     .sort((a, b) => a.distanceKm! - b.distanceKm!);
-  const items = close.slice((page - 1) * pageSize, page * pageSize).map(flatBranch);
-  return { items, total: close.length, page, pageSize, hasMore: page * pageSize < close.length, radiusKm };
+  const cards = await branchCardsInOrder(
+    close.slice((page - 1) * pageSize, page * pageSize).map((k) => k.row),
+    access,
+    locale,
+    near,
+  );
+  return { items: cards.map(flatBranch), total: close.length, page, pageSize, hasMore: page * pageSize < close.length, radiusKm };
 }
 
 /** GET /offers/nearby: offers available now at a branch within `radiusKm` of the member, the nearest first. */
@@ -198,11 +220,14 @@ export async function getNearbyOffers(memberId: string, locale: Locale, near: No
     access.visible.map((c) => c.id),
     1,
     ALL,
+    null,
+    { count: false },
   );
-  // Each card shows its nearest branch
-  const close = (await offerCards(rows, access, locale, near))
-    .filter((o) => "branch" in o && o.branch && o.branch.distanceKm !== null && o.branch.distanceKm <= radiusKm)
-    .sort((a, b) => ("branch" in a ? a.branch!.distanceKm! : 0) - ("branch" in b ? b.branch!.distanceKm! : 0));
-  const items = close.slice((page - 1) * pageSize, page * pageSize).map((o) => flatOffer(o as Parameters<typeof flatOffer>[0]));
+  // Each card shows its nearest branch: the offers are ordered by it, then only the page's cards are built
+  const keys = await offerSortKeys(rows, access, locale, near, { branches: true, prices: false });
+  const distance = (id: string) => keys.get(id)!.distanceKm;
+  const close = rows.filter((o) => distance(o.id) !== null && distance(o.id)! <= radiusKm).sort((a, b) => distance(a.id)! - distance(b.id)!);
+  const cards = await offerCards(close.slice((page - 1) * pageSize, page * pageSize), access, locale, near);
+  const items = cards.map((o) => flatOffer(o as Parameters<typeof flatOffer>[0]));
   return { items, total: close.length, page, pageSize, hasMore: page * pageSize < close.length, radiusKm };
 }

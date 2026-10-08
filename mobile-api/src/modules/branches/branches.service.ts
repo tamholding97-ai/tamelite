@@ -3,10 +3,11 @@ import { AppError } from "@/lib/errors";
 import { applyListOptions, optionLists, pageOf, type ListOptions } from "@/lib/list-options";
 import { bestDeals, dealValue, recommendScore, relativePopularity } from "@/lib/recommend";
 import { picturesFor } from "@/lib/media";
+import { isOpenNow } from "@/lib/opening-hours";
 import { popularity, recordOpen, recordSearch } from "@/lib/popularity";
 import { accessView, categoryRef } from "@/modules/categories/categories.service";
 import { listPartnerOffers } from "@/modules/offers/offers.repository";
-import { offerCards, offerPage, PLAIN, presentBranches, type Near } from "@/modules/offers/offers.service";
+import { branchPin, groupBy, nearestFirst, offerCards, offerPage, PLAIN, presentBranches, type Near } from "@/modules/offers/offers.service";
 import {
   branchExists,
   findOpenBranch,
@@ -70,16 +71,42 @@ export async function branchCards(rows: OpenBranchRow[], access: Access, locale:
   return cards;
 }
 
-type BranchCard = Awaited<ReturnType<typeof branchCards>>[number];
+/** Branch cards for rows already in order (branchCards would put the nearest first). */
+export async function branchCardsInOrder(rows: OpenBranchRow[], access: Access, locale: Locale, near: Near) {
+  const cards = new Map((await branchCards(rows, access, locale, near)).map((c) => [c.id, c]));
+  return rows.map((r) => cards.get(r.id)!);
+}
 
 /**
- * Branch cards sorted / filtered with the list options. Default "Recommended": distance, popularity
- * and the best deals at the branch blended; ties keep the given order.
+ * What sorting and filtering branch cards needs, worked out from the rows as branchCards does (and in
+ * its order: nearest first with the member's location), without reading anything: build the cards of
+ * the page only, with branchCardsInOrder.
  */
-export async function orderBranches(cards: BranchCard[], options: ListOptions, locale: Locale, access: Access, near: Near) {
+export function branchSortKeys(rows: OpenBranchRow[], locale: Locale, near: Near) {
+  return nearestFirst(
+    rows.map((row) => ({
+      id: row.id,
+      row,
+      name: pick(row.name_en, row.name_ar, locale),
+      partner: { id: row.partner_id, name: pick(row.partner_name_en, row.partner_name_ar, locale) },
+      isNew: row.is_new,
+      isOpenNow: isOpenNow(row.opening_hours),
+      distanceKm: branchPin(row, near).distanceKm,
+    })),
+    near,
+  );
+}
+
+/**
+ * Branches (cards, or their sort keys) sorted / filtered with the list options. Default "Recommended":
+ * distance, popularity and the best deals at the branch blended; ties keep the given order.
+ */
+export async function orderBranches<
+  T extends { id: string; name: string; partner: { name: string }; isNew: boolean; isOpenNow: boolean | null; distanceKm: number | null },
+>(cards: T[], options: ListOptions, locale: Locale, access: Access, near: Near) {
   const ids = cards.map((c) => c.id);
   const [scores, prices] = await Promise.all([
-    popularity("branch_id", ids),
+    options.sort === "popular" || options.sort === "default" ? popularity("branch_id", ids) : new Map<string, number>(),
     options.sort === "default"
       ? liveOfferPricesByBranch(
           ids,
@@ -88,7 +115,8 @@ export async function orderBranches(cards: BranchCard[], options: ListOptions, l
       : Promise.resolve([]),
   ]);
   const popular = relativePopularity(scores);
-  const deals = (id: string) => bestDeals(prices.filter((o) => o.id === id).map((o) => dealValue(o.original, o.price)));
+  const pricesOf = groupBy(prices, (o) => o.id);
+  const deals = (id: string) => bestDeals((pricesOf.get(id) ?? []).map((o) => dealValue(o.original, o.price)));
   return applyListOptions(cards, options, locale, {
     name: (c) => `${c.partner.name} ${c.name}`,
     isNew: (c) => c.isNew,
@@ -119,16 +147,22 @@ export async function getBranches(
   if (query.categoryId && !access.shown.get(query.categoryId)) throw new AppError("CATEGORY_NOT_FOUND", "This category isn't available");
   const categoryIds = query.categoryId ? access.subtree(query.categoryId) : access.visible.map((c) => c.id);
   const all = await listOpenBranches(categoryIds, { search: query.search ? likePattern(query.search) : null });
-  // Ordering needs every branch (its distance, popularity, deals), so the page is cut after it
-  const list = pageOf(await orderBranches(await branchCards(all, access, locale, near), options, locale, access, near), query.page, query.pageSize);
+  // Ordering needs every branch (its distance, popularity, deals), so the page is cut after it; then only its cards are built
+  const list = pageOf(await orderBranches(branchSortKeys(all, locale, near), options, locale, access, near), query.page, query.pageSize);
+  const items = await branchCardsInOrder(
+    list.items.map((k) => k.row),
+    access,
+    locale,
+    near,
+  );
   if (query.search && query.page === 1 && query.record !== false)
     await recordSearch(
       memberId,
       query.search,
-      list.items.map((b) => ({ partnerId: b.partner.id })),
+      items.map((b) => ({ partnerId: b.partner.id })),
     );
   // The sort / filter menus (branches: open now only)
-  return { ...list, ...optionLists(locale, options, ["openNow"]) };
+  return { ...list, items, ...optionLists(locale, options, ["openNow"]) };
 }
 
 /**
@@ -207,7 +241,7 @@ export async function getBranchOffers(memberId: string, id: string, locale: Loca
   const [branch, list] = await Promise.all([
     branchPage(row, access, locale, near),
     offerPage(
-      (p, size) => listPartnerOffers(memberId, row.partner_id, null, row.id, visible, (p - 1) * size, size),
+      (p, size) => listPartnerOffers(memberId, row.partner_id, null, row.id, visible, (p - 1) * size, size, { count: false }),
       access,
       locale,
       near,
@@ -245,14 +279,9 @@ export async function getMyBranches(memberId: string, locale: Locale, page: numb
   );
   const byId = new Map(rows.map((r) => [r.id, r]));
   const ordered = liked.filter((l) => byId.has(l.branch_id)).map((l) => byId.get(l.branch_id)!);
-  const cards = await branchCards(ordered, access, locale, near);
-  // Keep the "last liked first" order (branchCards sorts by distance when the location is known)
-  const order = new Map(ordered.map((r, i) => [r.id, i]));
-  return pageOf(
-    [...cards].sort((a, b) => order.get(a.id)! - order.get(b.id)!),
-    page,
-    pageSize,
-  );
+  // "Last liked first"; only the page's cards are built
+  const list = pageOf(ordered, page, pageSize);
+  return { ...list, items: await branchCardsInOrder(list.items, access, locale, near) };
 }
 
 /** POST /my-list/branches: liked (only a branch the member can see now). Liking twice changes nothing. */
