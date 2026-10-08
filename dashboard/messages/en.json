@@ -1843,7 +1843,9 @@
       "passwordRequired": "Set a password",
       "added": "{name} can now sign in to the partner app",
       "saved": "{name} saved"
-    }
+    },
+    "notInApp": "No live offer: not in the app",
+    "notInAppHint": "Members don't see this partner until one of its branches has a live offer (active and within its dates)."
   },
   "offers": {
     "title": "Offers & Discounts",

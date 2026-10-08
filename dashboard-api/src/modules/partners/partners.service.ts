@@ -43,6 +43,8 @@ async function present(rows: PartnerRow[], locale: Locale) {
     /** Every branch (active and inactive), in order, each with its category */
     branches: branchRows.filter((b) => b.partner_id === row.id).map((b) => presentBranch(b, locale, categories, branchLogos.get(b.id)?.logo ?? null)),
     branchCount: row.branch_count,
+    /** Members see it in the app: it's active and a branch has a live offer. Active but false: show "No live offer: not in the app" */
+    isShownInApp: row.status === "active" && row.has_live_offer,
     phone: row.phone,
     email: row.email,
     /** The "Description" on its place page in the app */

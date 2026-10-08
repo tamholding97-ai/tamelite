@@ -250,9 +250,15 @@ export function PartnersView() {
                           <Link href={`/partners/${partner.id}`} className="hover:text-brand font-medium hover:underline">
                             {partner.name}
                           </Link>
-                          {partner.fromApplication && (
-                            <p className="mt-0.5">
-                              <Badge tone="brand" className="whitespace-nowrap">{t("partners.fromApplication")}</Badge>
+                          {(partner.fromApplication || (partner.isActive && !partner.isShownInApp)) && (
+                            <p className="mt-0.5 flex flex-wrap gap-1">
+                              {partner.fromApplication && <Badge tone="brand" className="whitespace-nowrap">{t("partners.fromApplication")}</Badge>}
+                              {/* Active, but members don't see it: no branch has a live offer */}
+                              {partner.isActive && !partner.isShownInApp && (
+                                <Badge tone="warning" dot className="whitespace-nowrap" title={t("partners.notInAppHint")}>
+                                  {t("partners.notInApp")}
+                                </Badge>
+                              )}
                             </p>
                           )}
                         </div>
