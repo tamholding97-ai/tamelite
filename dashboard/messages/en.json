@@ -20,7 +20,6 @@
     "items": {
       "overview": "Overview",
       "cardRequests": "Card Requests",
-      "verification": "Verification",
       "support": "Help & Support",
       "notifications": "Notifications",
       "categories": "Categories",
@@ -1219,11 +1218,7 @@
     "emptyHint": "Add or activate a card type to see it here.",
     "goToCardTypes": "Go to Card Types",
     "cardPreview": "{name} card preview",
-    "cardMember": "{name} Member",
-    "cardHolderLabel": "Card holder",
     "cardHolderSample": "Member Name",
-    "validThru": "Valid thru",
-    "noPeriod": "No period",
     "benefit": {
       "add": "Add benefit",
       "addTitle": "Add a benefit to {plan}",
@@ -1248,7 +1243,9 @@
     "qar": "{amount} QAR",
     "pricesTitle": "Prices",
     "freeNoPeriod": "Free: no period, no price, never expires.",
-    "noPrices": "No prices set yet — use Edit plan to add them."
+    "noPrices": "No prices set yet — use Edit plan to add them.",
+    "flipCard": "Flip card",
+    "cardHint": "Drag to turn it"
   },
   "periods": {
     "title": "Periods",

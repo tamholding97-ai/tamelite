@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useFormatter, useLocale, useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { AlertCircle, Crown, EyeOff, Pencil, Plus, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
@@ -15,6 +15,8 @@ import { cn } from "@/lib/cn";
 import { useAuth } from "@/features/auth/auth-provider";
 import { usePeriods } from "@/features/periods/hooks/use-periods";
 import { useSubscriptionPlans, useUpdateBenefit } from "../hooks/use-card-types";
+import { Card3D } from "@/features/card-design/components/card-3d";
+import { CardFace, DEFAULT_LAYOUT } from "@/features/card-design/components/card-preview";
 import { BenefitDialog } from "./benefit-dialog";
 import { CardTypeDialog } from "./card-type-dialog";
 
@@ -428,53 +430,33 @@ function BenefitItem({ benefit, canManage, onEdit, onToggle, inactive = false })
   );
 }
 
-/** The TAM Elite card in the plan's colour, with a sample card holder and number. */
+/** A sample card number in the current format: "90" + member number + check digit, printed 4-4-4. */
+const SAMPLE_CARD_NUMBER = "901000000017";
+
+/**
+ * The plan's card as members get it, in 3D (drag to spin, Flip to turn over): the artwork uploaded in
+ * Card Types, with the holder's name, card number and expiry on the front and the QR on the back,
+ * placed as set in Card Design. Without artwork: the plan's colour.
+ */
 function CardPreview({ plan, period }) {
   const t = useTranslations("plans");
-  const locale = useLocale();
   const months = plan.prices.find((p) => p.periodKey === period?.key)?.months ?? plan.prices[0]?.months ?? null;
   const thru = new Date();
   thru.setMonth(thru.getMonth() + (months ?? 0));
-  const validThru =
-    plan.isFree || months === null
-      ? t("noPeriod")
-      : thru.toLocaleDateString(locale === "ar" ? "ar-QA" : "en-GB", {
-          month: "2-digit",
-          year: "2-digit",
-        });
+  // Always MM/YY in Latin digits, as printed on the card; no end date = no expiry on the card
+  const expiry = plan.isFree || months === null ? null : `${String(thru.getMonth() + 1).padStart(2, "0")}/${String(thru.getFullYear()).slice(2)}`;
+  const layout = plan.cardTemplate?.layout ?? DEFAULT_LAYOUT;
+  const sample = { name: t("cardHolderSample"), number: SAMPLE_CARD_NUMBER, expiry };
+  const fill = `linear-gradient(135deg, ${plan.cardColor} 0%, ${plan.cardColor}cc 45%, #0b1b22 100%)`;
+  const url = (image) => image?.urls?.large ?? image?.urls?.medium ?? image?.url ?? null;
+  const faceClass = "relative h-full w-full";
   return (
-    <div
-      dir="ltr"
-      className="relative aspect-[1.6] w-full overflow-hidden rounded-2xl p-4 text-white shadow-lg"
-      style={{
-        background: `linear-gradient(135deg, ${plan.cardColor} 0%, ${plan.cardColor}cc 45%, #0b1b22 100%)`,
-      }}
-      aria-label={t("cardPreview", { name: plan.name })}
-    >
-      <div className="flex items-start justify-between">
-        <div>
-          <p className="text-[10px] font-bold tracking-[0.2em] text-white/70">TAM ELITE</p>
-          <p className="mt-0.5 text-[15px] font-extrabold">
-            {t("cardMember", { name: plan.name })}
-          </p>
-        </div>
-        <span className="text-2xl" aria-hidden>
-          {plan.icon}
-        </span>
-      </div>
-      <p className="mt-3 font-mono text-[13px] tracking-[0.18em] text-white/80">
-        TE •••• •••• 4821
-      </p>
-      <div className="absolute inset-x-4 bottom-3 flex items-end justify-between text-[10px] text-white/70">
-        <div>
-          <p className="uppercase">{t("cardHolderLabel")}</p>
-          <p className="text-[13px] font-semibold text-white">{t("cardHolderSample")}</p>
-        </div>
-        <div className="text-end">
-          <p className="uppercase">{t("validThru")}</p>
-          <p className="text-[13px] font-semibold text-white">{validThru}</p>
-        </div>
-      </div>
-    </div>
+    <Card3D
+      label={t("cardPreview", { name: plan.name })}
+      flipLabel={t("flipCard")}
+      hint={t("cardHint")}
+      front={<CardFace side="front" image={url(plan.frontImage)} layout={layout} sample={sample} background={fill} className={faceClass} />}
+      back={<CardFace side="back" image={url(plan.backImage)} layout={layout} sample={sample} background={fill} className={faceClass} />}
+    />
   );
 }

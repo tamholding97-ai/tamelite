@@ -20,7 +20,6 @@
     "items": {
       "overview": "نظرة عامة",
       "cardRequests": "طلبات البطاقات",
-      "verification": "التحقق",
       "support": "المساعدة والدعم",
       "notifications": "الإشعارات",
       "categories": "الفئات",
@@ -1219,11 +1218,7 @@
     "emptyHint": "أضف نوع بطاقة أو فعّله ليظهر هنا.",
     "goToCardTypes": "الانتقال إلى أنواع البطاقات",
     "cardPreview": "معاينة بطاقة {name}",
-    "cardMember": "عضو {name}",
-    "cardHolderLabel": "حامل البطاقة",
     "cardHolderSample": "اسم العضو",
-    "validThru": "صالحة حتى",
-    "noPeriod": "بدون مدة",
     "benefit": {
       "add": "إضافة ميزة",
       "addTitle": "إضافة ميزة إلى {plan}",
@@ -1248,7 +1243,9 @@
     "qar": "{amount} ر.ق",
     "pricesTitle": "الأسعار",
     "freeNoPeriod": "مجانية: بدون مدة ولا سعر، لا تنتهي.",
-    "noPrices": "لم تُحدَّد أسعار بعد — استخدم تعديل الخطة لإضافتها."
+    "noPrices": "لم تُحدَّد أسعار بعد — استخدم تعديل الخطة لإضافتها.",
+    "flipCard": "اقلب البطاقة",
+    "cardHint": "اسحب لتدويرها"
   },
   "periods": {
     "title": "المدد",

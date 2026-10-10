@@ -1,5 +1,5 @@
 import type { Locale } from "@/config/constants";
-import { isUniqueViolation, withTransaction } from "@/lib/db";
+import { isUniqueViolation, queryRows, withTransaction } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { localized } from "@/lib/locale";
 import { isUuid } from "@/utils/validation";
@@ -133,17 +133,26 @@ async function checkOffer(isFree: boolean, prices: { periodKey: string }[]) {
  */
 export async function getSubscriptionPlans(locale: Locale, manager: boolean): Promise<SubscriptionPlan[]> {
   const rows = (await listCardTypes({ includeInactive: false })).filter((row) => !row.is_free);
-  const benefits = await listBenefits(rows.map((r) => r.key), manager);
-  const prices = await listPrices(rows.map((r) => r.key));
-  return rows.map((row) => {
-    const type = presentCardType(row, locale, prices);
-    return {
-      ...type,
+  const keys = rows.map((r) => r.key);
+  const [benefits, prices, templates] = await Promise.all([
+    listBenefits(keys, manager),
+    listPrices(keys),
+    queryRows<{ card_type_key: string; version: number; layout: unknown }>(
+      `SELECT card_type_key, version, layout FROM card_templates WHERE card_type_key = ANY($1)`,
+      [keys],
+    ),
+  ]);
+  const template = new Map(templates.map((t) => [t.card_type_key, { version: t.version, layout: t.layout }]));
+  // The card preview: the artwork uploaded in Card Types with the details placed as in Card Design
+  return withArtwork(
+    rows.map((row) => ({
+      ...presentCardType(row, locale, prices),
       activeCards: row.active_count,
       expiredCards: row.expired_count,
       benefits: benefits.filter((b) => b.card_type_key === row.key).map((b) => presentBenefit(b, locale)),
-    };
-  });
+      cardTemplate: template.get(row.key) ?? null,
+    })),
+  );
 }
 
 /** The active card type with this key, for new card requests. */
