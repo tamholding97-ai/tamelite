@@ -389,16 +389,14 @@ export async function getOffers(
 /** GET /offers/{id}: one live offer with everything about it. */
 /** For redeeming: the offer as the member sees it (with every branch it can be used at), or OFFER_NOT_FOUND. */
 export async function offerForRedeem(memberId: string, offerId: string, locale: Locale, near: Near, branchId: string | null) {
-  const row = await findOffer(memberId, offerId);
-  const access = await accessView(memberId, locale);
+  const [row, access] = await Promise.all([findOffer(memberId, offerId), accessView(memberId, locale)]);
   if (!(await isVisible(row, access))) throw notFound();
   const [offer] = await present([row!], access, locale, near, true, branchId);
   return { row: row!, offer: offer as Extract<typeof offer, { branches: unknown }> };
 }
 
 export async function getOffer(memberId: string, offerId: string, locale: Locale, near: Near = null, branchId: string | null = null) {
-  const row = await findOffer(memberId, offerId);
-  const access = await accessView(memberId, locale);
+  const [row, access] = await Promise.all([findOffer(memberId, offerId), accessView(memberId, locale)]);
   if (!(await isVisible(row, access))) throw notFound();
   const [offer] = await present([row!], access, locale, near, true, branchId);
   const shown = "branches" in offer ? (offer.branches[0]?.id ?? null) : null;
@@ -419,8 +417,7 @@ export async function getOfferMenu(
   near: Near = null,
   branchId: string | null = null,
 ) {
-  const row = await findOffer(memberId, offerId);
-  const access = await accessView(memberId, locale);
+  const [row, access] = await Promise.all([findOffer(memberId, offerId), accessView(memberId, locale)]);
   if (!(await isVisible(row, access))) throw notFound();
   const [current] = await present([row!], access, locale, near, false, branchId);
   // A list card (not details), so it has its single `branch`
@@ -460,8 +457,7 @@ export async function getMyList(memberId: string, locale: Locale, page: number, 
 
 /** POST /my-list: liked (only an offer the member can see now). Liking twice changes nothing. */
 export async function addToMyList(memberId: string, offerId: string, locale: Locale) {
-  const row = await findOffer(memberId, offerId);
-  const access = await accessView(memberId, locale);
+  const [row, access] = await Promise.all([findOffer(memberId, offerId), accessView(memberId, locale)]);
   if (!(await isVisible(row, access))) throw notFound();
   await likeOffer(memberId, offerId);
   return { offerId, isLiked: true };

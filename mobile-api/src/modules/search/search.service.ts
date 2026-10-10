@@ -15,6 +15,8 @@ import { bestOfferByBranch, findBranchMatches, listRecentSearches, recentlyViewe
 // viewed lately; what's trending; and branches / offers near the member. Every item is short and flat
 // (lib/flat). The member is the one signed in.
 
+type Access = Awaited<ReturnType<typeof accessView>>;
+
 const ALL = 100_000;
 const RECENT = 10;
 
@@ -159,8 +161,8 @@ export async function clearRecentSearches(memberId: string, id: string | null) {
 }
 
 /** GET /search/recently-viewed: the branches the member opened lately (directly or through an offer), the latest first. */
-export async function getRecentlyViewed(memberId: string, locale: Locale, near: Near) {
-  const [access, viewed] = await Promise.all([accessView(memberId, locale), recentlyViewedBranches(memberId, RECENT)]);
+export async function getRecentlyViewed(memberId: string, locale: Locale, near: Near, known?: Promise<Access>) {
+  const [access, viewed] = await Promise.all([known ?? accessView(memberId, locale), recentlyViewedBranches(memberId, RECENT)]);
   const rows = await listOpenBranchesByIds(
     viewed.map((v) => v.branch_id),
     access.visible.map((c) => c.id),
@@ -177,12 +179,12 @@ export async function getRecentlyViewed(memberId: string, locale: Locale, near: 
  * GET /search/trending: what members searched most in the last 14 days (searches that found
  * something), topped up with popular category names while there are few searches.
  */
-export async function getTrending(memberId: string, locale: Locale, limit = 8) {
+export async function getTrending(memberId: string, locale: Locale, limit = 8, access?: Promise<Access>) {
   const searched = await trendingSearches(limit);
   const items: { text: string; source: "searches" | "categories" }[] = searched.map((s) => ({ text: s.query, source: "searches" }));
   if (items.length < limit) {
     const taken = new Set(items.map((i) => searchKey(i.text)));
-    for (const name of await suggestedCategoryNames(memberId, locale, limit)) {
+    for (const name of await suggestedCategoryNames(memberId, locale, limit, access)) {
       if (items.length >= limit) break;
       if (!taken.has(searchKey(name))) items.push({ text: name, source: "categories" });
     }
@@ -192,7 +194,13 @@ export async function getTrending(memberId: string, locale: Locale, limit = 8) {
 
 /** GET /search/home: the Search screen in one call (recent searches, recently viewed, trending). */
 export async function getSearchHome(memberId: string, locale: Locale, near: Near) {
-  const [recent, recentlyViewed, trending] = await Promise.all([getRecentSearches(memberId), getRecentlyViewed(memberId, locale, near), getTrending(memberId, locale)]);
+  // What the member can see, built once for both sections
+  const access = accessView(memberId, locale);
+  const [recent, recentlyViewed, trending] = await Promise.all([
+    getRecentSearches(memberId),
+    getRecentlyViewed(memberId, locale, near, access),
+    getTrending(memberId, locale, undefined, access),
+  ]);
   return { recentSearches: recent.items, recentlyViewed: recentlyViewed.items, trending: trending.items };
 }
 

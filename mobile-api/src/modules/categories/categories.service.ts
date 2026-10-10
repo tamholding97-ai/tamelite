@@ -5,6 +5,7 @@ import { AppError } from "@/lib/errors";
 import { localized } from "@/lib/locale";
 import { picturesFor, type Picture } from "@/lib/media";
 import { pageOf } from "@/lib/list-options";
+import { cached, catalogTtl, usageTtl } from "@/lib/cache";
 import { livePlaces } from "@/modules/offers/offers.repository";
 import { categoriesWithContent, categoryInterest, listActivePlans, listCategoryRows, memberCategoryUsage, memberPlan, trendingRows, type CategoryRow } from "./categories.repository";
 
@@ -48,9 +49,20 @@ export interface AppCategory {
 /**
  * The shown tree with each category's effective plans. Shown = active (with every parent active) and
  * something in it or under it: an open branch with a live offer. `active`: active, empty or not (the
- * partner application form lists those).
+ * partner application form lists those). The same for every member, so it's kept for a short while
+ * (lib/cache): treat it as read-only.
  */
-export async function loadTree() {
+export function loadTree() {
+  return cached("categories:tree", catalogTtl(), readTree);
+}
+
+// Also the same for every member, and kept the same way (read-only)
+const sharedLivePlaces = () => cached("offers:live-places", catalogTtl(), livePlaces);
+const sharedTrendingRows = () => cached("categories:trending", catalogTtl(), trendingRows);
+const everyonesInterest = () => cached("categories:interest:everyone", usageTtl(), () => categoryInterest(null));
+const everyonesCategoryOpens = () => cached("categories:opens:everyone", usageTtl(), categoryOpens);
+
+async function readTree() {
   const [rows, plans, content] = await Promise.all([listCategoryRows(), listActivePlans(), categoriesWithContent()]);
   const byId = new Map(rows.map((r) => [r.id, r]));
   const all = plans.map((p) => p.key);
@@ -111,9 +123,12 @@ export function categoryRef(access: Access, id: string | null) {
   return { id: row.id, name: access.nameOf(row), icon: row.icon, iconSvg: row.icon_svg };
 }
 
-/** Everything needed to show categories to one member, in their order. */
-export async function memberView(memberId: string, locale: Locale) {
-  const [access, usage, placeRows] = await Promise.all([accessView(memberId, locale), memberCategoryUsage(memberId), livePlaces()]);
+/**
+ * Everything needed to show categories to one member, in their order. `known`: the member's
+ * accessView when the caller already builds it (so it's built once per request).
+ */
+export async function memberView(memberId: string, locale: Locale, known?: Promise<Access>) {
+  const [access, usage, placeRows] = await Promise.all([known ?? accessView(memberId, locale), memberCategoryUsage(memberId), sharedLivePlaces()]);
   const { visible, childrenOf } = access;
   const opens = new Map(usage.map((u) => [u.category_id, u.opens]));
   const lastOpened = new Map(usage.map((u) => [u.category_id, u.last_opened.getTime()]));
@@ -199,7 +214,7 @@ export async function memberView(memberId: string, locale: Locale) {
  * sub-categories (most used first) in `subCategories`.
  */
 export async function getMainCategories(memberId: string, locale: Locale, page: number, pageSize: number, sort: CategorySort = "default") {
-  const [view, allOpens] = await Promise.all([memberView(memberId, locale), sort === "popular" ? categoryOpens() : Promise.resolve(undefined)]);
+  const [view, allOpens] = await Promise.all([memberView(memberId, locale), sort === "popular" ? everyonesCategoryOpens() : Promise.resolve(undefined)]);
   const all = view.sortedUnder(null, sort, allOpens);
   const mains = all.slice((page - 1) * pageSize, page * pageSize);
   const subRows = mains.flatMap((m) => view.sortedUnder(m.id, sort, allOpens));
@@ -210,7 +225,7 @@ export async function getMainCategories(memberId: string, locale: Locale, page: 
 
 /** GET /categories/{id}: one category (with its path) and the sub-categories directly under it. */
 export async function getSubCategories(memberId: string, categoryId: string, locale: Locale, sort: CategorySort = "default") {
-  const [view, allOpens] = await Promise.all([memberView(memberId, locale), sort === "popular" ? categoryOpens() : Promise.resolve(undefined)]);
+  const [view, allOpens] = await Promise.all([memberView(memberId, locale), sort === "popular" ? everyonesCategoryOpens() : Promise.resolve(undefined)]);
   const row = view.byId.get(categoryId);
   if (!row || !view.shown.get(categoryId)) throw new AppError("CATEGORY_NOT_FOUND", "This category isn't available");
   const [category] = await view.present([row]);
@@ -250,7 +265,7 @@ export const INTERESTS = 10;
  * In 2 and 3 the member's unlocked categories come before locked ones (shown with a lock).
  */
 export async function getInterests(memberId: string, locale: Locale, limit = INTERESTS) {
-  const [view, mine, everyone] = await Promise.all([memberView(memberId, locale), categoryInterest(memberId), categoryInterest(null)]);
+  const [view, mine, everyone] = await Promise.all([memberView(memberId, locale), categoryInterest(memberId), everyonesInterest()]);
   const leaves = view.visible.filter((r) => (view.childrenOf.get(r.id) ?? []).length === 0);
   const cards = new Map((await view.present(leaves)).map((c) => [c.id, c]));
   const withOffers = leaves.filter((r) => (cards.get(r.id)?.offerCount ?? 0) > 0);
@@ -334,8 +349,8 @@ export async function searchCategories(memberId: string, locale: Locale, text: s
 }
 
 /** Names to suggest (trending, while there are few searches): categories popular with all members, then with the most offers. */
-export async function suggestedCategoryNames(memberId: string, locale: Locale, limit: number) {
-  const [view, everyone] = await Promise.all([memberView(memberId, locale), categoryInterest(null)]);
+export async function suggestedCategoryNames(memberId: string, locale: Locale, limit: number, access?: Promise<Access>) {
+  const [view, everyone] = await Promise.all([memberView(memberId, locale, access), everyonesInterest()]);
   const popular = new Map(everyone.map((u) => [u.category_id, u.uses]));
   const leaves = view.visible.filter((r) => (view.childrenOf.get(r.id) ?? []).length === 0);
   const cards = new Map((await view.present(leaves)).map((c) => [c.id, c]));
@@ -359,7 +374,7 @@ export type TrendingPaging = { limit: number } | { page: number; pageSize: numbe
  * `{ page, pageSize }`: the "View all" screen, one page at a time.
  */
 export async function getTrendingCategories(memberId: string, locale: Locale, paging: TrendingPaging) {
-  const [view, rows] = await Promise.all([memberView(memberId, locale), trendingRows()]);
+  const [view, rows] = await Promise.all([memberView(memberId, locale), sharedTrendingRows()]);
   const visible = new Map(view.visible.map((r) => [r.id, r]));
   const candidates = rows.filter((r) => visible.has(r.id) && r.mode !== "hidden");
   const cards = new Map((await view.present(candidates.map((r) => visible.get(r.id)!))).map((c) => [c.id, c]));

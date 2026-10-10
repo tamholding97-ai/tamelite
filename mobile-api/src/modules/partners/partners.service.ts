@@ -137,8 +137,10 @@ export async function getPartners(
   },
   near: Near,
   options: ListOptions = PLAIN,
+  /** The member's accessView when the caller already built it */
+  known?: Access,
 ) {
-  const access = await accessView(memberId, locale);
+  const access = known ?? (await accessView(memberId, locale));
   if (query.categoryId && !access.shown.get(query.categoryId)) throw new AppError("CATEGORY_NOT_FOUND", "This category isn't available");
   const categoryIds = query.categoryId ? access.subtree(query.categoryId) : access.visible.map((c) => c.id);
   const all = await listActivePartners(categoryIds, query.search ? likePattern(query.search) : null);
@@ -214,7 +216,7 @@ export async function getCategoryPartners(
 ) {
   const access = await accessView(memberId, locale);
   const row = shownCategory(access, categoryId)!;
-  const list = await getPartners(memberId, locale, { ...query, categoryId }, near, options);
+  const list = await getPartners(memberId, locale, { ...query, categoryId }, near, options, access);
   return { category: { id: row.id, name: access.nameOf(row), path: access.pathOf(row), isLocked: access.isLocked(row.id) }, ...list };
 }
 

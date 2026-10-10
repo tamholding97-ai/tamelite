@@ -11,6 +11,7 @@
 //   GOOGLE_JWKS_URL=http://127.0.0.1:$TEST_GOOGLE_PORT/certs GOOGLE_CLIENT_IDS=test-client-id
 // and pass the same TEST_SMTP_PORT / TEST_SMS_PORT / TEST_GOOGLE_PORT here; without the SMS and Google
 // ones those tests are skipped.
+// The tests change the catalog straight in the database, so run the API with CATALOG_CACHE_SECONDS=0.
 // TEST_DATABASE_URL (the API's database) also checks the rows in api_error_logs / member_sign_ins, and
 // TEST_MIN_APP_VERSION (the API's MIN_APP_VERSION_ANDROID) checks the forced update.
 //

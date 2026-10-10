@@ -96,6 +96,9 @@ const schema = z.object({
   MEMBER_QR_BASE_URL: z.preprocess(blankToUndefined, z.string().trim().url().default("https://tamelite.com/m/")),
   // Swagger UI / OpenAPI spec
   API_DOCS: onOff(process.env.NODE_ENV === "production" ? "off" : "on"),
+  // How long the catalog shared by every member (category tree, which categories have offers, trending)
+  // is kept in memory (lib/cache); dashboard changes show in the app within it. 0: off (end-to-end tests).
+  CATALOG_CACHE_SECONDS: z.preprocess(blankToUndefined, z.coerce.number().int().min(0).max(3600).default(30)),
 });
 
 export type Env = z.infer<typeof schema>;
