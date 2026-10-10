@@ -176,6 +176,8 @@ export function CardTypeDialog({ open, cardType, onClose }) {
           await savePicture({ ownerType: "card_type", ownerId: saved.id, purpose: "card_front", current: cardType?.frontImage, choice: front });
           await savePicture({ ownerType: "card_type", ownerId: saved.id, purpose: "card_back", current: cardType?.backImage, choice: back });
           await queryClient.invalidateQueries({ queryKey: ["card-types"] });
+          // Card Design shows the same artwork
+          await queryClient.invalidateQueries({ queryKey: ["card-templates"] });
           toast.success(t(cardType ? "cardTypes.editDialog.saved" : "cardTypes.add.saved", { name: saved.name }));
           close();
         } catch (error) {

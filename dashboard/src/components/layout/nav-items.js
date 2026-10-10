@@ -1,5 +1,5 @@
 import {
-  Award, BarChart3, Bell, Image, Briefcase, Bug, ClipboardList, FolderTree, Building2, CalendarClock, CreditCard, Crown, DollarSign, IdCard, KeyRound, Layers, LayoutGrid, Link2,
+  Award, BarChart3, Bell, Image, Briefcase, WalletCards, Bug, ClipboardList, FolderTree, Building2, CalendarClock, CreditCard, Crown, DollarSign, IdCard, KeyRound, Layers, LayoutGrid, Link2,
   LockKeyhole, MapPin, MapPinned, Megaphone, MessageSquare, Percent, Receipt, Settings, ShieldCheck, Tag, Timer, TrendingUp, UserCog, Users,
 } from "lucide-react";
 
@@ -22,6 +22,7 @@ export const NAV_GROUPS = [
     group: "administration",
     items: [
       { key: "cardTypes", href: "/card-types", icon: Layers, permission: "cardTypes.manage" },
+      { key: "cardDesign", href: "/card-design", icon: WalletCards, permission: "cardTypes.manage" },
       { key: "subscriptionPlans", href: "/subscription-plans", icon: Crown, permission: "members.view" },
       { key: "periods", href: "/periods", icon: CalendarClock, permission: "cardTypes.manage" },
       { key: "redemptionRules", href: "/redemption-rules", icon: Timer, permission: "redemptionRules.manage" },
