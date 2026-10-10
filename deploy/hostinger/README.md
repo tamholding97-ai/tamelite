@@ -23,11 +23,11 @@ In your domain's DNS (Hostinger hPanel → Domains → DNS, or wherever the doma
 
 ```bash
 ssh root@<vps-ip>
-git clone https://github.com/Tam-Holding-Group/tamelite.git /tmp/tamelite   # or scp setup-server.sh
+git clone https://github.com/Tam-Holding-Group/tamelite.git /tmp/tamelite   # or scp setup-server.sh and tune-postgres.sh into one folder
 bash /tmp/tamelite/deploy/hostinger/setup-server.sh
 ```
 
-It installs Node.js 22, PostgreSQL, nginx, certbot and PM2, turns on the firewall (SSH + web only), creates the `tamelite` user and database, and **prints `DATABASE_URL` once**: save it.
+It installs Node.js 22, PostgreSQL, nginx, certbot and PM2, turns on the firewall (SSH + web only), sizes PostgreSQL for the server (`tune-postgres.sh`, see **Database load**), creates the `tamelite` user and database, and **prints `DATABASE_URL` once**: save it.
 
 The repository is private: give the server read access with a **deploy key** (`ssh-keygen` as the `tamelite` user, add the public key in GitHub → repo → Settings → Deploy keys, read-only), then clone with the `git@github.com:` address.
 
@@ -108,6 +108,33 @@ su - tamelite && cd ~/tamelite && bash deploy/hostinger/deploy.sh main
 ```
 
 Each deploy backs up the database to `~/backups` (kept 14 days) before migrating. To restore one: `pg_restore --clean -d "$DATABASE_URL" ~/backups/<file>.dump`. Copy backups off the server now and then (Hostinger's VPS backups cover the whole disk weekly).
+
+## Database load
+
+`tune-postgres.sh` sizes PostgreSQL from the server's memory (out of the box it uses 128 MB whatever the
+server has), turns on `pg_stat_statements` and logs queries slower than half a second. `setup-server.sh`
+runs it; on a server set up before it existed, and after moving to a bigger plan, run it once as root:
+
+```bash
+bash /home/tamelite/tamelite/deploy/hostinger/tune-postgres.sh
+```
+
+It restarts PostgreSQL (a few seconds in which requests fail), so pick a quiet time.
+
+**Which queries cost the most**, in total time since the last reset (as root):
+
+```bash
+sudo -u postgres psql -d postgres -c "
+  SELECT round(total_exec_time) AS total_ms, calls, round(mean_exec_time::numeric, 1) AS mean_ms, rows,
+         left(regexp_replace(query, '\s+', ' ', 'g'), 120) AS query
+  FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 15"
+```
+
+Start a fresh measurement (e.g. after a deploy) with `sudo -u postgres psql -d postgres -c "SELECT pg_stat_statements_reset()"`.
+Slow queries are in `/var/log/postgresql/` (without their values, which can hold members' details).
+
+The Mobile API also keeps the catalog shared by every member (the category tree, trending...) in memory
+for `CATALOG_CACHE_SECONDS` (default 30): a change in the dashboard shows in the app within that time.
 
 ## Images (category, offer and partner pictures)
 

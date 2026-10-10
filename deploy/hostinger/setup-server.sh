@@ -40,6 +40,9 @@ SQL
 sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME'" | grep -q 1 \
   || sudo -u postgres createdb -O "$DB_USER" "$DB_NAME"
 
+# PostgreSQL sized for this server, with pg_stat_statements and the slow query log
+bash "$(dirname "$0")/tune-postgres.sh"
+
 # Automatic security updates
 dpkg-reconfigure -f noninteractive unattended-upgrades
 
