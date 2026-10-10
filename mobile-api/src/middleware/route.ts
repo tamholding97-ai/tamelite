@@ -107,14 +107,13 @@ export function route<P extends Params = Params>(fn: (ctx: Context<P>) => Promis
       memberId = member.id;
       // A runaway app loop or a stolen token can't hammer the API: 300 requests a minute per member
       if (hitRateLimit(`member:${member.id}`, 300, 60_000)) throw Errors.tooManyAttempts();
-      // "Last active" in the dashboard; never fails the request
-      await markActive(member.id).catch((error) => console.error("[mobile-api] markActive", error));
-      // Keep the device's last-seen time, app version and language current; never fails the request
-      if (ctx.client.deviceId) {
-        await touchDevice(member.id, { deviceId: ctx.client.deviceId, appVersion: ctx.client.appVersion, locale: ctx.client.locale }).catch(
-          (error) => console.error("[mobile-api] touchDevice", error),
-        );
-      }
+      const { deviceId, appVersion, locale } = ctx.client;
+      await Promise.all([
+        // "Last active" in the dashboard; never fails the request
+        markActive(member.id).catch((error) => console.error("[mobile-api] markActive", error)),
+        // Keep the device's last-seen time, app version and language current; never fails the request
+        deviceId && touchDevice(member.id, { deviceId, appVersion, locale }).catch((error) => console.error("[mobile-api] touchDevice", error)),
+      ]);
       return await fn({ ...ctx, member });
     } catch (error) {
       return toErrorResponse(error, req, ctx, memberId, options);

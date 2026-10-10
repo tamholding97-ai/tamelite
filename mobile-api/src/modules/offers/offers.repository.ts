@@ -76,21 +76,35 @@ export function openPlaces(offerIds: string[]) {
   );
 }
 
-/** Live offers in these categories (optionally matching a title, description or partner name), in the dashboard's order then newest first. */
-export async function listLiveOffers(memberId: string, categoryIds: string[], page: number, pageSize: number, search: string | null = null) {
+/**
+ * Live offers in these categories (optionally matching a title, description or partner name), in the dashboard's order then newest first.
+ * `count: false` skips counting them all (`total` is then the rows read): for callers that read every row anyway.
+ */
+export async function listLiveOffers(
+  memberId: string,
+  categoryIds: string[],
+  page: number,
+  pageSize: number,
+  search: string | null = null,
+  { count = true }: { count?: boolean } = {},
+) {
   const matches = (param: string) =>
     `(${param}::text IS NULL OR o.title_en ILIKE ${param} OR o.title_ar ILIKE ${param} OR p.name_en ILIKE ${param} OR p.name_ar ILIKE ${param}
       OR o.description_en ILIKE ${param} OR o.description_ar ILIKE ${param})`;
-  const total = await queryOne<{ n: number }>(
-    `SELECT count(*)::int AS n FROM offers o JOIN partners p ON p.id = o.partner_id WHERE ${LIVE} AND ${IN_CATEGORIES("$1")} AND ${matches("$2")}`,
-    [categoryIds, search],
-  );
-  const rows = await queryRows<OfferRow>(
-    `${SELECT("$1")} WHERE ${LIVE} AND ${IN_CATEGORIES("$2")} AND ${matches("$5")}
-     ORDER BY o.sort_order, o.created_at DESC, o.id LIMIT $3 OFFSET $4`,
-    [memberId, categoryIds, pageSize, (page - 1) * pageSize, search],
-  );
-  return { rows, total: total?.n ?? 0 };
+  const [total, rows] = await Promise.all([
+    count
+      ? queryOne<{ n: number }>(
+          `SELECT count(*)::int AS n FROM offers o JOIN partners p ON p.id = o.partner_id WHERE ${LIVE} AND ${IN_CATEGORIES("$1")} AND ${matches("$2")}`,
+          [categoryIds, search],
+        )
+      : null,
+    queryRows<OfferRow>(
+      `${SELECT("$1")} WHERE ${LIVE} AND ${IN_CATEGORIES("$2")} AND ${matches("$5")}
+       ORDER BY o.sort_order, o.created_at DESC, o.id LIMIT $3 OFFSET $4`,
+      [memberId, categoryIds, pageSize, (page - 1) * pageSize, search],
+    ),
+  ]);
+  return { rows, total: count ? (total?.n ?? 0) : rows.length };
 }
 
 export function findOffer(memberId: string, offerId: string) {
@@ -177,6 +191,7 @@ export function offerBranches(offerIds: string[]) {
 /**
  * The other live offers of the same partner (the "Menu" of a place), in these shown categories.
  * With `branchId`, only those that can be used at that branch. Dashboard order, then newest.
+ * `count: false` skips counting them all (`total` is then the rows read).
  */
 export async function listPartnerOffers(
   memberId: string,
@@ -186,21 +201,33 @@ export async function listPartnerOffers(
   categoryIds: string[],
   offset: number,
   limit: number,
+  { count = true }: { count?: boolean } = {},
 ) {
   const atBranch = `($4::uuid IS NULL OR o.all_branches OR EXISTS (SELECT 1 FROM offer_branches ob WHERE ob.offer_id = o.id AND ob.branch_id = $4::uuid))`;
   const where = `o.partner_id = $2 AND ($3::uuid IS NULL OR o.id <> $3::uuid) AND ${LIVE} AND ${atBranch} AND ${IN_CATEGORIES("$5")}`;
-  const total = await queryOne<{ n: number }>(
-    `SELECT count(*)::int AS n FROM offers o JOIN partners p ON p.id = o.partner_id WHERE $1::uuid IS NOT NULL AND ${where}`,
-    [memberId, partnerId, excludeId, branchId, categoryIds],
-  );
-  const rows =
+  const [total, rows] = await Promise.all([
+    count
+      ? queryOne<{ n: number }>(`SELECT count(*)::int AS n FROM offers o JOIN partners p ON p.id = o.partner_id WHERE $1::uuid IS NOT NULL AND ${where}`, [
+          memberId,
+          partnerId,
+          excludeId,
+          branchId,
+          categoryIds,
+        ])
+      : null,
     limit > 0
-      ? await queryRows<OfferRow>(
-          `${SELECT("$1")} WHERE ${where} ORDER BY o.sort_order, o.created_at DESC, o.id LIMIT $6 OFFSET $7`,
-          [memberId, partnerId, excludeId, branchId, categoryIds, limit, offset],
-        )
-      : [];
-  return { rows, total: total?.n ?? 0 };
+      ? queryRows<OfferRow>(`${SELECT("$1")} WHERE ${where} ORDER BY o.sort_order, o.created_at DESC, o.id LIMIT $6 OFFSET $7`, [
+          memberId,
+          partnerId,
+          excludeId,
+          branchId,
+          categoryIds,
+          limit,
+          offset,
+        ])
+      : ([] as OfferRow[]),
+  ]);
+  return { rows, total: count ? (total?.n ?? 0) : rows.length };
 }
 
 /** Offers this member redeemed that can't be redeemed again yet (one month after redeeming). */

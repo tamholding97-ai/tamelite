@@ -3,10 +3,22 @@ import { AppError } from "@/lib/errors";
 import { applyListOptions, optionLists, pageOf, type ListOptions } from "@/lib/list-options";
 import { bestDeals, dealValue, recommendScore, relativePopularity } from "@/lib/recommend";
 import { picturesFor } from "@/lib/media";
+import { isOpenNow } from "@/lib/opening-hours";
 import { popularity, recordOpen, recordSearch } from "@/lib/popularity";
 import { accessView, categoryRef } from "@/modules/categories/categories.service";
 import { listPartnerOffers } from "@/modules/offers/offers.repository";
-import { offerCards, offerPage, PLAIN, presentBranches, type Near } from "@/modules/offers/offers.service";
+import {
+  branchPin,
+  groupBy,
+  nearestFirst,
+  offerCards,
+  offerPage,
+  openNowOf,
+  PLAIN,
+  presentBranches,
+  shownBranches,
+  type Near,
+} from "@/modules/offers/offers.service";
 import { branchCards, orderBranches } from "@/modules/branches/branches.service";
 import { listOpenBranches } from "@/modules/branches/branches.repository";
 import {
@@ -45,14 +57,16 @@ async function present(rows: PartnerRow[], access: Access, locale: Locale, near:
     liveOfferCountsByPartner(ids, visible),
     likedPartnerIds(access.memberId, ids),
   ]);
-  const shownBranches = branchRows.filter((b) => b.category_id !== null && access.shown.get(b.category_id));
+  const shown = shownBranches(branchRows, access);
+  const branchesOf = groupBy(shown, (b) => b.partner_id);
+  const offerCount = new Map(counts.map((c) => [c.partner_id, c.n]));
   const branchLogos = await picturesFor(
     "branch",
-    shownBranches.map((b) => b.id),
+    shown.map((b) => b.id),
   );
   return rows.map((row) => {
     const branches = presentBranches(
-      shownBranches.filter((b) => b.partner_id === row.id),
+      branchesOf.get(row.id) ?? [],
       access,
       locale,
       near,
@@ -77,17 +91,34 @@ async function present(rows: PartnerRow[], access: Access, locale: Locale, near:
       phone: row.phone,
       email: row.email,
       /** Offers available now */
-      offerCount: counts.find((c) => c.partner_id === row.id)?.n ?? 0,
+      offerCount: offerCount.get(row.id) ?? 0,
       branchCount: branches.length,
       /** Added in the last 30 days (a "New" badge) */
       isNew: row.is_new,
       /** One of its branches is open right now (Qatar time); null when none has opening hours */
-      isOpenNow: branches.some((b) => b.isOpenNow === true) ? true : branches.every((b) => b.isOpenNow === null) ? null : false,
+      isOpenNow: openNowOf(branches),
       /** The nearest branch when the app sent lat / lng, else the first; null if none */
       branch: branches[0] ?? null,
       branches,
     };
   });
+}
+
+/**
+ * What ordering partner cards needs from their shown branches, as present() works it out: the nearest
+ * branch's distance (null without the member's location or a pin) and whether one is open now.
+ */
+async function branchSortKeys(ids: string[], access: Access, near: Near) {
+  const branchesOf = groupBy(shownBranches(await openBranches(ids), access), (b) => b.partner_id);
+  return new Map(
+    ids.map((id) => {
+      const branches = nearestFirst(
+        (branchesOf.get(id) ?? []).map((b) => ({ id: b.id, distanceKm: branchPin(b, near).distanceKm, isOpenNow: isOpenNow(b.opening_hours) })),
+        near,
+      );
+      return [id, { distanceKm: branches[0]?.distanceKm ?? null, isOpenNow: openNowOf(branches) }];
+    }),
+  );
 }
 
 /**
@@ -106,30 +137,35 @@ export async function getPartners(
   },
   near: Near,
   options: ListOptions = PLAIN,
+  /** The member's accessView when the caller already built it */
+  known?: Access,
 ) {
-  const access = await accessView(memberId, locale);
+  const access = known ?? (await accessView(memberId, locale));
   if (query.categoryId && !access.shown.get(query.categoryId)) throw new AppError("CATEGORY_NOT_FOUND", "This category isn't available");
   const categoryIds = query.categoryId ? access.subtree(query.categoryId) : access.visible.map((c) => c.id);
   const all = await listActivePartners(categoryIds, query.search ? likePattern(query.search) : null);
   // Every partner is scored (default "Recommended": nearest branch, popularity and best deals blended), then the page is cut
+  // and only its cards are built. Branches are read for ordering only when the sort / filters use them.
   const ids = all.map((r) => r.id);
-  const [cards, scores, prices] = await Promise.all([
-    present(all, access, locale, near),
-    popularity("partner_id", ids),
+  const needsBranches = options.openNow || (near !== null && (options.sort === "nearby" || options.sort === "default"));
+  const [keys, scores, prices] = await Promise.all([
+    needsBranches ? branchSortKeys(ids, access, near) : new Map<string, { distanceKm: number | null; isOpenNow: boolean | null }>(),
+    options.sort === "popular" || options.sort === "default" ? popularity("partner_id", ids) : new Map<string, number>(),
     options.sort === "default" ? liveOfferPricesByPartner(ids, categoryIds) : Promise.resolve([]),
   ]);
   const popular = relativePopularity(scores);
-  const deals = (id: string) => bestDeals(prices.filter((o) => o.id === id).map((o) => dealValue(o.original, o.price)));
-  const ordered = applyListOptions(cards, options, locale, {
-    name: (c) => c.name,
-    isNew: (c) => c.isNew,
-    isOpenNow: (c) => c.isOpenNow,
-    distanceKm: (c) => c.branch?.distanceKm ?? null,
-    popularity: (c) => scores.get(c.id) ?? 0,
-    recommended: (c) => recommendScore({ distanceKm: c.branch?.distanceKm ?? null, popularity: popular(c.id), offers: deals(c.id) }, near !== null),
+  const pricesOf = groupBy(prices, (o) => o.id);
+  const deals = (id: string) => bestDeals((pricesOf.get(id) ?? []).map((o) => dealValue(o.original, o.price)));
+  const ordered = applyListOptions(all, options, locale, {
+    name: (r) => pick(r.name_en, r.name_ar, locale),
+    isNew: (r) => r.is_new,
+    isOpenNow: (r) => keys.get(r.id)?.isOpenNow ?? null,
+    distanceKm: (r) => keys.get(r.id)?.distanceKm ?? null,
+    popularity: (r) => scores.get(r.id) ?? 0,
+    recommended: (r) => recommendScore({ distanceKm: keys.get(r.id)?.distanceKm ?? null, popularity: popular(r.id), offers: deals(r.id) }, near !== null),
   });
   const list = pageOf(ordered, query.page, query.pageSize);
-  const items = list.items.map(({ branches: _all, ...card }) => card);
+  const items = (await present(list.items, access, locale, near)).map(({ branches: _all, ...card }) => card);
   if (query.search && query.page === 1 && query.record !== false)
     await recordSearch(
       memberId,
@@ -180,7 +216,7 @@ export async function getCategoryPartners(
 ) {
   const access = await accessView(memberId, locale);
   const row = shownCategory(access, categoryId)!;
-  const list = await getPartners(memberId, locale, { ...query, categoryId }, near, options);
+  const list = await getPartners(memberId, locale, { ...query, categoryId }, near, options, access);
   return { category: { id: row.id, name: access.nameOf(row), path: access.pathOf(row), isLocked: access.isLocked(row.id) }, ...list };
 }
 
@@ -241,7 +277,7 @@ export async function getPartnerOffers(
   }
   const branchId = query.branchId ?? null;
   const list = await offerPage(
-    (page, size) => listPartnerOffers(memberId, id, null, branchId, categoryIds, (page - 1) * size, size),
+    (page, size) => listPartnerOffers(memberId, id, null, branchId, categoryIds, (page - 1) * size, size, { count: false }),
     access,
     locale,
     near,
@@ -262,8 +298,8 @@ export async function getMyPartners(memberId: string, locale: Locale, page: numb
     memberId,
     access.visible.map((c) => c.id),
   );
-  const list = pageOf(await present(all, access, locale, near), page, pageSize);
-  return { ...list, items: list.items.map(({ branches: _all, ...card }) => card) };
+  const list = pageOf(all, page, pageSize);
+  return { ...list, items: (await present(list.items, access, locale, near)).map(({ branches: _all, ...card }) => card) };
 }
 
 /** POST /my-list/partners: liked (only a partner the member can see now). Liking twice changes nothing. */
