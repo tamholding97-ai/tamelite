@@ -82,42 +82,69 @@ function Qr({ style }) {
   );
 }
 
-/** `side`: "front" | "back"; `image`: the artwork's URL or null; `layout`: the form's layout (values may be strings). */
-export function CardPreview({ side, image, layout, label, emptyLabel }) {
+/**
+ * One side of the card, filling its box's width (card shape). `side`: "front" | "back"; `image`: the
+ * artwork's URL or null (then `background`, a CSS background, or dark); `layout`: a card layout (values
+ * may be strings while typing); `sample`: { name, number, expiry } to show (expiry null = left out).
+ */
+export function CardFace({ side, image, layout, sample = SAMPLE, background, emptyLabel, className, style }) {
   const [ref, scale] = useScale();
   const front = layout.front;
   return (
+    <div
+      ref={ref}
+      dir="ltr"
+      className={className ?? "border-line relative w-full overflow-hidden rounded-2xl border"}
+      style={{ aspectRatio: `${CARD_WIDTH} / ${CARD_HEIGHT}`, background: background ?? "#1d2433", ...style }}
+    >
+      <div style={{ width: CARD_WIDTH, height: CARD_HEIGHT, transform: `scale(${scale})`, transformOrigin: "top left", position: "relative" }}>
+        {image ? (
+          // eslint-disable-next-line @next/next/no-img-element -- uploaded pictures come from the API's media address
+          <img src={image} alt="" draggable={false} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
+        ) : (
+          emptyLabel && <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "#ffffff80", fontSize: 28 }}>{emptyLabel}</div>
+        )}
+        {side === "front" ? (
+          <>
+            <span
+              style={{
+                ...textStyle(front.holderName),
+                textTransform: front.holderName.uppercase ? "uppercase" : "none",
+                maxWidth: front.holderName.maxWidth === "" ? undefined : num(front.holderName.maxWidth, undefined),
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+              }}
+            >
+              {sample.name}
+            </span>
+            <span style={textStyle(front.cardNumber)}>{groupDigits(sample.number, front.cardNumber.groupBy)}</span>
+            {sample.expiry && <span style={textStyle(front.expiry)}>{sample.expiry}</span>}
+          </>
+        ) : (
+          <Qr style={layout.back.qr} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A labelled side of the card (Card Design's preview). */
+export function CardPreview({ side, image, layout, label, emptyLabel }) {
+  return (
     <figure className="flex flex-col gap-1.5">
       <figcaption className="text-ink text-sm font-medium">{label}</figcaption>
-      <div ref={ref} dir="ltr" className="border-line relative w-full overflow-hidden rounded-2xl border bg-[#1d2433]" style={{ aspectRatio: `${CARD_WIDTH} / ${CARD_HEIGHT}` }}>
-        <div style={{ width: CARD_WIDTH, height: CARD_HEIGHT, transform: `scale(${scale})`, transformOrigin: "top left", position: "relative" }}>
-          {image ? (
-            // eslint-disable-next-line @next/next/no-img-element -- uploaded pictures come from the API's media address
-            <img src={image} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
-          ) : (
-            <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "#ffffff80", fontSize: 28 }}>{emptyLabel}</div>
-          )}
-          {side === "front" ? (
-            <>
-              <span
-                style={{
-                  ...textStyle(front.holderName),
-                  textTransform: front.holderName.uppercase ? "uppercase" : "none",
-                  maxWidth: front.holderName.maxWidth === "" ? undefined : num(front.holderName.maxWidth, undefined),
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                }}
-              >
-                {SAMPLE.name}
-              </span>
-              <span style={textStyle(front.cardNumber)}>{groupDigits(SAMPLE.number, front.cardNumber.groupBy)}</span>
-              <span style={textStyle(front.expiry)}>{SAMPLE.expiry}</span>
-            </>
-          ) : (
-            <Qr style={layout.back.qr} />
-          )}
-        </div>
-      </div>
+      <CardFace side={side} image={image} layout={layout} emptyLabel={emptyLabel} />
     </figure>
   );
 }
+
+/** The default layout (the same as the database's), for a card type without a Card Design yet. */
+export const DEFAULT_LAYOUT = {
+  canvas: { width: CARD_WIDTH, height: CARD_HEIGHT },
+  front: {
+    holderName: { x: 57, y: 263, fontSize: 29.4, letterSpacing: 3.3, fontWeight: 600, color: "#F7ECDE", maxWidth: 560, uppercase: true },
+    cardNumber: { x: 57, y: 320, fontSize: 40.8, letterSpacing: 4.9, fontWeight: 600, color: "#F7ECDE", groupBy: 4 },
+    expiry: { x: 57, y: 424, fontSize: 26.1, fontWeight: 600, color: "#F7ECDE", format: "MM/YY" },
+  },
+  back: { qr: { x: 68, y: 124, size: 186, background: "#FFFFFF", cornerRadius: 18, padding: 15 } },
+};

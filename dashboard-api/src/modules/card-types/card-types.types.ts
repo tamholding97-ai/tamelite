@@ -103,4 +103,9 @@ export interface SubscriptionPlan extends CardType {
   activeCards: number;
   expiredCards: number;
   benefits: Benefit[];
+  /** The card's default artwork ({ id, urls }), null until uploaded */
+  frontImage: unknown;
+  backImage: unknown;
+  /** Where the app draws the name, number, expiry and QR (Card Design), or null */
+  cardTemplate: { version: number; layout: unknown } | null;
 }
