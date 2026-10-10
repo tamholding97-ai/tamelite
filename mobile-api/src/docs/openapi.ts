@@ -113,6 +113,79 @@ const CODE_SENT = {
 const codeSentExample = { otpSent: true, channel: "sms", destination: "+974*****344", expiresInSeconds: 60, resendAfterSeconds: 60 };
 const OTP_CODE = { type: "string", pattern: "^\\d{6}$", description: "The 6-digit code" };
 
+// The physical card's design (dashboard "Card Design"), in GET / PUT / DELETE /profile/card-design
+const TEXT_STYLE = {
+  x: { type: "number", description: "Left edge, in card pixels (0-816)" },
+  y: { type: "number", description: "Top of the text, in card pixels (0-514)" },
+  fontSize: { type: "number" },
+  letterSpacing: { type: "number", description: "Optional; 0 when missing" },
+  fontWeight: { type: "integer", example: 600 },
+  color: { type: "string", example: "#F7ECDE" },
+};
+const CARD_TEMPLATE = {
+  type: "object",
+  nullable: true,
+  description:
+    "How to draw the card, or null when the card type has no physical card (Free). Draw `frontUrl` / `backUrl` (or the member's own " +
+    "photo on that side) as the background, then `holderName`, `cardNumberDisplay` (or `cardNumber` grouped by `groupBy`) and " +
+    "`validThru` (left out when null) on the front and `qr` on the back, at the layout's positions on an 816 x 514 card, scaled to " +
+    "the card's size on screen. `version` changes whenever the layout or the artwork changes.",
+  properties: {
+    cardType: { type: "string", example: "vip" },
+    version: { type: "integer", example: 1 },
+    frontUrl: { type: "string", nullable: true, description: "The default front artwork (null until uploaded in the dashboard)" },
+    backUrl: { type: "string", nullable: true, description: "The default back artwork (null until uploaded in the dashboard)" },
+    layout: {
+      type: "object",
+      properties: {
+        canvas: { type: "object", properties: { width: { type: "integer", example: 816 }, height: { type: "integer", example: 514 } } },
+        front: {
+          type: "object",
+          properties: {
+            holderName: {
+              type: "object",
+              properties: { ...TEXT_STYLE, maxWidth: { type: "number", description: "Shrink or cut the name to fit" }, uppercase: { type: "boolean" } },
+            },
+            cardNumber: { type: "object", properties: { ...TEXT_STYLE, groupBy: { type: "integer", example: 4, description: "Digits per group; 0 = no spaces" } } },
+            expiry: { type: "object", properties: { ...TEXT_STYLE, format: { type: "string", example: "MM/YY" } } },
+          },
+        },
+        back: {
+          type: "object",
+          properties: {
+            qr: {
+              type: "object",
+              properties: {
+                x: { type: "number" },
+                y: { type: "number" },
+                size: { type: "number", description: "Width and height of the white box, padding included" },
+                background: { type: "string", example: "#FFFFFF" },
+                cornerRadius: { type: "number" },
+                padding: { type: "number" },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+  example: {
+    cardType: "vip",
+    version: 1,
+    frontUrl: "https://api.tamelite.com/media/card-types/2026/10/front-large.webp",
+    backUrl: "https://api.tamelite.com/media/card-types/2026/10/back-large.webp",
+    layout: {
+      canvas: { width: 816, height: 514 },
+      front: {
+        holderName: { x: 57, y: 263, fontSize: 29.4, letterSpacing: 3.3, fontWeight: 600, color: "#F7ECDE", maxWidth: 560, uppercase: true },
+        cardNumber: { x: 57, y: 320, fontSize: 40.8, letterSpacing: 4.9, fontWeight: 600, color: "#F7ECDE", groupBy: 4 },
+        expiry: { x: 57, y: 424, fontSize: 26.1, fontWeight: 600, color: "#F7ECDE", format: "MM/YY" },
+      },
+      back: { qr: { x: 68, y: 124, size: 186, background: "#FFFFFF", cornerRadius: 18, padding: 15 } },
+    },
+  },
+};
+
 const profileExample = {
   id: "5b0f5c1e-8e2a-4c55-9b0e-3f2f6f1d9a10",
   name: "Mona Saeed",
@@ -3748,6 +3821,7 @@ export const openApiSpec = {
           cardType: { type: "string", nullable: true, example: "vip" },
           cardTypeName: { type: "string", nullable: true, example: "VIP" },
           qr: { type: "string", nullable: true, description: "The card QR for the back (the member's QR, never the card number)" },
+          template: CARD_TEMPLATE,
           updatedAt: { type: "string", format: "date-time", nullable: true },
         },
       }), 401: errors(401, TOKEN_ERRORS) },
@@ -3829,6 +3903,7 @@ export const openApiSpec = {
           cardType: { type: "string", nullable: true, example: "vip" },
           cardTypeName: { type: "string", nullable: true, example: "VIP" },
           qr: { type: "string", nullable: true, description: "The card QR for the back (the member's QR, never the card number)" },
+          template: CARD_TEMPLATE,
           updatedAt: { type: "string", format: "date-time", nullable: true },
         },
       }),
@@ -3880,6 +3955,7 @@ export const openApiSpec = {
           cardType: { type: "string", nullable: true, example: "vip" },
           cardTypeName: { type: "string", nullable: true, example: "VIP" },
           qr: { type: "string", nullable: true, description: "The card QR for the back (the member's QR, never the card number)" },
+          template: CARD_TEMPLATE,
           updatedAt: { type: "string", format: "date-time", nullable: true },
         },
       }), 401: errors(401, TOKEN_ERRORS) },

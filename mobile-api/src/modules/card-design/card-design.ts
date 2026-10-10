@@ -175,7 +175,18 @@ async function presentDesign(memberId: string, req: NextRequest, locale: "en" | 
   const photos = new Map(
     (ids.length ? await queryRows<PhotoRow>(`SELECT id, owner_id, purpose, width, height, variants, status FROM attachments WHERE id = ANY($1::uuid[])`, [ids]) : []).map((p) => [p.id, p]),
   );
-  const art = card?.type_id ? (await picturesFor("card_type", [card.type_id])).get(card.type_id) : undefined;
+  const [art, template] = await Promise.all([
+    card?.type_id ? picturesFor("card_type", [card.type_id]).then((m) => m.get(card.type_id!)) : undefined,
+    // The physical card's design (dashboard "Card Design"); free card types have none
+    card?.plan
+      ? queryOne<{ version: number; layout: { canvas: unknown; front: unknown; back: unknown } }>(
+          `SELECT c.version, c.layout FROM card_templates c JOIN card_types t ON t.key = c.card_type_key WHERE c.card_type_key = $1 AND NOT t.is_free`,
+          [card.plan],
+        )
+      : null,
+  ]);
+  const defaultFrontUrl = pictureUrl(art?.card_front ?? null) ?? art?.card_front?.large ?? null;
+  const defaultBackUrl = pictureUrl(art?.card_back ?? null) ?? art?.card_back?.large ?? null;
   const side = (photoId: string | null | undefined, crop: Crop | null | undefined) => {
     const photo = photoId ? photos.get(photoId) : undefined;
     if (!photo || !crop) return null;
@@ -198,8 +209,8 @@ async function presentDesign(memberId: string, req: NextRequest, locale: "en" | 
     /** The member's own photo on the back, or null: show `defaultBackUrl` */
     back: side(design?.back_photo_id, design?.back_crop),
     /** The card type's default artwork (null until the admin uploads it) */
-    defaultFrontUrl: pictureUrl(art?.card_front ?? null) ?? art?.card_front?.large ?? null,
-    defaultBackUrl: pictureUrl(art?.card_back ?? null) ?? art?.card_back?.large ?? null,
+    defaultFrontUrl,
+    defaultBackUrl,
     /** What to draw on the card (always current) */
     holderName: card?.name ?? "",
     cardNumber: card?.card_number ?? null,
@@ -211,6 +222,23 @@ async function presentDesign(memberId: string, req: NextRequest, locale: "en" | 
     /** The QR on the back: the member's card QR (never the card number) */
     qr: card?.token ? cardQr(card.token) : null,
     updatedAt: design?.updated_at.toISOString() ?? null,
+    /**
+     * How to draw the card (set in the dashboard's Card Design), or null for a card type without a
+     * physical card (Free). frontUrl / backUrl: the default artwork (the member's own photo, when set,
+     * replaces it on that side). layout: positions and styles on an 816 x 514 card, scaled by the app;
+     * expiry is left out when validThru is null. `version` changes when the layout or artwork changes.
+     */
+    template: template
+      ? {
+          cardType: card!.plan,
+          version: template.version,
+          // The sharpest copy (about 1600 px wide) for the card
+          frontUrl: art?.card_front?.large ?? defaultFrontUrl,
+          backUrl: art?.card_back?.large ?? defaultBackUrl,
+          // In the documented order (the database keeps JSON keys in its own order)
+          layout: { canvas: template.layout.canvas, front: template.layout.front, back: template.layout.back },
+        }
+      : null,
   };
 }
 

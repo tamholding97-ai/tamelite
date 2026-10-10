@@ -43,6 +43,7 @@
       "permissions": "Permissions",
       "members": "Members",
       "cardTypes": "Card Types",
+      "cardDesign": "Card Design",
       "categoryUsage": "Category Usage",
       "partnerApplications": "Partner Applications",
       "trendingCategories": "Trending Categories",
@@ -2387,6 +2388,70 @@
       "title": "Delete {name}?",
       "body": "{count, plural, =0 {No branch is in it.} one {# branch is in it: it keeps the link, but the location is no longer shown.} other {# branches are in it: they keep the link, but the location is no longer shown.}} It's kept in the database.",
       "submit": "Delete"
+    }
+  },
+  "cardDesign": {
+    "title": "Card Design",
+    "description": "How the app draws each card: the card artwork, and where the member's name, card number and expiry go on the front and the QR on the back. Free cards have no physical card, so they have no design.",
+    "loadFailed": "Couldn't load the card designs",
+    "empty": "No card designs yet",
+    "emptyHint": "Each paid card type gets a card design automatically.",
+    "cardTypes": "Card types",
+    "inactive": "inactive",
+    "previewTitle": "{name} card",
+    "previewHint": "As the app shows it, with sample details. Positions are on an 816 × 514 card; the app scales it to the screen.",
+    "front": "Front",
+    "back": "Back",
+    "noArtwork": "No artwork yet",
+    "version": "Version {version}",
+    "artwork": {
+      "title": "Card artwork",
+      "hint": "The background of each side. A member who puts their own photo on a side sees it instead of this artwork.",
+      "size": "Card shape (816 × 514). At least 1632 × 1028 px for a sharp card."
+    },
+    "parts": {
+      "holderName": "Card holder's name (front)",
+      "cardNumber": "Card number (front)",
+      "expiry": "Expiry (front)",
+      "expiryHint": "Shown as MM/YY. Left out when the member's card has no end date.",
+      "qr": "QR code (back)",
+      "qrHint": "The member's card QR on a box. Size includes the padding."
+    },
+    "fields": {
+      "x": "X (from left)",
+      "y": "Y (from top)",
+      "fontSize": "Font size",
+      "letterSpacing": "Letter spacing",
+      "fontWeight": "Font weight",
+      "color": "Text colour",
+      "maxWidth": "Max width",
+      "uppercase": "Capital letters",
+      "groupBy": "Digits per group",
+      "groupByHint": "4 = 9010 0000 0017; 0 = no spaces",
+      "size": "Size",
+      "cornerRadius": "Corner radius",
+      "padding": "Padding",
+      "background": "Box colour",
+      "optional": "Optional",
+      "colorInvalid": "A colour like #F7ECDE"
+    },
+    "weights": {
+      "300": "Light",
+      "400": "Regular",
+      "500": "Medium",
+      "600": "Semibold",
+      "700": "Bold",
+      "800": "Extra bold"
+    },
+    "invalid": "Fix the highlighted values",
+    "save": "Save",
+    "saved": "{name} card design saved",
+    "reset": "Reset to default",
+    "resetDone": "{name} card design is back to the default",
+    "resetDialog": {
+      "title": "Reset the {name} card design?",
+      "description": "The positions, sizes and colours go back to the default. The card artwork stays.",
+      "confirm": "Reset"
     }
   }
 }
