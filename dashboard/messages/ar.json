@@ -10,7 +10,10 @@
     "logOut": "تسجيل الخروج",
     "groups": {
       "platform": "المنصة",
-      "administration": "الإدارة",
+      "cardsPlans": "البطاقات والخطط",
+      "appContent": "محتوى التطبيق",
+      "partners": "الشركاء",
+      "offersRedemptions": "العروض والاستخدامات",
       "reports": "التقارير",
       "marketing": "التسويق",
       "finance": "المالية",

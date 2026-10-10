@@ -10,7 +10,10 @@
     "logOut": "Log Out",
     "groups": {
       "platform": "Platform",
-      "administration": "Administration",
+      "cardsPlans": "Cards & Plans",
+      "appContent": "App Content",
+      "partners": "Partners",
+      "offersRedemptions": "Offers & Redemptions",
       "reports": "Reports",
       "marketing": "Marketing",
       "finance": "Finance",
