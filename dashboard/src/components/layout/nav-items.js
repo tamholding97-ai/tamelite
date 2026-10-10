@@ -18,23 +18,42 @@ export const NAV_GROUPS = [
     ],
   },
   {
-    group: "administration",
+    // The card a member buys: what it costs, how long it lasts, how it looks
+    group: "cardsPlans",
     items: [
       { key: "cardTypes", href: "/card-types", icon: Layers, permission: "cardTypes.manage" },
       { key: "cardDesign", href: "/card-design", icon: WalletCards, permission: "cardTypes.manage" },
       { key: "subscriptionPlans", href: "/subscription-plans", icon: Crown, permission: "members.view" },
       { key: "periods", href: "/periods", icon: CalendarClock, permission: "cardTypes.manage" },
-      { key: "redemptionRules", href: "/redemption-rules", icon: Timer, permission: "redemptionRules.manage" },
+      { key: "certificates", href: "/certificates", icon: Award },
+    ],
+  },
+  {
+    // What members browse in the app
+    group: "appContent",
+    items: [
       { key: "categories", href: "/categories", icon: Tag, permission: "members.view" },
       { key: "subCategories", href: "/sub-categories", icon: FolderTree, permission: "members.view" },
       { key: "trendingCategories", href: "/trending-categories", icon: TrendingUp, permission: "categories.manage" },
+      { key: "popularLocations", href: "/popular-locations", icon: MapPinned, permission: "locations.manage" },
+    ],
+  },
+  {
+    // The businesses: who they are, who wants to join, their banners
+    group: "partners",
+    items: [
       { key: "partners", href: "/partners", icon: Building2, permission: "partners.manage" },
       { key: "partnerApplications", href: "/partner-applications", icon: ClipboardList, permission: "partnerApplications.manage" },
-      { key: "offers", href: "/offers", icon: Percent, permission: "offers.manage" },
       { key: "partnerPromotions", href: "/partner-promotions", icon: Image, permission: "promotions.manage" },
-      { key: "popularLocations", href: "/popular-locations", icon: MapPinned, permission: "locations.manage" },
+    ],
+  },
+  {
+    // The deals, their use, and how often each can be used
+    group: "offersRedemptions",
+    items: [
+      { key: "offers", href: "/offers", icon: Percent, permission: "offers.manage" },
       { key: "redemptions", href: "/redemptions", icon: Receipt, permission: "redemptions.manage" },
-      { key: "certificates", href: "/certificates", icon: Award },
+      { key: "redemptionRules", href: "/redemption-rules", icon: Timer, permission: "redemptionRules.manage" },
     ],
   },
   {
