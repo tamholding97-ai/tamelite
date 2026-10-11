@@ -125,15 +125,19 @@ const CARD_TEMPLATE = {
   type: "object",
   nullable: true,
   description:
-    "How to draw the card, or null when the card type has no physical card (Free). Draw `frontUrl` / `backUrl` (or the member's own " +
-    "photo on that side) as the background, then `holderName`, `cardNumberDisplay` (or `cardNumber` grouped by `groupBy`) and " +
-    "`validThru` (left out when null) on the front and `qr` on the back, at the layout's positions on an 816 x 514 card, scaled to " +
-    "the card's size on screen. `version` changes whenever the layout or the artwork changes.",
+    "How to draw the card, or null when the card type has no physical card (Free). Each side, in this order: 1) the background: " +
+    "`frontUrl` / `backUrl`, or the member's own photo on that side; 2) the overlay `frontOverlayUrl` / `backOverlayUrl` when set " +
+    "(a transparent picture with the card's fixed details: logo, labels, the back's texts), stretched over the whole card; " +
+    "3) `holderName`, `cardNumberDisplay` (or `cardNumber` grouped by `groupBy`) and `validThru` (left out when null) on the " +
+    "front and `qr` on the back, at the layout's positions on an 816 x 514 card, scaled to the card's size on screen. " +
+    "`version` changes whenever the layout, the artwork or an overlay changes.",
   properties: {
     cardType: { type: "string", example: "vip" },
     version: { type: "integer", example: 1 },
     frontUrl: { type: "string", nullable: true, description: "The default front artwork (null until uploaded in the dashboard)" },
     backUrl: { type: "string", nullable: true, description: "The default back artwork (null until uploaded in the dashboard)" },
+    frontOverlayUrl: { type: "string", nullable: true, description: "Transparent picture of the front's fixed details, drawn over the background (artwork or own photo); null: none" },
+    backOverlayUrl: { type: "string", nullable: true, description: "Transparent picture of the back's fixed details, drawn over the background; null: none" },
     layout: {
       type: "object",
       properties: {
@@ -3583,6 +3587,8 @@ export const openApiSpec = {
                   isFree: { type: "boolean" },
                   frontImageUrl: { type: "string", nullable: true, description: "The card's default front artwork" },
                   backImageUrl: { type: "string", nullable: true, description: "The card's default back artwork" },
+                  frontOverlayUrl: { type: "string", nullable: true, description: "The card's fixed details (front), transparent: draw over the artwork" },
+                  backOverlayUrl: { type: "string", nullable: true, description: "The card's fixed details (back), transparent: draw over the artwork" },
                   benefitCount: { type: "integer" },
                   categories: {
                     type: "array",

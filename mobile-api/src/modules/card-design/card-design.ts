@@ -235,6 +235,10 @@ async function presentDesign(memberId: string, req: NextRequest, locale: "en" | 
           // The sharpest copy (about 1600 px wide) for the card
           frontUrl: art?.card_front?.large ?? defaultFrontUrl,
           backUrl: art?.card_back?.large ?? defaultBackUrl,
+          // The fixed details (logo, labels, the back's texts) as a transparent picture per side: drawn over the
+          // background (frontUrl / backUrl, or the member's own photo) and under the member's details; null: none
+          frontOverlayUrl: art?.card_front_overlay?.large ?? art?.card_front_overlay?.medium ?? null,
+          backOverlayUrl: art?.card_back_overlay?.large ?? art?.card_back_overlay?.medium ?? null,
           // In the documented order (the database keeps JSON keys in its own order)
           layout: { canvas: template.layout.canvas, front: template.layout.front, back: template.layout.back },
         }

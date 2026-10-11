@@ -104,7 +104,14 @@ async function withArtwork<T extends { id: string }>(types: T[]) {
     "card_type",
     types.map((t) => t.id),
   );
-  return types.map((t) => ({ ...t, frontImage: pictures.get(t.id)?.card_front ?? null, backImage: pictures.get(t.id)?.card_back ?? null }));
+  return types.map((t) => ({
+    ...t,
+    frontImage: pictures.get(t.id)?.card_front ?? null,
+    backImage: pictures.get(t.id)?.card_back ?? null,
+    /** The fixed details as a transparent picture per side (Card Design), drawn over the background */
+    frontOverlay: pictures.get(t.id)?.card_front_overlay ?? null,
+    backOverlay: pictures.get(t.id)?.card_back_overlay ?? null,
+  }));
 }
 
 export async function getCardTypes(locale: Locale, includeInactive: boolean) {

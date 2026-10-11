@@ -29,8 +29,9 @@ const ALLOWED: Record<OwnerType, Purpose[]> = {
   partner: ["logo", "cover", "menu"],
   // Its own logo; without one the app shows the partner's
   branch: ["logo"],
-  // The card type's default card artwork, front and back (when a member hasn't put their own photo)
-  card_type: ["card_front", "card_back"],
+  // The card type's default card artwork, front and back (when a member hasn't put their own photo), and the
+  // overlays: its fixed details as a transparent picture per side, drawn over the artwork or the member's photo
+  card_type: ["card_front", "card_back", "card_front_overlay", "card_back_overlay"],
   // A partner promotion's picture (the banner the app shows)
   promotion: ["cover"],
   // A popular location's picture (optional)
@@ -76,13 +77,15 @@ export type Pictures = {
   gallery: Picture[];
   card_front: Picture | null;
   card_back: Picture | null;
+  card_front_overlay: Picture | null;
+  card_back_overlay: Picture | null;
 };
 
 /** Pictures of many owners at once: ownerId -> { cover, logo, gallery }. */
 export async function picturesFor(ownerType: OwnerType, ownerIds: string[]) {
   const rows = await listActiveFor(ownerType, ownerIds);
   const out = new Map<string, Pictures>();
-  for (const id of ownerIds) out.set(id, { cover: null, logo: null, menu: null, gallery: [], card_front: null, card_back: null });
+  for (const id of ownerIds) out.set(id, { cover: null, logo: null, menu: null, gallery: [], card_front: null, card_back: null, card_front_overlay: null, card_back_overlay: null });
   for (const row of rows) {
     const entry = out.get(row.owner_id);
     if (!entry) continue;

@@ -5,7 +5,7 @@ import { getObject } from "@/lib/storage";
 import { route } from "@/middleware/route";
 import { removeAttachment, uploadAttachment } from "./attachments.service";
 
-// POST /api/v1/attachments  (multipart: file, ownerType = category|offer|partner|branch|card_type|promotion|location, ownerId, purpose = cover|gallery|logo|menu|card_front|card_back)
+// POST /api/v1/attachments  (multipart: file, ownerType = category|offer|partner|branch|card_type|promotion|location, ownerId, purpose = cover|gallery|logo|menu|card_front|card_back|card_front_overlay|card_back_overlay)
 // A partner's menu (purpose = menu) can be a PDF or a picture.
 // A new cover / logo replaces the current one. The permission is the owner's (categories / offers / partners.manage).
 export const upload = route(async ({ req, user }) => {

@@ -2492,6 +2492,13 @@
       "title": "Reset the {name} card design?",
       "description": "The positions, sizes and colours go back to the default. The card artwork stays.",
       "confirm": "Reset"
+    },
+    "overlay": {
+      "title": "Fixed details (overlay)",
+      "hint": "Optional. The card's fixed details - logo, \"MEMBERSHIP CARD\", \"VALID THRU\", the card type badge, the back's texts and logos - as a transparent PNG per side. It's drawn over the background, so these stay on the card even when a member puts their own photo. When you use it, upload the artwork above without these details.",
+      "front": "Front overlay",
+      "back": "Back overlay",
+      "size": "Transparent PNG, the card's shape (816 × 514), at least 1632 × 1028 px."
     }
   }
 }

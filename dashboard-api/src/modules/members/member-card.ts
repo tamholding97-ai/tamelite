@@ -98,6 +98,8 @@ async function memberCard(memberId: string, req: NextRequest) {
     cardColor: member.card_color,
     /** The card type's default artwork (null until uploaded; Free has none) */
     artwork: { front: artworkUrl(art?.card_front), back: artworkUrl(art?.card_back) },
+    /** The card type's fixed details as a transparent picture per side, drawn over the background; null: none */
+    overlays: { front: artworkUrl(art?.card_front_overlay), back: artworkUrl(art?.card_back_overlay) },
     /** Where the details go (Card Design), or null for a card type without a physical card */
     template: template ? { version: template.version, layout: template.layout } : null,
     /** The member's own photos, framed as they cropped them ({ x, y, w, h } fractions); links valid 1 hour */
