@@ -15,6 +15,18 @@ export function useLocationOptions(enabled = true) {
   return useQuery({ queryKey: ["locations", "options", locale], queryFn: locationsService.options, enabled });
 }
 
+/** One location, for its page. */
+export function useLocation(id) {
+  const locale = useLocale();
+  return useQuery({ queryKey: ["locations", "one", id, locale], queryFn: () => locationsService.get(id) });
+}
+
+/** The branches in a location, grouped by partner. */
+export function useLocationBranches(id) {
+  const locale = useLocale();
+  return useQuery({ queryKey: ["locations", "branches", id, locale], queryFn: () => locationsService.branches(id) });
+}
+
 function useChange(mutationFn) {
   const queryClient = useQueryClient();
   return useMutation({ mutationFn, onSuccess: () => queryClient.invalidateQueries({ queryKey: ["locations"] }) });

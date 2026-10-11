@@ -14,6 +14,11 @@ export function useMembers(params, { enabled = true } = {}) {
   });
 }
 
+/** The member's card (3D view on their page). Refetched every 50 minutes: its photo links last an hour. */
+export function useMemberCard(id) {
+  return useQuery({ queryKey: ["members", "card", id], queryFn: () => membersService.card(id), refetchInterval: 50 * 60_000 });
+}
+
 export function useMemberProfile(id) {
   const locale = useLocale();
   return useQuery({ queryKey: ["members", "profile", id, locale], queryFn: () => membersService.profile(id) });

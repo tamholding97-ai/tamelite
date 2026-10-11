@@ -960,6 +960,18 @@
         "card_qr": "Card QR",
         "code": "Partner code"
       }
+    },
+    "card3d": {
+      "loading": "Loading the card",
+      "loadFailed": "Couldn't load the card",
+      "label": "{name}'s card",
+      "flip": "Flip card",
+      "hint": "Drag to turn it",
+      "frontOwn": "Front: own photo",
+      "frontDefault": "Front: card artwork",
+      "backOwn": "Back: own photo",
+      "backDefault": "Back: card artwork",
+      "noPhysical": "Free card: no physical card"
     }
   },
   "cardTypes": {
@@ -2388,6 +2400,35 @@
       "title": "Delete {name}?",
       "body": "{count, plural, =0 {No branch is in it.} one {# branch is in it: it keeps the link, but the location is no longer shown.} other {# branches are in it: they keep the link, but the location is no longer shown.}} It's kept in the database.",
       "submit": "Delete"
+    },
+    "detail": {
+      "title": "Location",
+      "back": "Back to Popular Locations",
+      "notFound": "This location isn't here anymore",
+      "loadFailed": "Couldn't load this location",
+      "updated": "Updated {date}",
+      "edit": "Edit",
+      "partners": "Partners",
+      "branches": "Branches",
+      "activeOf": "{count} active",
+      "liveOffers": "Offers available now",
+      "created": "Added on",
+      "byPartner": "Branches by partner",
+      "search": "Search partners or branches",
+      "branchesFailed": "Couldn't load the branches",
+      "noBranches": "No branches in this location yet",
+      "noBranchesHint": "Choose this location in a branch's form (Partners → a partner → its branch) to put it here.",
+      "noMatch": "Nothing matches your search",
+      "branchCount": "{count, plural, one {# branch here} other {# branches here}}",
+      "partnerInactive": "Partner inactive",
+      "columns": {
+        "branch": "Branch",
+        "address": "Address",
+        "phone": "Phone",
+        "offers": "Offers now",
+        "status": "Status",
+        "map": "Map"
+      }
     }
   },
   "cardDesign": {

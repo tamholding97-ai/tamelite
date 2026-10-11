@@ -99,6 +99,84 @@ export async function getLocation(id: string, locale: Locale) {
   return (await present([row], locale))[0];
 }
 
+interface LocationBranchRow {
+  id: string;
+  name_en: string;
+  name_ar: string;
+  address_en: string;
+  address_ar: string;
+  status: "active" | "inactive";
+  phones: string[];
+  latitude: string | null;
+  longitude: string | null;
+  partner_id: string;
+  partner_en: string;
+  partner_ar: string;
+  partner_status: "active" | "inactive";
+  category_en: string | null;
+  category_ar: string | null;
+  live_offers: number;
+}
+
+/**
+ * GET /locations/{id}/branches: every branch in the location (active or not), grouped by partner
+ * (partners by name, their branches in the partner's order), each with its offers available now.
+ */
+export async function getLocationBranches(id: string, locale: Locale) {
+  if (!(await findRow(id))) throw notFound();
+  const rows = await queryRows<LocationBranchRow>(
+    `SELECT b.id, b.name_en, b.name_ar, b.address_en, b.address_ar, b.status, b.phones, b.latitude::text, b.longitude::text,
+            p.id AS partner_id, p.name_en AS partner_en, p.name_ar AS partner_ar, p.status AS partner_status,
+            c.name_en AS category_en, c.name_ar AS category_ar,
+            (SELECT count(*)::int FROM offers o
+             WHERE o.partner_id = b.partner_id AND o.status = 'active'
+               AND (o.valid_from IS NULL OR o.valid_from <= CURRENT_DATE) AND (o.valid_to IS NULL OR o.valid_to >= CURRENT_DATE)
+               AND (o.all_branches OR EXISTS (SELECT 1 FROM offer_branches ob WHERE ob.offer_id = o.id AND ob.branch_id = b.id))) AS live_offers
+     FROM partner_branches b
+     JOIN partners p ON p.id = b.partner_id
+     LEFT JOIN categories c ON c.id = COALESCE(b.category_id, p.category_id)
+     WHERE b.location_id = $1
+     ORDER BY lower(p.name_en), p.id, b.sort_order, lower(b.name_en), b.id`,
+    [id],
+  );
+  const partnerIds = [...new Set(rows.map((r) => r.partner_id))];
+  const logos = await picturesFor("partner", partnerIds);
+  const partners = new Map<string, { id: string; name: string; logo: unknown; isActive: boolean; branches: unknown[] }>();
+  for (const r of rows) {
+    if (!partners.has(r.partner_id)) {
+      partners.set(r.partner_id, {
+        id: r.partner_id,
+        name: pick(r.partner_en, r.partner_ar, locale),
+        logo: logos.get(r.partner_id)?.logo ?? null,
+        isActive: r.partner_status === "active",
+        branches: [],
+      });
+    }
+    partners.get(r.partner_id)!.branches.push({
+      id: r.id,
+      name: pick(r.name_en, r.name_ar, locale),
+      address: pick(r.address_en, r.address_ar, locale),
+      /** The branch's category, else its partner's */
+      category: r.category_en ? pick(r.category_en, r.category_ar ?? "", locale) : null,
+      isActive: r.status === "active",
+      phones: r.phones,
+      latitude: r.latitude === null ? null : Number(r.latitude),
+      longitude: r.longitude === null ? null : Number(r.longitude),
+      /** Offers available at this branch now */
+      liveOffers: r.live_offers,
+    });
+  }
+  return {
+    partners: [...partners.values()],
+    totals: {
+      partners: partners.size,
+      branches: rows.length,
+      activeBranches: rows.filter((r) => r.status === "active").length,
+      liveOffers: rows.reduce((sum, r) => sum + r.live_offers, 0),
+    },
+  };
+}
+
 /** The branch form's dropdown: the active locations by name. */
 export async function getLocationOptions(locale: Locale) {
   const rows = await queryRows<{ id: string; name_en: string; name_ar: string }>(

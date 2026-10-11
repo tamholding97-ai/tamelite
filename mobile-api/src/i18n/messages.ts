@@ -49,8 +49,15 @@ const ERRORS: Record<string, Text> = {
   NO_MEMBERSHIP_TO_CANCEL: { en: "You're on the Free card: there's no membership to cancel.", ar: "أنت على البطاقة المجانية: لا توجد عضوية لإلغائها." },
   CARD_TYPE_NOT_FOUND: { en: "This card type isn't available.", ar: "نوع البطاقة هذا غير متاح." },
   MEMBERSHIP_PERIOD_REQUIRED: { en: "Choose a membership period for this card.", ar: "اختر مدة العضوية لهذه البطاقة." },
-  EMAIL_ALREADY_EXISTS: { en: "An account with this email already exists.", ar: "يوجد حساب بهذا البريد الإلكتروني." },
-  PHONE_ALREADY_EXISTS: { en: "An account with this mobile number already exists.", ar: "يوجد حساب برقم الجوال هذا." },
+  // Never says that an account exists with the email / number
+  CONTACT_NOT_AVAILABLE: {
+    en: "This email or mobile number can't be used. If it's yours, sign in or reset your password.",
+    ar: "لا يمكن استخدام هذا البريد الإلكتروني أو رقم الجوال. إذا كان لك، سجّل الدخول أو أعد تعيين كلمة المرور.",
+  },
+  PAYMENT_UNAVAILABLE: {
+    en: "Payments aren't available right now, so paid memberships can't be started yet. Please try again later.",
+    ar: "الدفع غير متاح حاليًا، لذا لا يمكن بدء العضويات المدفوعة بعد. يرجى المحاولة لاحقًا.",
+  },
   CONTACT_UNCHANGED: { en: "This is already on your account.", ar: "هذا موجود في حسابك بالفعل." },
   PHONE_CHANGE_NEEDS_CODE: { en: "Confirm the new mobile number with the code sent to it.", ar: "أكّد رقم الجوال الجديد بالرمز المرسل إليه." },
   INVALID_CREDENTIALS: {

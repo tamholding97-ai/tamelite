@@ -67,8 +67,12 @@ const OTP_RESEND_SECONDS = 60;
 const OTP_MAX_PER_HOUR = 5;
 const MINUTE = 60_000;
 
-const emailTaken = () => new AppError("EMAIL_ALREADY_EXISTS", "An account with this email already exists");
-const phoneTaken = () => new AppError("PHONE_ALREADY_EXISTS", "An account with this mobile number already exists");
+// An email / mobile number another account has. Never says that an account exists (anyone could
+// check who's a member): the same answer for both, pointing to sign-in and "Forgot password".
+const contactNotAvailable = () =>
+  new AppError("CONTACT_NOT_AVAILABLE", "This email or mobile number can't be used. If it's yours, sign in or reset your password.");
+const emailTaken = contactNotAvailable;
+const phoneTaken = contactNotAvailable;
 // Wrong or unknown email / mobile number / password: one answer, without saying which part is wrong
 const invalidCredentials = () => new AppError("INVALID_CREDENTIALS", "Invalid credentials. Please check your details and try again.");
 const otpInvalid = () => new AppError("OTP_INVALID", "The code is wrong. Check it, or request a new one.");
@@ -441,16 +445,15 @@ export async function login(input: LoginBody, req: SignInRequest, locale: Locale
 
 /**
  * Sign-in with a code, step 1: sends a 6-digit code to the email / number. An unknown email / number
- * answers INVALID_CREDENTIALS; a member who isn't active gets the sign-in status error.
+ * and a member who can't sign in (suspended, deactivated...) get the same INVALID_CREDENTIALS: nothing
+ * about an account is told before the member proves it's theirs.
  */
 export async function sendLoginCode(input: ContactInput, ip: string, locale: Locale) {
   limit(`otp:ip:${ip}`, 60, 15);
   const contact = contactOf(input);
   assertChannelAvailable(contact.channel);
   const member = await findMemberByContact(contact);
-  if (!member) throw invalidCredentials();
-  const blocked = inactiveError(member.status);
-  if (blocked) throw blocked;
+  if (!member || inactiveError(member.status)) throw invalidCredentials();
   return sendCode({ purpose: "login", contact, memberId: member.id, name: member.name, ip, locale, appSignature: input.appSignature });
 }
 
@@ -594,15 +597,13 @@ export async function logout(refreshToken: string, client: ClientInfo) {
  * same whether or not there is an account, so it can't be used to find out who is a member.
  */
 /**
- * The member a password reset is for: an unknown email / mobile number answers INVALID_CREDENTIALS
- * (without saying why), and only active members can reset (the same status errors as sign-in:
- * suspended, expired, deactivated).
+ * The member a password reset is for. Only members who can sign in can reset; an unknown email /
+ * mobile number and one that can't (suspended, deactivated...) get the same INVALID_CREDENTIALS, so
+ * nothing about an account is told to someone who hasn't proved it's theirs.
  */
 async function resetTarget(contact: Contact) {
   const member = await findMemberByContact(contact);
-  if (!member) throw invalidCredentials();
-  const blocked = inactiveError(member.status);
-  if (blocked) throw blocked;
+  if (!member || inactiveError(member.status)) throw invalidCredentials();
   return member;
 }
 

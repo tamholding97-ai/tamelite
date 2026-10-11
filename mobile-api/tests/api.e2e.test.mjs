@@ -12,6 +12,8 @@
 // and pass the same TEST_SMTP_PORT / TEST_SMS_PORT / TEST_GOOGLE_PORT here; without the SMS and Google
 // ones those tests are skipped.
 // The tests change the catalog straight in the database, so run the API with CATALOG_CACHE_SECONDS=0.
+// Paid memberships need a payment gateway; with none connected, run the API with MEMBERSHIP_WITHOUT_PAYMENT=on
+// (development / tests only) so choosing, upgrading and renewing complete.
 // TEST_DATABASE_URL (the API's database) also checks the rows in api_error_logs / member_sign_ins, and
 // TEST_MIN_APP_VERSION (the API's MIN_APP_VERSION_ANDROID) checks the forced update.
 //
@@ -311,8 +313,8 @@ describe("register", () => {
   test("email or mobile number (exactly one) must be free; field rules", async () => {
     const m = await registerMember();
     const body = { name: "Someone", email: `other.${unique()}@example.com`, password: PASSWORD, cardType: CARD };
-    expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, email: m.email.toUpperCase() } }), 400, "EMAIL_ALREADY_EXISTS");
-    expectError(await call("POST", "/api/v1/auth/register", { body: { name: "Someone", phone: m.phone, password: PASSWORD, cardType: CARD } }), 400, "PHONE_ALREADY_EXISTS");
+    expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, email: m.email.toUpperCase() } }), 400, "CONTACT_NOT_AVAILABLE");
+    expectError(await call("POST", "/api/v1/auth/register", { body: { name: "Someone", phone: m.phone, password: PASSWORD, cardType: CARD } }), 400, "CONTACT_NOT_AVAILABLE");
     expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, phone: uniquePhone() } }), 400, "EMAIL_OR_PHONE_REQUIRED");
     expectError(await call("POST", "/api/v1/auth/register", { body: { name: "Someone", password: PASSWORD, cardType: CARD } }), 400, "EMAIL_OR_PHONE_REQUIRED");
     expectError(await call("POST", "/api/v1/auth/register", { body: { ...body, email: "nope" } }), 400, "INVALID_CREDENTIALS");
@@ -900,7 +902,7 @@ describe("inbox and profile", () => {
     assert.equal(changed.status, 200, JSON.stringify(changed.body));
     assert.deepEqual([changed.body.data.phone, changed.body.data.phoneVerified], [newPhone, true]);
     expectError(await call("POST", "/api/v1/profile/phone/verify", { token, body: { phone: newPhone, code } }), 400, "OTP_INVALID");
-    expectError(await call("POST", "/api/v1/profile/phone", { token, body: { phone: other.phone } }), 400, "PHONE_ALREADY_EXISTS");
+    expectError(await call("POST", "/api/v1/profile/phone", { token, body: { phone: other.phone } }), 400, "CONTACT_NOT_AVAILABLE");
     expectError(await call("POST", "/api/v1/profile/phone", { token, body: { phone: newPhone } }), 400, "CONTACT_UNCHANGED");
     assert.equal((await call("POST", "/api/v1/auth/login", { body: { phone: newPhone, password: PASSWORD } })).status, 200, "signs in with the new number");
 
@@ -910,7 +912,7 @@ describe("inbox and profile", () => {
     const mailSent = await call("POST", "/api/v1/profile/email", { token, body: { email: newEmail } });
     assert.deepEqual([mailSent.body.data.channel, mailSent.body.data.expiresInSeconds], ["email", 60]);
     const mailCode = await emailCode(newEmail, count);
-    expectError(await call("POST", "/api/v1/profile/email", { token, body: { email: other.email } }), 400, "EMAIL_ALREADY_EXISTS");
+    expectError(await call("POST", "/api/v1/profile/email", { token, body: { email: other.email } }), 400, "CONTACT_NOT_AVAILABLE");
     const emailChanged = await call("POST", "/api/v1/profile/email/verify", { token, body: { email: newEmail, code: mailCode } });
     assert.deepEqual([emailChanged.body.data.email, emailChanged.body.data.emailVerified], [newEmail, true]);
     assert.equal((await call("POST", "/api/v1/auth/login", { body: { email: newEmail, password: PASSWORD } })).status, 200, "signs in with the new email");
@@ -1924,6 +1926,9 @@ describe("card types and who can sign in", () => {
       expectError(await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: PASSWORD } }), 400, code);
       expectError(await call("GET", "/api/v1/profile", { token: m.auth.accessToken }), 401, code);
       expectError(await call("POST", "/api/v1/auth/refresh", { body: { refreshToken: m.auth.refreshToken } }), 401, code);
+      // Before the account is proved theirs, nothing about it is told: the same answer as an unknown email
+      expectError(await call("POST", "/api/v1/auth/otp/send", { body: { email: m.email } }), 400, "INVALID_CREDENTIALS");
+      expectError(await call("POST", "/api/v1/auth/forgot-password", { body: { email: m.email } }), 400, "INVALID_CREDENTIALS");
       // A wrong password still looks like any wrong password
       expectError(await call("POST", "/api/v1/auth/login", { body: { email: m.email, password: "Wrong1234!" } }), 400, "INVALID_CREDENTIALS");
     }
@@ -1932,7 +1937,7 @@ describe("card types and who can sign in", () => {
   test("a deactivated member keeps their email; a deleted one frees it", { skip: !DATABASE_URL && "set TEST_DATABASE_URL" }, async () => {
     const m = await registerMember({ phone: null });
     await sql("UPDATE members SET status = 'deactivated' WHERE id = $1", [m.auth.member.id]);
-    expectError(await call("POST", "/api/v1/auth/register", { body: { name: "Someone Else", email: m.email, password: PASSWORD, cardType: CARD } }), 400, "EMAIL_ALREADY_EXISTS");
+    expectError(await call("POST", "/api/v1/auth/register", { body: { name: "Someone Else", email: m.email, password: PASSWORD, cardType: CARD } }), 400, "CONTACT_NOT_AVAILABLE");
     await sql("UPDATE members SET status = 'deleted' WHERE id = $1", [m.auth.member.id]);
     assert.equal((await call("POST", "/api/v1/auth/register", { body: { name: "Someone Else", email: m.email, password: PASSWORD, cardType: CARD } })).status, 200);
   });

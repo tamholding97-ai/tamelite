@@ -13,9 +13,10 @@ import { getProfile } from "./profile.service";
 //   * renew: their paid card again. While it runs: only in its last 15 days, once (the new period
 //     starts the day after it ends). After it ended: any time, from today;
 //   * cancel: back to the Free card at once.
-// Choose, upgrade and renew are membership requests with their price (membership_requests). Until
-// payments are connected (PAYMENTS_ENABLED) a request completes at once; afterwards it waits for the
-// payment (30 minutes). A member can't send another while one is pending (the database enforces it).
+// Choose, upgrade and renew are membership requests with their price (membership_requests). With
+// payments connected (PAYMENTS_ENABLED) a paid request waits for the payment (30 minutes); until then
+// a paid request is refused (PAYMENT_UNAVAILABLE; MEMBERSHIP_WITHOUT_PAYMENT completes it at once, for
+// development and tests only). A member can't send another while one is pending (the database enforces it).
 // Nothing is deleted: the history (membership_periods) keeps every period, with notes.
 
 const RENEW_WINDOW_DAYS = 15;
@@ -149,6 +150,10 @@ async function submit(memberId: string, kind: Kind, locale: Locale, resolve: (cu
     }
     const plan = await resolve(current, tx);
     const amount = await priceOf(plan.cardType, plan.period, tx);
+    // No payment gateway yet: a paid card can't be started (nothing free is given away)
+    if (amount > 0 && !paymentsEnabled() && !env().MEMBERSHIP_WITHOUT_PAYMENT) {
+      throw new AppError("PAYMENT_UNAVAILABLE", "Payments aren't available right now, so paid memberships can't be started yet. Please try again later.");
+    }
     const waits = paymentsEnabled() && amount > 0;
     const startsOn = waits ? null : await applyPlan(memberId, kind, plan, tx);
     const { rows } = await tx.query<RequestRow>(
