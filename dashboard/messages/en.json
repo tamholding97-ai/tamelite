@@ -970,8 +970,7 @@
       "frontOwn": "Front: own photo",
       "frontDefault": "Front: card artwork",
       "backOwn": "Back: own photo",
-      "backDefault": "Back: card artwork",
-      "noPhysical": "Free card: no physical card"
+      "backDefault": "Back: card artwork"
     }
   },
   "cardTypes": {

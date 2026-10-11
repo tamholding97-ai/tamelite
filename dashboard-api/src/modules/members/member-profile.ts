@@ -14,7 +14,7 @@ const money = (v: string | null) => (v === null ? null : Number(v));
 /** GET /members/{id}/profile: the member, their card and membership, and how much of each section there is. */
 export async function getMemberProfile(id: string, locale: Locale) {
   const member = await getMember(id, locale);
-  const [qr, design, counts, openRequest, turnedOff] = await Promise.all([
+  const [qr, design, counts, openRequest, turnedOff, cardType] = await Promise.all([
     queryOne<{ id: string; issued_at: Date; replaced_count: number }>(
       `SELECT q.id, q.issued_at, (SELECT count(*)::int FROM member_qr_codes r WHERE r.member_id = q.member_id AND r.status = 'replaced') AS replaced_count
        FROM member_qr_codes q WHERE q.member_id = $1 AND q.status = 'active' ORDER BY q.issued_at DESC LIMIT 1`,
@@ -55,6 +55,7 @@ export async function getMemberProfile(id: string, locale: Locale) {
        WHERE s.member_id = $1 AND NOT s.enabled ORDER BY t.sort_order`,
       [id],
     ),
+    member.cardType ? queryOne<{ is_free: boolean }>(`SELECT is_free FROM card_types WHERE key = $1`, [member.cardType]) : null,
   ]);
   const c = counts ?? {};
   const n = (key: string) => Number(c[key] ?? 0);
@@ -62,6 +63,8 @@ export async function getMemberProfile(id: string, locale: Locale) {
     member,
     card: {
       /** The member's own QR is active (scanned by partners); how many were replaced before */
+      /** The card type is the Free card (no physical card); null without a card type */
+      isFree: cardType ? cardType.is_free : null,
       hasQr: qr !== null,
       qrIssuedAt: toIso(qr?.issued_at ?? null),
       qrReplacedCount: qr?.replaced_count ?? 0,
