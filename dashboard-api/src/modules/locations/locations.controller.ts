@@ -1,6 +1,6 @@
 import { created, ok } from "@/lib/response";
 import { parseBody, parseQuery, route } from "@/middleware/route";
-import { addLocation, editLocation, getLocation, getLocationOptions, getLocations, removeLocation } from "./locations.service";
+import { addLocation, editLocation, getLocation, getLocationBranches, getLocationOptions, getLocations, removeLocation } from "./locations.service";
 import { createLocationBody, listLocationsQuery, updateLocationBody } from "./locations.validation";
 
 const manage = { permission: "locations.manage" };
@@ -18,6 +18,11 @@ export const create = route(async ({ req, user, locale }) => created(await addLo
 
 // GET /api/v1/locations/:id
 export const detail = route<{ id: string }>(async ({ params, locale }) => ok(await getLocation(params.id, locale)), manage);
+
+// GET /api/v1/locations/:id/branches
+//   -> { partners: [{ id, name, logo, isActive, branches: [{ id, name, address, category, isActive, phones, latitude, longitude, liveOffers }] }],
+//        totals: { partners, branches, activeBranches, liveOffers } }
+export const branches = route<{ id: string }>(async ({ params, locale }) => ok(await getLocationBranches(params.id, locale)), manage);
 
 // PATCH /api/v1/locations/:id  { nameEn?, nameAr?, isActive? }
 export const update = route<{ id: string }>(

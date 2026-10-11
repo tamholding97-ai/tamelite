@@ -17,12 +17,18 @@ import { StateMessage } from "@/components/ui/state-message";
 import { StatusTabs } from "@/components/ui/status-tabs";
 import { Table, Td, Th } from "@/components/ui/table";
 import { useErrorMessage } from "@/hooks/use-error-message";
+import { Link, useRouter } from "@/i18n/navigation";
 import { useLocations, useRemoveLocation, useUpdateLocation } from "../hooks/use-locations";
 import { LocationDialog } from "./location-dialog";
 
-// Popular Locations: malls, areas, hotels... A branch can belong to one (its form's dropdown)
+// A click on a row opens the location, except on its buttons and links (and in a dialog)
+const isControl = (e) => Boolean(e.target.closest("button, a, input, select, [role=dialog]"));
+
+// Popular Locations: malls, areas, hotels... A branch can belong to one (its form's dropdown).
+// A row opens the location's page (its branches, grouped by partner).
 export function LocationsView() {
   const t = useTranslations();
+  const router = useRouter();
   const format = useFormatter();
   const errorMessage = useErrorMessage();
   const [status, setStatus] = useState("active");
@@ -145,7 +151,7 @@ export function LocationsView() {
               </thead>
               <tbody>
                 {data.items.map((l) => (
-                  <tr key={l.id} className="hover:bg-paper/50">
+                  <tr key={l.id} onClick={(e) => !isControl(e) && router.push(`/popular-locations/${l.id}`)} className="hover:bg-paper/50 cursor-pointer">
                     <Td>
                       <div className="flex items-center gap-3">
                         {l.picture?.urls?.small ? (
@@ -157,7 +163,9 @@ export function LocationsView() {
                           </span>
                         )}
                         <div>
-                          <p className="text-ink font-medium">{l.nameEn}</p>
+                          <Link href={`/popular-locations/${l.id}`} className="text-ink font-medium hover:underline">
+                            {l.nameEn}
+                          </Link>
                           <p className="text-muted text-[13px]" dir="rtl" lang="ar">
                             {l.nameAr}
                           </p>
