@@ -49,7 +49,7 @@ function textStyle(style) {
   };
 }
 
-function Qr({ style, value }) {
+function Qr({ style, value, extra }) {
   const size = num(style.size, 100);
   const padding = num(style.padding);
   const inner = Math.max(10, size - 2 * padding);
@@ -74,7 +74,9 @@ function Qr({ style, value }) {
         padding,
         background: style.background,
         borderRadius: num(style.cornerRadius),
+        ...extra?.style,
       }}
+      onClick={extra?.onClick}
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- a generated data URL */}
       {src && <img src={src} alt="" width={inner} height={inner} style={{ width: inner, height: inner, display: "block" }} />}
@@ -100,14 +102,17 @@ function CroppedPhoto({ url, crop }) {
  * The photo window on a side: the member's photo inside it (covering it, centred: the photo is card-shaped,
  * the window may not be), or a placeholder box in Card Design's preview.
  */
-function PhotoWindow({ box, photo, placeholder }) {
+function PhotoWindow({ box, photo, placeholder, extra }) {
   const width = num(box.width, 100);
   const height = num(box.height, 100);
   const aspect = CARD_WIDTH / CARD_HEIGHT;
   // The card-shaped photo covering the window
   const inner = width / height > aspect ? { w: width, h: width / aspect } : { w: height * aspect, h: height };
   return (
-    <div style={{ position: "absolute", left: num(box.x), top: num(box.y), width, height, borderRadius: num(box.cornerRadius), overflow: "hidden" }}>
+    <div
+      style={{ position: "absolute", left: num(box.x), top: num(box.y), width, height, borderRadius: num(box.cornerRadius), overflow: "hidden", ...extra?.style }}
+      onClick={extra?.onClick}
+    >
       {photo ? (
         <div style={{ position: "absolute", left: (width - inner.w) / 2, top: (height - inner.h) / 2, width: inner.w, height: inner.h, overflow: "hidden" }}>
           <CroppedPhoto url={photo.url} crop={photo.crop} />
@@ -147,9 +152,22 @@ function PhotoWindow({ box, photo, placeholder }) {
  * (the artwork stays around it), else filling the side instead of the artwork. `photoPlaceholder`: shown in an
  * empty window (Card Design's preview).
  */
-export function CardFace({ side, image, crop, photo, photoPlaceholder, overlay, layout, sample = SAMPLE, background, emptyLabel, className, style }) {
+export function CardFace({ side, image, crop, photo, photoPlaceholder, overlay, layout, sample = SAMPLE, background, emptyLabel, className, style, highlight, onPick }) {
   const [ref, scale] = useScale();
   const front = layout.front;
+  // Card Design: the part being edited is outlined, and a click on a part picks it
+  const pickable = (key) => ({
+    onClick: onPick
+      ? (e) => {
+          e.stopPropagation();
+          onPick(key);
+        }
+      : undefined,
+    style: {
+      ...(onPick ? { cursor: "pointer" } : {}),
+      ...(highlight === key ? { outline: "3px dashed #ffffff", outlineOffset: 6, boxShadow: "0 0 0 9px rgba(15, 23, 42, 0.35)" } : {}),
+    },
+  });
   const photoWindow = layout[side]?.photoWindow ?? null;
   // Without a window, the member's photo is the whole side's background
   const fullPhoto = photo && !photoWindow ? photo : null;
@@ -179,7 +197,7 @@ export function CardFace({ side, image, crop, photo, photoPlaceholder, overlay, 
         ) : (
           emptyLabel && <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "#ffffff80", fontSize: 28 }}>{emptyLabel}</div>
         )}
-        {photoWindow && <PhotoWindow box={photoWindow} photo={photo} placeholder={photoPlaceholder} />}
+        {photoWindow && <PhotoWindow box={photoWindow} photo={photo} placeholder={photoPlaceholder} extra={pickable("photoWindow")} />}
         {overlay && (
           // eslint-disable-next-line @next/next/no-img-element -- uploaded pictures come from the API's media address
           <img src={overlay} alt="" draggable={false} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />
@@ -187,7 +205,9 @@ export function CardFace({ side, image, crop, photo, photoPlaceholder, overlay, 
         {side === "front" ? (
           <>
             <span
+              onClick={pickable("holderName").onClick}
               style={{
+                ...pickable("holderName").style,
                 ...textStyle(front.holderName),
                 textTransform: front.holderName.uppercase ? "uppercase" : "none",
                 maxWidth: front.holderName.maxWidth === "" ? undefined : num(front.holderName.maxWidth, undefined),
@@ -197,11 +217,11 @@ export function CardFace({ side, image, crop, photo, photoPlaceholder, overlay, 
             >
               {sample.name}
             </span>
-            {sample.number && <span style={textStyle(front.cardNumber)}>{groupDigits(sample.number, front.cardNumber.groupBy)}</span>}
-            {sample.expiry && <span style={textStyle(front.expiry)}>{sample.expiry}</span>}
+            {sample.number && <span onClick={pickable("cardNumber").onClick} style={{ ...textStyle(front.cardNumber), ...pickable("cardNumber").style }}>{groupDigits(sample.number, front.cardNumber.groupBy)}</span>}
+            {sample.expiry && <span onClick={pickable("expiry").onClick} style={{ ...textStyle(front.expiry), ...pickable("expiry").style }}>{sample.expiry}</span>}
           </>
         ) : (
-          sample.qr && <Qr style={layout.back.qr} value={sample.qr} />
+          sample.qr && <Qr style={layout.back.qr} value={sample.qr} extra={pickable("qr")} />
         )}
       </div>
     </div>

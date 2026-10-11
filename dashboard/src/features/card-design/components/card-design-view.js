@@ -10,15 +10,16 @@ import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { ImagePicker } from "@/components/ui/image-picker";
 import { Input, Select } from "@/components/ui/input";
-import { Panel, PanelHeader } from "@/components/ui/panel";
+import { Panel } from "@/components/ui/panel";
 import { Spinner } from "@/components/ui/spinner";
 import { StateMessage } from "@/components/ui/state-message";
 import { StatusTabs } from "@/components/ui/status-tabs";
 import { Switch } from "@/components/ui/switch";
 import { useErrorMessage } from "@/hooks/use-error-message";
+import { cn } from "@/lib/cn";
 import { savePicture } from "@/services/attachments.service";
 import { useCardTemplates, useResetCardTemplate, useUpdateCardTemplate } from "../hooks/use-card-templates";
-import { CARD_HEIGHT, CARD_WIDTH, CardPreview } from "./card-preview";
+import { CARD_HEIGHT, CARD_WIDTH, CardFace } from "./card-preview";
 
 // Card Design: for each paid card type (free cards have no physical card), its artwork and where the
 // app draws the holder's name, card number, expiry (front) and QR (back), on an 816 x 514 card.
@@ -152,6 +153,9 @@ function TemplateEditor({ template }) {
   const [backOverlay, setBackOverlay] = useState({});
   const [saving, setSaving] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  // The side shown and edited, and the part being edited (outlined on the card)
+  const [side, setSide] = useState("front");
+  const [tab, setTab] = useState("picture");
   const frontUrl = useArtworkUrl(template.frontImage, front);
   const backUrl = useArtworkUrl(template.backImage, back);
   const frontOverlayUrl = useArtworkUrl(template.frontOverlay, frontOverlay);
@@ -190,107 +194,158 @@ function TemplateEditor({ template }) {
       onError: (error) => toast.error(errorMessage(error)),
     });
 
+  // A part lives on one side (the picture and the photo window on the side shown)
+  const sideOf = (part) => (part === "qr" ? "back" : ["holderName", "cardNumber", "expiry"].includes(part) ? "front" : side);
+  const pick = (part) => {
+    setSide(sideOf(part));
+    setTab(part);
+  };
+  const tabs = side === "front" ? ["picture", "holderName", "cardNumber", "expiry", "photoWindow"] : ["picture", "qr", "photoWindow"];
+  const current = tabs.includes(tab) ? tab : "picture";
+  const box = form[side].photoWindow;
+  const setBox = (value) => setForm((f) => ({ ...f, [side]: { ...f[side], photoWindow: value } }));
+  const pictures =
+    side === "front"
+      ? { artwork: [template.frontImage, front, setFront], overlay: [template.frontOverlay, frontOverlay, setFrontOverlay] }
+      : { artwork: [template.backImage, back, setBack], overlay: [template.backOverlay, backOverlay, setBackOverlay] };
+
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-      <Panel className="flex flex-col gap-4 p-5 xl:sticky xl:top-4 xl:self-start">
-        <PanelHeader className="px-0 pt-0 pb-3" title={t("previewTitle", { name: cardType.name })} description={t("previewHint")} />
-        <CardPreview side="front" image={frontUrl} overlay={frontOverlayUrl} photoPlaceholder={t("photoWindow.placeholder")} layout={form} label={t("front")} emptyLabel={t("noArtwork")} />
-        <CardPreview side="back" image={backUrl} overlay={backOverlayUrl} photoPlaceholder={t("photoWindow.placeholder")} layout={form} label={t("back")} emptyLabel={t("noArtwork")} />
-        <p className="text-muted text-[13px]">
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <p className="text-muted me-auto text-[13px]">
           {t("version", { version: template.version })} · {format.dateTime(new Date(template.updatedAt), { dateStyle: "medium", timeStyle: "short" })}
           {template.updatedBy ? ` · ${template.updatedBy}` : ""}
         </p>
-      </Panel>
+        {!layout && <span className="text-danger text-[13px]">{t("invalid")}</span>}
+        <Button variant="secondary" onClick={() => setConfirmReset(true)}>
+          <RotateCcw className="size-4" aria-hidden />
+          {t("reset")}
+        </Button>
+        <Button onClick={save} disabled={!changed || !layout} loading={saving}>
+          {t("save")}
+        </Button>
+      </div>
 
-      <div className="flex flex-col gap-4">
-        <Panel className="p-5">
-          <PanelHeader className="mb-4 px-0 pt-0 pb-3" title={t("artwork.title")} description={t("artwork.hint")} />
-          <div className="grid gap-4 sm:grid-cols-2">
-            <ImagePicker label={t("front")} current={template.frontImage} value={front} onChange={setFront} aspect="aspect-[816/514]" width="w-full" hint={t("artwork.size")} />
-            <ImagePicker label={t("back")} current={template.backImage} value={back} onChange={setBack} aspect="aspect-[816/514]" width="w-full" hint={t("artwork.size")} />
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <Panel className="flex flex-col gap-3 p-5 lg:sticky lg:top-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-ink text-[15px] font-semibold">{t("previewTitle", { name: cardType.name })}</h2>
+            <Segmented label={t("side")} options={["front", "back"].map((value) => ({ value, label: t(value) }))} value={side} onChange={setSide} />
           </div>
-          <div className="border-line mt-5 border-t pt-4">
-            <p className="text-ink text-sm font-semibold">{t("overlay.title")}</p>
-            <p className="text-muted mb-3 text-[13px]">{t("overlay.hint")}</p>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <ImagePicker label={t("overlay.front")} current={template.frontOverlay} value={frontOverlay} onChange={setFrontOverlay} aspect="aspect-[816/514]" width="w-full" hint={t("overlay.size")} />
-              <ImagePicker label={t("overlay.back")} current={template.backOverlay} value={backOverlay} onChange={setBackOverlay} aspect="aspect-[816/514]" width="w-full" hint={t("overlay.size")} />
-            </div>
-          </div>
+          <CardFace
+            side={side}
+            image={side === "front" ? frontUrl : backUrl}
+            overlay={side === "front" ? frontOverlayUrl : backOverlayUrl}
+            photoPlaceholder={t("photoWindow.placeholder")}
+            layout={form}
+            emptyLabel={t("noArtwork")}
+            highlight={current}
+            onPick={pick}
+          />
+          <p className="text-muted text-[13px]">{t("previewHint")}</p>
         </Panel>
 
-        <TextPart title={t("parts.holderName")} values={form.front.holderName} onChange={(field) => set("front", "holderName", field)}>
-          <NumberField label={t("fields.maxWidth")} hint={t("fields.optional")} value={form.front.holderName.maxWidth} onChange={set("front", "holderName", "maxWidth")} />
-          <Field label={t("fields.uppercase")}>
-            <div className="flex h-10 items-center">
-              <Switch checked={Boolean(form.front.holderName.uppercase)} onChange={set("front", "holderName", "uppercase")} label={t("fields.uppercase")} />
-            </div>
-          </Field>
-        </TextPart>
-
-        <TextPart title={t("parts.cardNumber")} values={form.front.cardNumber} onChange={(field) => set("front", "cardNumber", field)}>
-          <NumberField label={t("fields.groupBy")} hint={t("fields.groupByHint")} value={form.front.cardNumber.groupBy} onChange={set("front", "cardNumber", "groupBy")} step={1} />
-        </TextPart>
-
-        <TextPart title={t("parts.expiry")} description={t("parts.expiryHint")} values={form.front.expiry} onChange={(field) => set("front", "expiry", field)} />
-
-        <Panel className="p-5">
-          <PanelHeader className="mb-4 px-0 pt-0 pb-3" title={t("parts.qr")} description={t("parts.qrHint")} />
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <NumberField label={t("fields.x")} value={form.back.qr.x} onChange={set("back", "qr", "x")} />
-            <NumberField label={t("fields.y")} value={form.back.qr.y} onChange={set("back", "qr", "y")} />
-            <NumberField label={t("fields.size")} value={form.back.qr.size} onChange={set("back", "qr", "size")} />
-            <NumberField label={t("fields.cornerRadius")} value={form.back.qr.cornerRadius} onChange={set("back", "qr", "cornerRadius")} />
-            <NumberField label={t("fields.padding")} value={form.back.qr.padding} onChange={set("back", "qr", "padding")} />
-            <ColorField label={t("fields.background")} value={form.back.qr.background} onChange={set("back", "qr", "background")} />
+        <Panel className="overflow-hidden">
+          <div role="tablist" aria-label={t("parts.label")} className="border-line flex gap-1 overflow-x-auto border-b px-3 pt-3">
+            {tabs.map((key) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={current === key}
+                onClick={() => setTab(key)}
+                className={cn(
+                  "-mb-px shrink-0 cursor-pointer border-b-2 px-3 pb-2.5 text-[13.5px] font-semibold whitespace-nowrap transition-colors",
+                  current === key ? "border-brand text-brand" : "text-muted hover:text-ink border-transparent",
+                )}
+              >
+                {t(`tabs.${key}`)}
+              </button>
+            ))}
           </div>
-        </Panel>
 
-        <Panel className="p-5">
-          <PanelHeader className="mb-4 px-0 pt-0 pb-3" title={t("photoWindow.title")} description={t("photoWindow.hint")} />
-          <div className="grid gap-5 sm:grid-cols-2">
-            {["front", "back"].map((side) => {
-              const box = form[side].photoWindow;
-              const setBox = (value) => setForm((f) => ({ ...f, [side]: { ...f[side], photoWindow: value } }));
-              const setField = (field) => (value) => setBox({ ...box, [field]: value });
-              return (
-                <div key={side} className="flex flex-col gap-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-ink text-sm font-semibold">{t(side)}</span>
-                    <label className="text-muted flex items-center gap-2 text-[13px]">
-                      {t("photoWindow.toggle")}
-                      <Switch checked={Boolean(box)} onChange={(on) => setBox(on ? DEFAULT_WINDOWS[side] : null)} label={t("photoWindow.toggleLabel", { side: t(side) })} />
-                    </label>
-                  </div>
-                  {box ? (
-                    <div className="grid grid-cols-2 gap-3">
-                      <NumberField label={t("fields.x")} value={box.x} onChange={setField("x")} />
-                      <NumberField label={t("fields.y")} value={box.y} onChange={setField("y")} />
-                      <NumberField label={t("photoWindow.width")} value={box.width} onChange={setField("width")} />
-                      <NumberField label={t("photoWindow.height")} value={box.height} onChange={setField("height")} />
-                      <NumberField label={t("fields.cornerRadius")} value={box.cornerRadius} onChange={setField("cornerRadius")} />
-                    </div>
-                  ) : (
-                    <p className="text-muted text-[13px]">{t("photoWindow.off")}</p>
-                  )}
+          <div className="p-5">
+            {current === "picture" && (
+              <div className="flex flex-col gap-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <ImagePicker
+                    label={t("artwork.title")}
+                    current={pictures.artwork[0]}
+                    value={pictures.artwork[1]}
+                    onChange={pictures.artwork[2]}
+                    aspect="aspect-[816/514]"
+                    width="w-full"
+                    hint={t("artwork.size")}
+                  />
+                  <ImagePicker
+                    label={t("overlay.title")}
+                    current={pictures.overlay[0]}
+                    value={pictures.overlay[1]}
+                    onChange={pictures.overlay[2]}
+                    aspect="aspect-[816/514]"
+                    width="w-full"
+                    hint={t("overlay.size")}
+                  />
                 </div>
-              );
-            })}
+                <p className="text-muted bg-paper/70 rounded-lg px-3 py-2 text-[13px]">{t("overlay.hint")}</p>
+              </div>
+            )}
+
+            {current === "holderName" && (
+              <TextPart values={form.front.holderName} onChange={(field) => set("front", "holderName", field)}>
+                <NumberField label={t("fields.maxWidth")} hint={t("fields.optional")} value={form.front.holderName.maxWidth} onChange={set("front", "holderName", "maxWidth")} />
+                <Field label={t("fields.uppercase")}>
+                  <div className="flex h-10 items-center">
+                    <Switch checked={Boolean(form.front.holderName.uppercase)} onChange={set("front", "holderName", "uppercase")} label={t("fields.uppercase")} />
+                  </div>
+                </Field>
+              </TextPart>
+            )}
+
+            {current === "cardNumber" && (
+              <TextPart values={form.front.cardNumber} onChange={(field) => set("front", "cardNumber", field)}>
+                <NumberField label={t("fields.groupBy")} hint={t("fields.groupByHint")} value={form.front.cardNumber.groupBy} onChange={set("front", "cardNumber", "groupBy")} step={1} />
+              </TextPart>
+            )}
+
+            {current === "expiry" && <TextPart description={t("parts.expiryHint")} values={form.front.expiry} onChange={(field) => set("front", "expiry", field)} />}
+
+            {current === "qr" && (
+              <div className="flex flex-col gap-3">
+                <p className="text-muted text-[13px]">{t("parts.qrHint")}</p>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  <NumberField label={t("fields.x")} value={form.back.qr.x} onChange={set("back", "qr", "x")} />
+                  <NumberField label={t("fields.y")} value={form.back.qr.y} onChange={set("back", "qr", "y")} />
+                  <NumberField label={t("fields.size")} value={form.back.qr.size} onChange={set("back", "qr", "size")} />
+                  <NumberField label={t("fields.cornerRadius")} value={form.back.qr.cornerRadius} onChange={set("back", "qr", "cornerRadius")} />
+                  <NumberField label={t("fields.padding")} value={form.back.qr.padding} onChange={set("back", "qr", "padding")} />
+                  <ColorField label={t("fields.background")} value={form.back.qr.background} onChange={set("back", "qr", "background")} />
+                </div>
+              </div>
+            )}
+
+            {current === "photoWindow" && (
+              <div className="flex flex-col gap-4">
+                <p className="text-muted text-[13px]">{t("photoWindow.hint")}</p>
+                <div className="border-line flex items-center justify-between gap-3 rounded-xl border px-4 py-3">
+                  <span className="text-ink text-sm font-medium">{t("photoWindow.toggleLabel", { side: t(side) })}</span>
+                  <Switch checked={Boolean(box)} onChange={(on) => setBox(on ? DEFAULT_WINDOWS[side] : null)} label={t("photoWindow.toggleLabel", { side: t(side) })} />
+                </div>
+                {box ? (
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    <NumberField label={t("fields.x")} value={box.x} onChange={(v) => setBox({ ...box, x: v })} />
+                    <NumberField label={t("fields.y")} value={box.y} onChange={(v) => setBox({ ...box, y: v })} />
+                    <NumberField label={t("fields.cornerRadius")} value={box.cornerRadius} onChange={(v) => setBox({ ...box, cornerRadius: v })} />
+                    <NumberField label={t("photoWindow.width")} value={box.width} onChange={(v) => setBox({ ...box, width: v })} />
+                    <NumberField label={t("photoWindow.height")} value={box.height} onChange={(v) => setBox({ ...box, height: v })} />
+                  </div>
+                ) : (
+                  <p className="text-muted text-[13px]">{t("photoWindow.off")}</p>
+                )}
+              </div>
+            )}
           </div>
         </Panel>
-
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Button variant="secondary" onClick={() => setConfirmReset(true)}>
-            <RotateCcw className="size-4" aria-hidden />
-            {t("reset")}
-          </Button>
-          <div className="flex items-center gap-3">
-            {!layout && <span className="text-danger text-[13px]">{t("invalid")}</span>}
-            <Button onClick={save} disabled={!changed || !layout} loading={saving}>
-              {t("save")}
-            </Button>
-          </div>
-        </div>
       </div>
 
       <Dialog open={confirmReset} onClose={() => setConfirmReset(false)} title={t("resetDialog.title", { name: cardType.name })} description={t("resetDialog.description")} closeLabel={tc("cancel")}>
@@ -307,12 +362,32 @@ function TemplateEditor({ template }) {
   );
 }
 
+/** Two or more choices in a pill (Front / Back). */
+function Segmented({ label, options, value, onChange }) {
+  return (
+    <div role="tablist" aria-label={label} className="border-line bg-paper/70 flex gap-1 rounded-full border p-1">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="tab"
+          aria-selected={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={cn("cursor-pointer rounded-full px-3.5 py-1 text-[13px] font-semibold transition-colors", value === o.value ? "bg-ink text-white" : "text-muted hover:text-ink")}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** A text on the card: position, size, spacing, weight and colour (plus `children` for its own settings). */
-function TextPart({ title, description, values, onChange, children }) {
+function TextPart({ description, values, onChange, children }) {
   const t = useTranslations("cardDesign");
   return (
-    <Panel className="p-5">
-      <PanelHeader className="mb-4 px-0 pt-0 pb-3" title={title} description={description} />
+    <div className="flex flex-col gap-3">
+      {description && <p className="text-muted text-[13px]">{description}</p>}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <NumberField label={t("fields.x")} value={values.x} onChange={onChange("x")} />
         <NumberField label={t("fields.y")} value={values.y} onChange={onChange("y")} />
@@ -330,7 +405,7 @@ function TextPart({ title, description, values, onChange, children }) {
         <ColorField label={t("fields.color")} value={values.color} onChange={onChange("color")} />
         {children}
       </div>
-    </Panel>
+    </div>
   );
 }
 

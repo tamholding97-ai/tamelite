@@ -2439,7 +2439,7 @@
     "cardTypes": "Card types",
     "inactive": "inactive",
     "previewTitle": "{name} card",
-    "previewHint": "As the app shows it, with sample details. Positions are on an 816 × 514 card; the app scales it to the screen.",
+    "previewHint": "Click a part on the card to edit it. Positions are on an 816 × 514 card; the app scales it to the screen.",
     "front": "Front",
     "back": "Back",
     "noArtwork": "No artwork yet",
@@ -2455,7 +2455,8 @@
       "expiry": "Expiry (front)",
       "expiryHint": "Shown as MM/YY. Left out when the member's card has no end date.",
       "qr": "QR code (back)",
-      "qrHint": "The member's card QR on a box. Size includes the padding."
+      "qrHint": "The member's card QR on a box. Size includes the padding.",
+      "label": "Card parts"
     },
     "fields": {
       "x": "X (from left)",
@@ -2509,6 +2510,15 @@
       "width": "Width",
       "height": "Height",
       "placeholder": "Member's photo"
+    },
+    "side": "Side",
+    "tabs": {
+      "picture": "Picture",
+      "holderName": "Name",
+      "cardNumber": "Number",
+      "expiry": "Expiry",
+      "qr": "QR code",
+      "photoWindow": "Member photo"
     }
   }
 }
