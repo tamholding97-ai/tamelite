@@ -1172,7 +1172,8 @@ export const openApiSpec = {
         responses: {
           200: ok("Code sent", CODE_SENT, codeSentExample),
           400: errors(400, [
-            ["CONTACT_NOT_AVAILABLE", "Another account has it (the message never says so: sign in or reset the password)"],
+            ["EMAIL_ALREADY_EXISTS", "An account with this email already exists"],
+            ["PHONE_ALREADY_EXISTS", "An account with this mobile number already exists"],
             ...CONTACT_ERRORS,
             ["WEAK_PASSWORD", "The password needs 8+ characters with upper and lower case letters, a number and a symbol"],
             ...CARD_ERRORS,
@@ -1204,7 +1205,8 @@ export const openApiSpec = {
           400: errors(400, [
             ["OTP_INVALID", "Wrong, used, replaced or over-used code (5 wrong tries end it): request a new one"],
             ["OTP_EXPIRED", "The code's minute is up: \"The OTP has expired. Please try again.\" Request a new one"],
-            ["CONTACT_NOT_AVAILABLE", "Another account has it (the message never says so: sign in or reset the password)"],
+            ["EMAIL_ALREADY_EXISTS", "Someone registered this email in the meantime"],
+            ["PHONE_ALREADY_EXISTS", "Someone registered this number in the meantime"],
             ...CONTACT_ERRORS,
             VALIDATION,
             TOO_MANY,
@@ -4142,7 +4144,7 @@ export const openApiSpec = {
         responses: {
           200: ok("Code sent", CODE_SENT, { ...codeSentExample, channel: "sms" }),
           400: errors(400, [
-            ["CONTACT_NOT_AVAILABLE", "Another account has it (the message never says so: sign in or reset the password)"],
+            ["PHONE_ALREADY_EXISTS", "Another member has it"],
             ["CONTACT_UNCHANGED", "It's already on the account"],
             VALIDATION,
             TOO_MANY,
@@ -4184,7 +4186,7 @@ export const openApiSpec = {
         responses: {
           200: ok("Code sent", CODE_SENT, { ...codeSentExample, channel: "email" }),
           400: errors(400, [
-            ["CONTACT_NOT_AVAILABLE", "Another account has it (the message never says so: sign in or reset the password)"],
+            ["EMAIL_ALREADY_EXISTS", "Another member has it"],
             ["CONTACT_UNCHANGED", "It's already on the account"],
             VALIDATION,
             TOO_MANY,
