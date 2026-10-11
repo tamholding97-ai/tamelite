@@ -52,7 +52,6 @@ export function MemberCard3D({ memberId }) {
       <div className="flex flex-wrap justify-center gap-1.5">
         <Badge tone={c.photos.front ? "brand" : "neutral"}>{c.photos.front ? t("frontOwn") : t("frontDefault")}</Badge>
         <Badge tone={c.photos.back ? "brand" : "neutral"}>{c.photos.back ? t("backOwn") : t("backDefault")}</Badge>
-        {c.isFree && <Badge tone="neutral">{t("noPhysical")}</Badge>}
       </div>
     </div>
   );
