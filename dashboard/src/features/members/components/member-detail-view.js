@@ -18,6 +18,7 @@ import { Link, useRouter } from "@/i18n/navigation";
 import { formatCardNumber } from "@/lib/card-number";
 import { CardTypeBadge } from "@/features/card-requests/components/card-badges";
 import { useMemberProfile, useMemberSection } from "../hooks/use-members";
+import { MemberCard3D } from "./member-card-3d";
 
 const STATUS_TONES = { active: "success", waiting: "warning", suspended: "danger", expired: "warning", deactivated: "neutral", deleted: "neutral" };
 
@@ -137,6 +138,9 @@ export function MemberDetailView({ id }) {
             <CreditCard className="size-4" aria-hidden />
             {t("members.detail.card")}
           </h2>
+          <div className="mb-4">
+            <MemberCard3D memberId={member.id} />
+          </div>
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
             {item(t("members.detail.cardNumber"), member.cardNumber ? <span dir="ltr">{formatCardNumber(member.cardNumber)}</span> : null)}
             {item(t("members.detail.cardType"), member.cardTypeName)}

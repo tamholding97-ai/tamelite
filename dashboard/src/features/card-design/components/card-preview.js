@@ -49,20 +49,20 @@ function textStyle(style) {
   };
 }
 
-function Qr({ style }) {
+function Qr({ style, value }) {
   const size = num(style.size, 100);
   const padding = num(style.padding);
   const inner = Math.max(10, size - 2 * padding);
   const [src, setSrc] = useState(null);
   useEffect(() => {
     let live = true;
-    QRCode.toDataURL(SAMPLE.qr, { width: Math.round(inner * 2), margin: 0, errorCorrectionLevel: "M" })
+    QRCode.toDataURL(value, { width: Math.round(inner * 2), margin: 0, errorCorrectionLevel: "M" })
       .then((url) => live && setSrc(url))
       .catch(() => live && setSrc(null));
     return () => {
       live = false;
     };
-  }, [inner]);
+  }, [inner, value]);
   return (
     <div
       style={{
@@ -85,9 +85,10 @@ function Qr({ style }) {
 /**
  * One side of the card, filling its box's width (card shape). `side`: "front" | "back"; `image`: the
  * artwork's URL or null (then `background`, a CSS background, or dark); `layout`: a card layout (values
- * may be strings while typing); `sample`: { name, number, expiry } to show (expiry null = left out).
+ * may be strings while typing); `sample`: { name, number, expiry, qr } to show (expiry / qr null = left
+ * out). `crop`: { x, y, w, h } fractions of `image` to show (a member's own photo, framed by them).
  */
-export function CardFace({ side, image, layout, sample = SAMPLE, background, emptyLabel, className, style }) {
+export function CardFace({ side, image, crop, layout, sample = SAMPLE, background, emptyLabel, className, style }) {
   const [ref, scale] = useScale();
   const front = layout.front;
   return (
@@ -100,7 +101,17 @@ export function CardFace({ side, image, layout, sample = SAMPLE, background, emp
       <div style={{ width: CARD_WIDTH, height: CARD_HEIGHT, transform: `scale(${scale})`, transformOrigin: "top left", position: "relative" }}>
         {image ? (
           // eslint-disable-next-line @next/next/no-img-element -- uploaded pictures come from the API's media address
-          <img src={image} alt="" draggable={false} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
+          <img
+            src={image}
+            alt=""
+            draggable={false}
+            style={
+              crop
+                ? // The cropped part fills the card: the photo scaled up by 1 / w and moved left / up by x / y
+                  { position: "absolute", left: `${(-crop.x / crop.w) * 100}%`, top: `${(-crop.y / crop.h) * 100}%`, width: `${100 / crop.w}%`, height: `${100 / crop.h}%`, maxWidth: "none" }
+                : { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }
+            }
+          />
         ) : (
           emptyLabel && <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "#ffffff80", fontSize: 28 }}>{emptyLabel}</div>
         )}
@@ -117,11 +128,11 @@ export function CardFace({ side, image, layout, sample = SAMPLE, background, emp
             >
               {sample.name}
             </span>
-            <span style={textStyle(front.cardNumber)}>{groupDigits(sample.number, front.cardNumber.groupBy)}</span>
+            {sample.number && <span style={textStyle(front.cardNumber)}>{groupDigits(sample.number, front.cardNumber.groupBy)}</span>}
             {sample.expiry && <span style={textStyle(front.expiry)}>{sample.expiry}</span>}
           </>
         ) : (
-          <Qr style={layout.back.qr} />
+          sample.qr && <Qr style={layout.back.qr} value={sample.qr} />
         )}
       </div>
     </div>

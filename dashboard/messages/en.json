@@ -960,6 +960,18 @@
         "card_qr": "Card QR",
         "code": "Partner code"
       }
+    },
+    "card3d": {
+      "loading": "Loading the card",
+      "loadFailed": "Couldn't load the card",
+      "label": "{name}'s card",
+      "flip": "Flip card",
+      "hint": "Drag to turn it",
+      "frontOwn": "Front: own photo",
+      "frontDefault": "Front: card artwork",
+      "backOwn": "Back: own photo",
+      "backDefault": "Back: card artwork",
+      "noPhysical": "Free card: no physical card"
     }
   },
   "cardTypes": {

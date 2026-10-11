@@ -10,6 +10,8 @@ export const membersService = {
   get: (id) => apiFetch(`/api/v1/members/${id}`),
   // The member page: details, card, membership, counts per tab
   profile: (id) => apiFetch(`/api/v1/members/${id}/profile`),
+  // The member's card as the app draws it (artwork or their own photos, layout, details; photo links valid 1 hour)
+  card: (id) => apiFetch(`/api/v1/members/${id}/card`),
   // One tab of the member page (redemptions, memberships, likedOffers, signIns...), newest first
   history: (id, section, { page = 1, pageSize = 10 } = {}) => apiFetch(`/api/v1/members/${id}/history/${section}`, { query: { page, pageSize } }),
   // Super admin: { name, email, phone, cardType }
