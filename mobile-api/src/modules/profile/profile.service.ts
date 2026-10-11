@@ -68,7 +68,9 @@ export async function getProfile(memberId: string, locale: Locale, q?: Queryable
   return { ...presentProfile(row, locale), membershipState: await membershipState(memberId, locale) };
 }
 
-const phoneTaken = () => new AppError("PHONE_ALREADY_EXISTS", "An account with this mobile number already exists");
+// Never says that another account has the number (the same answer as sign-up)
+const phoneTaken = () =>
+  new AppError("CONTACT_NOT_AVAILABLE", "This email or mobile number can't be used. If it's yours, sign in or reset your password.");
 
 /** The member changes their name and / or mobile number. */
 export async function editProfile(memberId: string, changes: UpdateProfileBody, locale: Locale) {

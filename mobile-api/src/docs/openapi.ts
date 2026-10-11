@@ -85,11 +85,10 @@ const CONTACT = {
   phone: { type: "string", description: "…or this: 7–15 digits; spaces, dashes, brackets and a leading + are fine" },
 };
 // Forgot / reset password: the email or mobile number must belong to an active member
+// Before the member proves the account is theirs, nothing about it is told: an unknown email / number
+// and an account that can't sign in (suspended, deactivated...) get the same answer
 const NOT_REGISTERED: [string, string][] = [
-  ["INVALID_CREDENTIALS", "Unknown or badly written email / mobile number (no reason given)"],
-  ["ACCOUNT_SUSPENDED", "Suspended: contact support"],
-  ["ACCOUNT_EXPIRED", "Membership ended: contact us to renew"],
-  ["ACCOUNT_DEACTIVATED", "Deactivated: contact us"],
+  ["INVALID_CREDENTIALS", "Unknown or badly written email / mobile number, or an account that can't sign in (no reason given)"],
 ];
 
 const CONTACT_ERRORS: [string, string][] = [
@@ -1173,8 +1172,7 @@ export const openApiSpec = {
         responses: {
           200: ok("Code sent", CODE_SENT, codeSentExample),
           400: errors(400, [
-            ["EMAIL_ALREADY_EXISTS", "An account with this email already exists"],
-            ["PHONE_ALREADY_EXISTS", "An account with this mobile number already exists"],
+            ["CONTACT_NOT_AVAILABLE", "Another account has it (the message never says so: sign in or reset the password)"],
             ...CONTACT_ERRORS,
             ["WEAK_PASSWORD", "The password needs 8+ characters with upper and lower case letters, a number and a symbol"],
             ...CARD_ERRORS,
@@ -1206,8 +1204,7 @@ export const openApiSpec = {
           400: errors(400, [
             ["OTP_INVALID", "Wrong, used, replaced or over-used code (5 wrong tries end it): request a new one"],
             ["OTP_EXPIRED", "The code's minute is up: \"The OTP has expired. Please try again.\" Request a new one"],
-            ["EMAIL_ALREADY_EXISTS", "Someone registered this email in the meantime"],
-            ["PHONE_ALREADY_EXISTS", "Someone registered this number in the meantime"],
+            ["CONTACT_NOT_AVAILABLE", "Another account has it (the message never says so: sign in or reset the password)"],
             ...CONTACT_ERRORS,
             VALIDATION,
             TOO_MANY,
@@ -1249,12 +1246,12 @@ export const openApiSpec = {
         tags: ["Auth"],
         summary: "Sign in with a code, step 1: send it",
         description:
-          "Sends a 6-digit code to the member's email or mobile number. An unknown or badly written email / number answers " +
-          "`INVALID_CREDENTIALS`; a member who isn't active gets the sign-in status error. Next: `/auth/otp/verify`.",
+          "Sends a 6-digit code to the member's email or mobile number. An unknown or badly written email / number, and an " +
+          "account that can't sign in, answer `INVALID_CREDENTIALS` (no reason given). Next: `/auth/otp/verify`.",
         requestBody: jsonBody({ type: "object", properties: { ...CONTACT, ...APP_SIGNATURE } }, { phone: "+974 5512 3344", appSignature: "FA+9qCX9VSu" }),
         responses: {
           200: ok("Code sent", CODE_SENT, codeSentExample),
-          400: errors(400, [...NOT_REGISTERED.slice(1), ...CONTACT_ERRORS, ...CODE_SENT_ERRORS, VALIDATION, TOO_MANY]),
+          400: errors(400, [...NOT_REGISTERED, ...CONTACT_ERRORS, ...CODE_SENT_ERRORS, VALIDATION, TOO_MANY]),
         },
       },
     },
@@ -1466,8 +1463,8 @@ export const openApiSpec = {
         summary: "Forgot password: send a code",
         description:
           "Sends a 6-digit code to the email or mobile number; asking again (after `resendAfterSeconds`) replaces it. The email / number " +
-          "must belong to a member (otherwise `INVALID_CREDENTIALS`, without the reason), and the account must be active (the sign-in " +
-          "status errors otherwise). Next: `/auth/forgot-password/verify`.",
+          "must belong to a member who can sign in; otherwise `INVALID_CREDENTIALS`, without the reason. " +
+          "Next: `/auth/forgot-password/verify`.",
         requestBody: jsonBody({ type: "object", properties: { ...CONTACT, ...APP_SIGNATURE } }, { email: "mona@example.com" }),
         responses: {
           200: ok(
@@ -4004,13 +4001,14 @@ export const openApiSpec = {
           "**While it runs:** only in its last 15 days (`membershipState.renewOpensOn`), and once: the new period starts the day after " +
           "it ends. **After it ended:** any time, from today. `membershipPeriod`: one of the card's `prices[].periodKey`; without it, " +
           "the same period as last time. Like choose and upgrade it's a **membership request** (`request` in the answer): until " +
-          "payments are connected it completes at once; then it waits for the payment, and no other request can be sent meanwhile.",
+          "a payment gateway is connected a paid card is refused (PAYMENT_UNAVAILABLE); then it waits for the payment, and no other request can be sent meanwhile.",
         security: [{ bearerAuth: [] }],
         requestBody: jsonBody({ type: "object", properties: { membershipPeriod: { type: "string" } } }, { membershipPeriod: "1_month" }),
         responses: {
           200: ok("The profile, with the renewed membership", { $ref: "#/components/schemas/Profile" }),
           400: errors(400, [
             ["NOTHING_TO_RENEW", "No paid membership yet: choose one (POST /profile/membership)"],
+            ["PAYMENT_UNAVAILABLE", "A paid card, and no payment gateway is connected yet (the Free card still works)"],
             ["RENEWAL_NOT_OPEN", "More than 15 days left (the message has the date it opens)"],
             ["ALREADY_RENEWED", "The next period is already booked"],
             ["REQUEST_PENDING", "Another membership request is waiting for payment"],
@@ -4093,8 +4091,8 @@ export const openApiSpec = {
           "(`membershipPeriod`, one of the card's `periods[].key`; without it, the same period as now when the new card offers it). " +
           "The current membership ends today, kept with the note \"Upgraded by the member from Premium to VIP\". A lower card is " +
           "`NOT_AN_UPGRADE` (to go back to Free, cancel). The member pays the **full price** of the new card; the days left on the " +
-          "old card aren't carried over. It's a membership request (`request` in the answer): until payments are connected it " +
-          "completes at once.",
+          "old card aren't carried over. It's a membership request (`request` in the answer): until a payment gateway is connected " +
+          "a paid card is refused (PAYMENT_UNAVAILABLE).",
         security: [{ bearerAuth: [] }],
         requestBody: jsonBody(
           { type: "object", required: ["cardType"], properties: { cardType: { type: "string" }, membershipPeriod: { type: "string" } } },
@@ -4104,6 +4102,7 @@ export const openApiSpec = {
           200: ok("The profile with the new card", { $ref: "#/components/schemas/Profile" }),
           400: errors(400, [
             ["NOT_AN_UPGRADE", "Not higher than the current card"],
+            ["PAYMENT_UNAVAILABLE", "A paid card, and no payment gateway is connected yet (the Free card still works)"],
             ["ALREADY_ON_THIS_CARD", "Already this card"],
             ["CARD_TYPE_NOT_FOUND", "Not available"],
             ["MEMBERSHIP_PERIOD_NOT_OFFERED", "This card isn't offered for that period"],
@@ -4126,7 +4125,7 @@ export const openApiSpec = {
         requestBody: jsonBody({ type: "object", required: ["cardType"], properties: { ...CARD_CHOICE } }, { cardType: "premium", membershipPeriod: "1_year" }),
         responses: {
           200: ok("The updated profile (see `card` and `membership`)", { $ref: "#/components/schemas/Profile" }, profileExample),
-          400: errors(400, [...CARD_ERRORS, ["MEMBERSHIP_ALREADY_CHOSEN", "Already has a paid membership: contact TAM Elite to change it"], VALIDATION, BAD_JSON]),
+          400: errors(400, [...CARD_ERRORS, ["MEMBERSHIP_ALREADY_CHOSEN", "Already has a paid membership: contact TAM Elite to change it"], ["PAYMENT_UNAVAILABLE", "A paid card, and no payment gateway is connected yet (the Free card still works)"], VALIDATION, BAD_JSON]),
           401: errors(401, TOKEN_ERRORS),
         },
       },
@@ -4143,7 +4142,7 @@ export const openApiSpec = {
         responses: {
           200: ok("Code sent", CODE_SENT, { ...codeSentExample, channel: "sms" }),
           400: errors(400, [
-            ["PHONE_ALREADY_EXISTS", "Another member has it"],
+            ["CONTACT_NOT_AVAILABLE", "Another account has it (the message never says so: sign in or reset the password)"],
             ["CONTACT_UNCHANGED", "It's already on the account"],
             VALIDATION,
             TOO_MANY,
@@ -4185,7 +4184,7 @@ export const openApiSpec = {
         responses: {
           200: ok("Code sent", CODE_SENT, { ...codeSentExample, channel: "email" }),
           400: errors(400, [
-            ["EMAIL_ALREADY_EXISTS", "Another member has it"],
+            ["CONTACT_NOT_AVAILABLE", "Another account has it (the message never says so: sign in or reset the password)"],
             ["CONTACT_UNCHANGED", "It's already on the account"],
             VALIDATION,
             TOO_MANY,

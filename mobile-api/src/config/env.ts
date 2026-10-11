@@ -89,9 +89,14 @@ const schema = z.object({
   PRIVATE_UPLOADS_DIR: z.preprocess(blankToUndefined, z.string().trim().optional()),
   // The API's public address for signed photo links (e.g. https://api.tamelite.com). Empty: taken from the request.
   PUBLIC_API_URL: z.preprocess(blankToUndefined, z.string().trim().url().optional()),
-  // Membership payments: "true" once a payment gateway is connected. Until then a membership request
-  // (choose, upgrade, renew) completes at once; with it on, it waits for the payment (30 minutes).
+  // Membership payments: "true" once a payment gateway is connected: a paid membership request (choose,
+  // upgrade, renew) then waits for the payment (30 minutes). Until then a paid request is refused.
   PAYMENTS_ENABLED: z.preprocess(blankToUndefined, z.enum(["true", "false"]).default("false").transform((v) => v === "true")),
+  // Development / tests only (never in production): paid membership requests complete without a payment.
+  // Off: with no payment gateway (PAYMENTS_ENABLED=false) a paid choose / upgrade / renew is refused.
+  MEMBERSHIP_WITHOUT_PAYMENT: z
+    .preprocess(blankToUndefined, z.enum(["on", "off"]).default("off"))
+    .transform((v) => v === "on" && process.env.NODE_ENV !== "production"),
   // The member's card QR is this address + their code (a phone camera opens a page that shows nothing private)
   MEMBER_QR_BASE_URL: z.preprocess(blankToUndefined, z.string().trim().url().default("https://tamelite.com/m/")),
   // Swagger UI / OpenAPI spec
