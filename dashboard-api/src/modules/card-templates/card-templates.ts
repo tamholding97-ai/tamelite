@@ -28,6 +28,20 @@ const text = {
   color,
 };
 
+// Where a member's own photo goes on a side: in this window, with the artwork around it (null / missing:
+// the photo fills the whole side, replacing the artwork)
+const photoWindow = z
+  .object({
+    x,
+    y,
+    width: z.number().min(40).max(WIDTH),
+    height: z.number().min(40).max(HEIGHT),
+    cornerRadius: z.number().min(0).max(200),
+  })
+  .refine((w) => w.x + w.width <= WIDTH && w.y + w.height <= HEIGHT, "The photo window must fit on the card")
+  .nullable()
+  .optional();
+
 const layoutBody = z.object({
   layout: z.object({
     canvas: z.object({ width: z.literal(WIDTH), height: z.literal(HEIGHT) }).default({ width: WIDTH, height: HEIGHT }),
@@ -36,6 +50,7 @@ const layoutBody = z.object({
       // groupBy: digits per group ("9010 0000 0017" = 4); 0 = no spaces
       cardNumber: z.object({ ...text, groupBy: z.number().int().min(0).max(8) }),
       expiry: z.object({ ...text, format: z.literal("MM/YY") }),
+      photoWindow,
     }),
     back: z.object({
       qr: z
@@ -48,6 +63,7 @@ const layoutBody = z.object({
           padding: z.number().min(0).max(60),
         })
         .refine((qr) => qr.x + qr.size <= WIDTH && qr.y + qr.size <= HEIGHT, "The QR must fit on the card"),
+      photoWindow,
     }),
   }),
 });
