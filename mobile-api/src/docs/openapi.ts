@@ -126,7 +126,8 @@ const CARD_TEMPLATE = {
   nullable: true,
   description:
     "How to draw the card, or null when the card type has no physical card (Free). Each side, in this order: 1) the background: " +
-    "`frontUrl` / `backUrl`, or the member's own photo on that side; 2) the overlay `frontOverlayUrl` / `backOverlayUrl` when set " +
+    "`frontUrl` / `backUrl`; the member's own photo on that side replaces it, unless the side has a `photoWindow` - then the " +
+    "artwork stays and the photo (its crop) covers that window, centred, with its rounded corners; 2) the overlay `frontOverlayUrl` / `backOverlayUrl` when set " +
     "(a transparent picture with the card's fixed details: logo, labels, the back's texts), stretched over the whole card; " +
     "3) `holderName`, `cardNumberDisplay` (or `cardNumber` grouped by `groupBy`) and `validThru` (left out when null) on the " +
     "front and `qr` on the back, at the layout's positions on an 816 x 514 card, scaled to the card's size on screen. " +
@@ -151,6 +152,12 @@ const CARD_TEMPLATE = {
             },
             cardNumber: { type: "object", properties: { ...TEXT_STYLE, groupBy: { type: "integer", example: 4, description: "Digits per group; 0 = no spaces" } } },
             expiry: { type: "object", properties: { ...TEXT_STYLE, format: { type: "string", example: "MM/YY" } } },
+            photoWindow: {
+              type: "object",
+              nullable: true,
+              description: "Where the member's own photo goes on this side (the artwork stays around it); null / missing: the photo fills the side",
+              properties: { x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" }, cornerRadius: { type: "number" } },
+            },
           },
         },
         back: {
@@ -166,6 +173,12 @@ const CARD_TEMPLATE = {
                 cornerRadius: { type: "number" },
                 padding: { type: "number" },
               },
+            },
+            photoWindow: {
+              type: "object",
+              nullable: true,
+              description: "Where the member's own photo goes on this side (the artwork stays around it); null / missing: the photo fills the side",
+              properties: { x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" }, cornerRadius: { type: "number" } },
             },
           },
         },

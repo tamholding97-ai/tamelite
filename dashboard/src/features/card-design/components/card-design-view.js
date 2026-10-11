@@ -32,6 +32,13 @@ const NUMBERS = {
   cardNumber: ["x", "y", "fontSize", "letterSpacing", "groupBy"],
   expiry: ["x", "y", "fontSize", "letterSpacing"],
   qr: ["x", "y", "size", "cornerRadius", "padding"],
+  photoWindow: ["x", "y", "width", "height", "cornerRadius"],
+};
+
+// Where a member's own photo goes when the window is switched on (then adjusted in the form)
+const DEFAULT_WINDOWS = {
+  front: { x: 470, y: 48, width: 300, height: 300, cornerRadius: 24 },
+  back: { x: 560, y: 48, width: 210, height: 210, cornerRadius: 24 },
 };
 const OPTIONAL = new Set(["letterSpacing", "maxWidth"]);
 
@@ -60,8 +67,9 @@ function toLayout(form) {
       holderName: part("holderName", form.front.holderName),
       cardNumber: part("cardNumber", form.front.cardNumber),
       expiry: part("expiry", form.front.expiry),
+      photoWindow: form.front.photoWindow ? part("photoWindow", form.front.photoWindow) : null,
     },
-    back: { qr: part("qr", form.back.qr) },
+    back: { qr: part("qr", form.back.qr), photoWindow: form.back.photoWindow ? part("photoWindow", form.back.photoWindow) : null },
   };
   return valid ? layout : null;
 }
@@ -186,8 +194,8 @@ function TemplateEditor({ template }) {
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
       <Panel className="flex flex-col gap-4 p-5 xl:sticky xl:top-4 xl:self-start">
         <PanelHeader className="px-0 pt-0 pb-3" title={t("previewTitle", { name: cardType.name })} description={t("previewHint")} />
-        <CardPreview side="front" image={frontUrl} overlay={frontOverlayUrl} layout={form} label={t("front")} emptyLabel={t("noArtwork")} />
-        <CardPreview side="back" image={backUrl} overlay={backOverlayUrl} layout={form} label={t("back")} emptyLabel={t("noArtwork")} />
+        <CardPreview side="front" image={frontUrl} overlay={frontOverlayUrl} photoPlaceholder={t("photoWindow.placeholder")} layout={form} label={t("front")} emptyLabel={t("noArtwork")} />
+        <CardPreview side="back" image={backUrl} overlay={backOverlayUrl} photoPlaceholder={t("photoWindow.placeholder")} layout={form} label={t("back")} emptyLabel={t("noArtwork")} />
         <p className="text-muted text-[13px]">
           {t("version", { version: template.version })} · {format.dateTime(new Date(template.updatedAt), { dateStyle: "medium", timeStyle: "short" })}
           {template.updatedBy ? ` · ${template.updatedBy}` : ""}
@@ -235,6 +243,39 @@ function TemplateEditor({ template }) {
             <NumberField label={t("fields.cornerRadius")} value={form.back.qr.cornerRadius} onChange={set("back", "qr", "cornerRadius")} />
             <NumberField label={t("fields.padding")} value={form.back.qr.padding} onChange={set("back", "qr", "padding")} />
             <ColorField label={t("fields.background")} value={form.back.qr.background} onChange={set("back", "qr", "background")} />
+          </div>
+        </Panel>
+
+        <Panel className="p-5">
+          <PanelHeader className="mb-4 px-0 pt-0 pb-3" title={t("photoWindow.title")} description={t("photoWindow.hint")} />
+          <div className="grid gap-5 sm:grid-cols-2">
+            {["front", "back"].map((side) => {
+              const box = form[side].photoWindow;
+              const setBox = (value) => setForm((f) => ({ ...f, [side]: { ...f[side], photoWindow: value } }));
+              const setField = (field) => (value) => setBox({ ...box, [field]: value });
+              return (
+                <div key={side} className="flex flex-col gap-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-ink text-sm font-semibold">{t(side)}</span>
+                    <label className="text-muted flex items-center gap-2 text-[13px]">
+                      {t("photoWindow.toggle")}
+                      <Switch checked={Boolean(box)} onChange={(on) => setBox(on ? DEFAULT_WINDOWS[side] : null)} label={t("photoWindow.toggleLabel", { side: t(side) })} />
+                    </label>
+                  </div>
+                  {box ? (
+                    <div className="grid grid-cols-2 gap-3">
+                      <NumberField label={t("fields.x")} value={box.x} onChange={setField("x")} />
+                      <NumberField label={t("fields.y")} value={box.y} onChange={setField("y")} />
+                      <NumberField label={t("photoWindow.width")} value={box.width} onChange={setField("width")} />
+                      <NumberField label={t("photoWindow.height")} value={box.height} onChange={setField("height")} />
+                      <NumberField label={t("fields.cornerRadius")} value={box.cornerRadius} onChange={setField("cornerRadius")} />
+                    </div>
+                  ) : (
+                    <p className="text-muted text-[13px]">{t("photoWindow.off")}</p>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </Panel>
 

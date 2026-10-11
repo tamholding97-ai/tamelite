@@ -82,16 +82,77 @@ function Qr({ style, value }) {
   );
 }
 
+/** A member's photo (`url`, `crop`: { x, y, w, h } fractions, card-shaped) filling its box: the crop scaled up by 1 / w and moved by x / y. */
+function CroppedPhoto({ url, crop }) {
+  const c = crop ?? { x: 0, y: 0, w: 1, h: 1 };
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- a signed link to the member's photo
+    <img
+      src={url}
+      alt=""
+      draggable={false}
+      style={{ position: "absolute", left: `${(-c.x / c.w) * 100}%`, top: `${(-c.y / c.h) * 100}%`, width: `${100 / c.w}%`, height: `${100 / c.h}%`, maxWidth: "none" }}
+    />
+  );
+}
+
+/**
+ * The photo window on a side: the member's photo inside it (covering it, centred: the photo is card-shaped,
+ * the window may not be), or a placeholder box in Card Design's preview.
+ */
+function PhotoWindow({ box, photo, placeholder }) {
+  const width = num(box.width, 100);
+  const height = num(box.height, 100);
+  const aspect = CARD_WIDTH / CARD_HEIGHT;
+  // The card-shaped photo covering the window
+  const inner = width / height > aspect ? { w: width, h: width / aspect } : { w: height * aspect, h: height };
+  return (
+    <div style={{ position: "absolute", left: num(box.x), top: num(box.y), width, height, borderRadius: num(box.cornerRadius), overflow: "hidden" }}>
+      {photo ? (
+        <div style={{ position: "absolute", left: (width - inner.w) / 2, top: (height - inner.h) / 2, width: inner.w, height: inner.h, overflow: "hidden" }}>
+          <CroppedPhoto url={photo.url} crop={photo.crop} />
+        </div>
+      ) : (
+        placeholder && (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              display: "grid",
+              placeItems: "center",
+              textAlign: "center",
+              padding: 12,
+              fontSize: 22,
+              color: "#ffffff",
+              background: "repeating-linear-gradient(45deg, rgba(255,255,255,0.18) 0 14px, rgba(255,255,255,0.08) 14px 28px)",
+              border: "3px dashed rgba(255,255,255,0.75)",
+              borderRadius: num(box.cornerRadius),
+            }}
+          >
+            {placeholder}
+          </div>
+        )
+      )}
+    </div>
+  );
+}
+
 /**
  * One side of the card, filling its box's width (card shape). `side`: "front" | "back"; `image`: the
  * artwork's URL or null (then `background`, a CSS background, or dark); `layout`: a card layout (values
  * may be strings while typing); `sample`: { name, number, expiry, qr } to show (expiry / qr null = left
  * out). `crop`: { x, y, w, h } fractions of `image` to show (a member's own photo, framed by them).
  * `overlay`: the card type's fixed details (a transparent picture), drawn over the background and under the details.
+ * `photo`: the member's own photo on this side ({ url, crop }): in the layout's photo window when the side has one
+ * (the artwork stays around it), else filling the side instead of the artwork. `photoPlaceholder`: shown in an
+ * empty window (Card Design's preview).
  */
-export function CardFace({ side, image, crop, overlay, layout, sample = SAMPLE, background, emptyLabel, className, style }) {
+export function CardFace({ side, image, crop, photo, photoPlaceholder, overlay, layout, sample = SAMPLE, background, emptyLabel, className, style }) {
   const [ref, scale] = useScale();
   const front = layout.front;
+  const photoWindow = layout[side]?.photoWindow ?? null;
+  // Without a window, the member's photo is the whole side's background
+  const fullPhoto = photo && !photoWindow ? photo : null;
   return (
     <div
       ref={ref}
@@ -100,7 +161,9 @@ export function CardFace({ side, image, crop, overlay, layout, sample = SAMPLE, 
       style={{ aspectRatio: `${CARD_WIDTH} / ${CARD_HEIGHT}`, background: background ?? "#1d2433", ...style }}
     >
       <div style={{ width: CARD_WIDTH, height: CARD_HEIGHT, transform: `scale(${scale})`, transformOrigin: "top left", position: "relative" }}>
-        {image ? (
+        {fullPhoto ? (
+          <CroppedPhoto url={fullPhoto.url} crop={fullPhoto.crop} />
+        ) : image ? (
           // eslint-disable-next-line @next/next/no-img-element -- uploaded pictures come from the API's media address
           <img
             src={image}
@@ -116,6 +179,7 @@ export function CardFace({ side, image, crop, overlay, layout, sample = SAMPLE, 
         ) : (
           emptyLabel && <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "#ffffff80", fontSize: 28 }}>{emptyLabel}</div>
         )}
+        {photoWindow && <PhotoWindow box={photoWindow} photo={photo} placeholder={photoPlaceholder} />}
         {overlay && (
           // eslint-disable-next-line @next/next/no-img-element -- uploaded pictures come from the API's media address
           <img src={overlay} alt="" draggable={false} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />
@@ -145,11 +209,11 @@ export function CardFace({ side, image, crop, overlay, layout, sample = SAMPLE, 
 }
 
 /** A labelled side of the card (Card Design's preview). */
-export function CardPreview({ side, image, overlay, layout, label, emptyLabel }) {
+export function CardPreview({ side, image, overlay, layout, label, emptyLabel, photoPlaceholder }) {
   return (
     <figure className="flex flex-col gap-1.5">
       <figcaption className="text-ink text-sm font-medium">{label}</figcaption>
-      <CardFace side={side} image={image} overlay={overlay} layout={layout} emptyLabel={emptyLabel} />
+      <CardFace side={side} image={image} overlay={overlay} layout={layout} emptyLabel={emptyLabel} photoPlaceholder={photoPlaceholder} />
     </figure>
   );
 }

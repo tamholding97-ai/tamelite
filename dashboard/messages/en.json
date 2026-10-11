@@ -2499,6 +2499,16 @@
       "front": "Front overlay",
       "back": "Back overlay",
       "size": "Transparent PNG, the card's shape (816 × 514), at least 1632 × 1028 px."
+    },
+    "photoWindow": {
+      "title": "Member's own photo",
+      "hint": "Members can put their own photo on a side of their card. Off: the photo fills the whole side, replacing the artwork. On: the photo goes in a window and the artwork stays around it, logo and labels included.",
+      "toggle": "Show in a window",
+      "toggleLabel": "Show the member's photo in a window on the {side}",
+      "off": "The member's photo fills the whole side.",
+      "width": "Width",
+      "height": "Height",
+      "placeholder": "Member's photo"
     }
   }
 }
