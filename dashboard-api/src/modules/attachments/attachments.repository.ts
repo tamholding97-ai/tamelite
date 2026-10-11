@@ -1,7 +1,7 @@
 import { db, queryOne, queryRows, type Queryable } from "@/lib/db";
 
 export type OwnerType = "category" | "offer" | "partner" | "branch" | "card_type" | "promotion" | "location";
-export type Purpose = "cover" | "gallery" | "logo" | "menu" | "card_front" | "card_back";
+export type Purpose = "cover" | "gallery" | "logo" | "menu" | "card_front" | "card_back" | "card_front_overlay" | "card_back_overlay";
 
 export interface AttachmentRow {
   id: string;

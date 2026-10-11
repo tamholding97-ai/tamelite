@@ -140,14 +140,18 @@ function TemplateEditor({ template }) {
   const [form, setForm] = useState(template.layout);
   const [front, setFront] = useState({});
   const [back, setBack] = useState({});
+  const [frontOverlay, setFrontOverlay] = useState({});
+  const [backOverlay, setBackOverlay] = useState({});
   const [saving, setSaving] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const frontUrl = useArtworkUrl(template.frontImage, front);
   const backUrl = useArtworkUrl(template.backImage, back);
+  const frontOverlayUrl = useArtworkUrl(template.frontOverlay, frontOverlay);
+  const backOverlayUrl = useArtworkUrl(template.backOverlay, backOverlay);
   const { cardType } = template;
 
   const layout = toLayout(form);
-  const pictureChanged = Boolean(front.file || front.remove || back.file || back.remove);
+  const pictureChanged = [front, back, frontOverlay, backOverlay].some((choice) => Boolean(choice.file || choice.remove));
   const changed = pictureChanged || JSON.stringify(layout) !== JSON.stringify(toLayout(template.layout));
 
   const set = (side, part, field) => (value) => setForm((f) => ({ ...f, [side]: { ...f[side], [part]: { ...f[side][part], [field]: value } } }));
@@ -158,6 +162,8 @@ function TemplateEditor({ template }) {
     try {
       await savePicture({ ownerType: "card_type", ownerId: cardType.id, purpose: "card_front", current: template.frontImage, choice: front });
       await savePicture({ ownerType: "card_type", ownerId: cardType.id, purpose: "card_back", current: template.backImage, choice: back });
+      await savePicture({ ownerType: "card_type", ownerId: cardType.id, purpose: "card_front_overlay", current: template.frontOverlay, choice: frontOverlay });
+      await savePicture({ ownerType: "card_type", ownerId: cardType.id, purpose: "card_back_overlay", current: template.backOverlay, choice: backOverlay });
       await update.mutateAsync({ key: cardType.key, layout });
       toast.success(t("saved", { name: cardType.name }));
     } catch (error) {
@@ -180,8 +186,8 @@ function TemplateEditor({ template }) {
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
       <Panel className="flex flex-col gap-4 p-5 xl:sticky xl:top-4 xl:self-start">
         <PanelHeader className="px-0 pt-0 pb-3" title={t("previewTitle", { name: cardType.name })} description={t("previewHint")} />
-        <CardPreview side="front" image={frontUrl} layout={form} label={t("front")} emptyLabel={t("noArtwork")} />
-        <CardPreview side="back" image={backUrl} layout={form} label={t("back")} emptyLabel={t("noArtwork")} />
+        <CardPreview side="front" image={frontUrl} overlay={frontOverlayUrl} layout={form} label={t("front")} emptyLabel={t("noArtwork")} />
+        <CardPreview side="back" image={backUrl} overlay={backOverlayUrl} layout={form} label={t("back")} emptyLabel={t("noArtwork")} />
         <p className="text-muted text-[13px]">
           {t("version", { version: template.version })} · {format.dateTime(new Date(template.updatedAt), { dateStyle: "medium", timeStyle: "short" })}
           {template.updatedBy ? ` · ${template.updatedBy}` : ""}
@@ -194,6 +200,14 @@ function TemplateEditor({ template }) {
           <div className="grid gap-4 sm:grid-cols-2">
             <ImagePicker label={t("front")} current={template.frontImage} value={front} onChange={setFront} aspect="aspect-[816/514]" width="w-full" hint={t("artwork.size")} />
             <ImagePicker label={t("back")} current={template.backImage} value={back} onChange={setBack} aspect="aspect-[816/514]" width="w-full" hint={t("artwork.size")} />
+          </div>
+          <div className="border-line mt-5 border-t pt-4">
+            <p className="text-ink text-sm font-semibold">{t("overlay.title")}</p>
+            <p className="text-muted mb-3 text-[13px]">{t("overlay.hint")}</p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <ImagePicker label={t("overlay.front")} current={template.frontOverlay} value={frontOverlay} onChange={setFrontOverlay} aspect="aspect-[816/514]" width="w-full" hint={t("overlay.size")} />
+              <ImagePicker label={t("overlay.back")} current={template.backOverlay} value={backOverlay} onChange={setBackOverlay} aspect="aspect-[816/514]" width="w-full" hint={t("overlay.size")} />
+            </div>
           </div>
         </Panel>
 

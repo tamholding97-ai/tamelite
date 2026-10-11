@@ -87,8 +87,9 @@ function Qr({ style, value }) {
  * artwork's URL or null (then `background`, a CSS background, or dark); `layout`: a card layout (values
  * may be strings while typing); `sample`: { name, number, expiry, qr } to show (expiry / qr null = left
  * out). `crop`: { x, y, w, h } fractions of `image` to show (a member's own photo, framed by them).
+ * `overlay`: the card type's fixed details (a transparent picture), drawn over the background and under the details.
  */
-export function CardFace({ side, image, crop, layout, sample = SAMPLE, background, emptyLabel, className, style }) {
+export function CardFace({ side, image, crop, overlay, layout, sample = SAMPLE, background, emptyLabel, className, style }) {
   const [ref, scale] = useScale();
   const front = layout.front;
   return (
@@ -115,6 +116,10 @@ export function CardFace({ side, image, crop, layout, sample = SAMPLE, backgroun
         ) : (
           emptyLabel && <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "#ffffff80", fontSize: 28 }}>{emptyLabel}</div>
         )}
+        {overlay && (
+          // eslint-disable-next-line @next/next/no-img-element -- uploaded pictures come from the API's media address
+          <img src={overlay} alt="" draggable={false} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />
+        )}
         {side === "front" ? (
           <>
             <span
@@ -140,11 +145,11 @@ export function CardFace({ side, image, crop, layout, sample = SAMPLE, backgroun
 }
 
 /** A labelled side of the card (Card Design's preview). */
-export function CardPreview({ side, image, layout, label, emptyLabel }) {
+export function CardPreview({ side, image, overlay, layout, label, emptyLabel }) {
   return (
     <figure className="flex flex-col gap-1.5">
       <figcaption className="text-ink text-sm font-medium">{label}</figcaption>
-      <CardFace side={side} image={image} layout={layout} emptyLabel={emptyLabel} />
+      <CardFace side={side} image={image} overlay={overlay} layout={layout} emptyLabel={emptyLabel} />
     </figure>
   );
 }

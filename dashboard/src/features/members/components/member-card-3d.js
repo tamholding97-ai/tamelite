@@ -38,6 +38,7 @@ export function MemberCard3D({ memberId }) {
         side={side}
         image={own?.url ?? c.artwork[side]}
         crop={own?.crop}
+        overlay={c.overlays?.[side] ?? null}
         layout={layout}
         sample={sample}
         background={fill}

@@ -83,6 +83,10 @@ async function present(rows: Row[], locale: Locale) {
     /** The card's default artwork ({ id, urls }), or null until uploaded (POST /attachments, ownerType card_type) */
     frontImage: art.get(r.id)?.card_front ?? null,
     backImage: art.get(r.id)?.card_back ?? null,
+    /** The fixed details (logo, labels, the back's texts) as a transparent picture per side, drawn over the
+     *  background - the artwork or the member's own photo - so they stay on every card; null: none */
+    frontOverlay: art.get(r.id)?.card_front_overlay ?? null,
+    backOverlay: art.get(r.id)?.card_back_overlay ?? null,
     updatedAt: r.updated_at.toISOString(),
     updatedBy: r.updated_by_name,
   }));

@@ -142,6 +142,9 @@ export async function listSubscriptionPlans(locale: Locale) {
       /** The card's default artwork, front and back (null until the admin uploads it) */
       frontImageUrl: pictureUrl(art.get(card.id)?.card_front ?? null),
       backImageUrl: pictureUrl(art.get(card.id)?.card_back ?? null),
+      /** The card's fixed details as a transparent picture per side, drawn over the artwork (null: none) */
+      frontOverlayUrl: pictureUrl(art.get(card.id)?.card_front_overlay ?? null),
+      backOverlayUrl: pictureUrl(art.get(card.id)?.card_back_overlay ?? null),
       fromPrice: card.fromPrice,
       prices: card.periods.map((p) => ({
         periodKey: p.key,

@@ -455,8 +455,8 @@ function CardPreview({ plan, period }) {
       label={t("cardPreview", { name: plan.name })}
       flipLabel={t("flipCard")}
       hint={t("cardHint")}
-      front={<CardFace side="front" image={url(plan.frontImage)} layout={layout} sample={sample} background={fill} className={faceClass} />}
-      back={<CardFace side="back" image={url(plan.backImage)} layout={layout} sample={sample} background={fill} className={faceClass} />}
+      front={<CardFace side="front" image={url(plan.frontImage)} overlay={url(plan.frontOverlay)} layout={layout} sample={sample} background={fill} className={faceClass} />}
+      back={<CardFace side="back" image={url(plan.backImage)} overlay={url(plan.backOverlay)} layout={layout} sample={sample} background={fill} className={faceClass} />}
     />
   );
 }
