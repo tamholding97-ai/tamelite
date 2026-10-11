@@ -67,12 +67,8 @@ const OTP_RESEND_SECONDS = 60;
 const OTP_MAX_PER_HOUR = 5;
 const MINUTE = 60_000;
 
-// An email / mobile number another account has. Never says that an account exists (anyone could
-// check who's a member): the same answer for both, pointing to sign-in and "Forgot password".
-const contactNotAvailable = () =>
-  new AppError("CONTACT_NOT_AVAILABLE", "This email or mobile number can't be used. If it's yours, sign in or reset your password.");
-const emailTaken = contactNotAvailable;
-const phoneTaken = contactNotAvailable;
+const emailTaken = () => new AppError("EMAIL_ALREADY_EXISTS", "An account with this email already exists");
+const phoneTaken = () => new AppError("PHONE_ALREADY_EXISTS", "An account with this mobile number already exists");
 // Wrong or unknown email / mobile number / password: one answer, without saying which part is wrong
 const invalidCredentials = () => new AppError("INVALID_CREDENTIALS", "Invalid credentials. Please check your details and try again.");
 const otpInvalid = () => new AppError("OTP_INVALID", "The code is wrong. Check it, or request a new one.");
