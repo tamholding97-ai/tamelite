@@ -2196,6 +2196,65 @@ describe("QR redeeming: staff accounts, block rules, member QR, reports", { skip
     assert.deepEqual(rows.map((r) => r.status), ["removed", "active"]);
   });
 
+  test("a card side as one SVG: its background and details layers become the artwork and the overlay", async () => {
+    const type = (await call("POST", "/api/v1/card-types", { token: admin, body: { nameEn: `Svg ${Date.now()}`, nameAr: "تصميم", isFree: true } })).body.data;
+    const send = async (token, fields, text, name = "VIP_front.svg") => {
+      const form = new FormData();
+      for (const [k, v] of Object.entries(fields)) form.set(k, v);
+      if (text !== undefined) form.set("file", new File([text], name, { type: "image/svg+xml" }));
+      const res = await fetch(`${API_URL}/api/v1/attachments/card-svg`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
+      return { status: res.status, body: await res.json() };
+    };
+    const { default: sharp } = await import("sharp");
+    const jpeg = (await sharp({ create: { width: 64, height: 40, channels: 3, background: { r: 40, g: 30, b: 20 } } }).jpeg().toBuffer()).toString("base64");
+    // Shaped like a design tool's export: an embedded picture clipped to the card, outlined text with a shadow
+    const card = ({ background = 'id="background"', details = 'id="details"', extra = "" } = {}) => `<?xml version="1.0" encoding="UTF-8"?>
+<svg width="856" height="540" viewBox="0 0 856 540" fill="none" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g ${background} clip-path="url(#card_clip)"><image width="856" height="540" preserveAspectRatio="none" xlink:href="data:image/jpeg;base64,${jpeg}"/></g>
+<g ${details}><g filter="url(#shadow)"><path d="M68 68H106V116H68Z" fill="#FFF9EE"/></g><rect x="618" y="425" width="168" height="49" stroke="#96704A"/></g>${extra}
+<defs><filter id="shadow" x="56" y="58" width="80" height="72" filterUnits="userSpaceOnUse"><feOffset dx="1.5" dy="2.5"/><feGaussianBlur stdDeviation="2.5"/></filter>
+<clipPath id="card_clip"><rect width="856" height="540" rx="36"/></clipPath></defs></svg>`;
+    const fields = { cardTypeId: type.id, side: "front" };
+
+    expectError(await send(limited, fields, card()), 400, "PERMISSION_DENIED");
+    expectError(await send(admin, { ...fields, side: "top" }, card()), 400, "VALIDATION_ERROR");
+    expectError(await send(admin, fields, "not an svg"), 400, "SVG_NOT_VALID");
+    expectError(await send(admin, fields, card({ background: "" })), 400, "SVG_LAYERS_INVALID");
+    expectError(await send(admin, fields, card({ extra: '<image href="https://example.com/a.png"/>' })), 400, "SVG_UNSAFE");
+    expectError(await send(admin, fields, card({ extra: "<script>alert(1)</script>" })), 400, "SVG_UNSAFE");
+    expectError(await send(admin, fields, card({ extra: '<rect onload="alert(1)"/>' })), 400, "SVG_UNSAFE");
+
+    const res = await send(admin, fields, card());
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    const { artwork, overlay } = res.body.data;
+    assert.deepEqual([artwork.purpose, overlay.purpose, artwork.originalName, artwork.width], ["card_front", "card_front_overlay", "VIP_front.svg", 1632]);
+    // The artwork has the picture (dark) but not the details; the overlay is transparent but for the details
+    const pixels = async (picture, x, y) => {
+      const file = Buffer.from(await (await fetch(picture.urls.large)).arrayBuffer());
+      const { data, info } = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      const at = (Math.round(y * (info.height / 540)) * info.width + Math.round(x * (info.width / 856))) * 4;
+      return [...data.subarray(at, at + 4)];
+    };
+    const logo = [85, 90];
+    assert.ok((await pixels(artwork, ...logo))[0] < 100, "the artwork has no details");
+    assert.ok((await pixels(overlay, ...logo))[0] > 200, "the overlay has the details");
+    assert.equal((await pixels(overlay, 400, 250))[3], 0, "the overlay is transparent elsewhere");
+    // The card is rounded where it's shown: the artwork fills the corners the SVG clipped
+    assert.equal((await pixels(artwork, 1, 1))[3], 255, "the artwork fills the card's corners");
+
+    // The template uses both; a new SVG without details replaces the artwork and removes the overlay
+    const template = (await call("GET", "/api/v1/card-templates", { token: admin })).body.data.items.find((i) => i.cardType.id === type.id);
+    if (template) assert.deepEqual([template.frontImage.id, template.frontOverlay.id], [artwork.id, overlay.id]);
+    const plain = await send(admin, fields, card({ details: "" }));
+    assert.equal(plain.status, 201, JSON.stringify(plain.body));
+    assert.equal(plain.body.data.overlay, null);
+    const rows = await sql(
+      "SELECT purpose, status FROM attachments WHERE owner_type = 'card_type' AND owner_id = $1 ORDER BY purpose, created_at",
+      [type.id],
+    );
+    assert.deepEqual(rows.map((r) => `${r.purpose}:${r.status}`), ["card_front:removed", "card_front:active", "card_front_overlay:removed"]);
+  });
+
   test("each member has one QR; replacing it keeps the old one (marked replaced)", async () => {
     // A member of its own (gets a QR automatically when created)
     const [m] = await sql(`INSERT INTO members (name, email, status) VALUES ('QR Member', $1, 'active') RETURNING id`, [`qr.${Date.now()}@example.com`]);

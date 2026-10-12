@@ -8,6 +8,9 @@ import QRCode from "qrcode";
 
 export const CARD_WIDTH = 816;
 export const CARD_HEIGHT = 514;
+// The card's rounded corner as the designs draw it (36 on an 856 x 540 card), as a share of the width
+// and height so it's the same at any size
+export const CARD_ROUNDED = "rounded-[4.2%/6.67%]";
 
 const SAMPLE = { name: "Ahmed Al-Mansouri", number: "901000000017", expiry: "12/27", qr: "https://tamelite.com/m/SAMPLE-CARD" };
 
@@ -175,7 +178,7 @@ export function CardFace({ side, image, crop, photo, photoPlaceholder, overlay, 
     <div
       ref={ref}
       dir="ltr"
-      className={className ?? "border-line relative w-full overflow-hidden rounded-2xl border"}
+      className={className ?? `border-line relative w-full overflow-hidden border ${CARD_ROUNDED}`}
       style={{ aspectRatio: `${CARD_WIDTH} / ${CARD_HEIGHT}`, background: background ?? "#1d2433", ...style }}
     >
       <div style={{ width: CARD_WIDTH, height: CARD_HEIGHT, transform: `scale(${scale})`, transformOrigin: "top left", position: "relative" }}>
@@ -242,9 +245,9 @@ export function CardPreview({ side, image, overlay, layout, label, emptyLabel, p
 export const DEFAULT_LAYOUT = {
   canvas: { width: CARD_WIDTH, height: CARD_HEIGHT },
   front: {
-    holderName: { x: 57, y: 263, fontSize: 29.4, letterSpacing: 3.3, fontWeight: 600, color: "#F7ECDE", maxWidth: 560, uppercase: true },
-    cardNumber: { x: 57, y: 320, fontSize: 40.8, letterSpacing: 4.9, fontWeight: 600, color: "#F7ECDE", groupBy: 4 },
-    expiry: { x: 57, y: 424, fontSize: 26.1, fontWeight: 600, color: "#F7ECDE", format: "MM/YY" },
+    holderName: { x: 60, y: 263, fontSize: 29.4, letterSpacing: 3.3, fontWeight: 600, color: "#F7ECDE", maxWidth: 560, uppercase: true },
+    cardNumber: { x: 60, y: 320, fontSize: 40.8, letterSpacing: 4.9, fontWeight: 600, color: "#F7ECDE", groupBy: 4 },
+    expiry: { x: 60, y: 424, fontSize: 26.1, fontWeight: 600, color: "#F7ECDE", format: "MM/YY" },
   },
-  back: { qr: { x: 68, y: 124, size: 186, background: "#FFFFFF", cornerRadius: 18, padding: 15 } },
+  back: { qr: { x: 68, y: 155, size: 144, background: "#FFFFFF", cornerRadius: 10, padding: 12 } },
 };

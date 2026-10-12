@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useFormatter, useNow, useTranslations } from "next-intl";
-import { AlertCircle, ArrowLeft, CreditCard, Heart, History, IdCard, Receipt, Smartphone, UserRound } from "lucide-react";
+import { AlertCircle, ArrowLeft, CreditCard, Download, Heart, History, IdCard, Receipt, Smartphone, UserRound } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
@@ -18,6 +18,7 @@ import { Link, useRouter } from "@/i18n/navigation";
 import { formatCardNumber } from "@/lib/card-number";
 import { CardTypeBadge } from "@/features/card-requests/components/card-badges";
 import { useMemberProfile, useMemberSection } from "../hooks/use-members";
+import { CardDownloadDialog } from "./card-download-dialog";
 import { MemberCard3D } from "./member-card-3d";
 
 const STATUS_TONES = { active: "success", waiting: "warning", suspended: "danger", expired: "warning", deactivated: "neutral", deleted: "neutral" };
@@ -50,6 +51,7 @@ export function MemberDetailView({ id }) {
   const errorMessage = useErrorMessage();
   const { data, isPending, isError, error, refetch } = useMemberProfile(id);
   const [tab, setTab] = useState("redemptions");
+  const [downloading, setDownloading] = useState(false);
 
   const back = (
     <Button variant="ghost" size="icon" onClick={() => router.push("/members")} aria-label={t("members.detail.back")} tooltip={t("members.detail.back")}>
@@ -140,10 +142,15 @@ export function MemberDetailView({ id }) {
           </h2>
           {/* Only a paid card is a physical card: none for members without a card type or on the Free card */}
           {member.cardType && card.isFree === false && (
-            <div className="mb-4">
+            <div className="mb-4 flex flex-col gap-3">
               <MemberCard3D memberId={member.id} />
+              <Button variant="secondary" size="sm" className="self-center" onClick={() => setDownloading(true)}>
+                <Download className="size-4" aria-hidden />
+                {t("members.actions.downloadCard")}
+              </Button>
             </div>
           )}
+          {downloading && <CardDownloadDialog member={member} onClose={() => setDownloading(false)} />}
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
             {item(t("members.detail.cardNumber"), member.cardNumber ? <span dir="ltr">{formatCardNumber(member.cardNumber)}</span> : null)}
             {item(t("members.detail.cardType"), member.cardTypeName)}
