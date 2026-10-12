@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Panel } from "@/components/ui/panel";
 import { DragHandle, useRowDrag } from "@/components/ui/row-drag";
 import { Spinner } from "@/components/ui/spinner";
@@ -54,6 +55,7 @@ export function CategoryDetailView({ id }) {
   const canManage = can("categories.manage");
   const { data, isPending, isError, error, refetch } = useCategories();
   const update = useUpdateCategory();
+  const [ask, askDialog] = useConfirm();
   const reorder = useReorderCategories();
   const [dialog, setDialog] = useState(null); // { mode, category } | { mode: "sub", parentId }
   const [confirm, setConfirm] = useState(null);
@@ -82,7 +84,10 @@ export function CategoryDetailView({ id }) {
     [ids[i], ids[i + step]] = [ids[i + step], ids[i]];
     saveOrder(ids);
   };
-  const activate = (c) =>
+  const activate = async (c) => {
+    if (await ask({ title: t("confirm.categoryActivate.title", { name: c.name }), description: t("confirm.categoryActivate.description"), confirmLabel: t("confirm.activate") })) activateNow(c);
+  };
+  const activateNow = (c) =>
     update.mutate(
       { id: c.id, isActive: true },
       { onSuccess: () => toast.success(t("categories.activated", { name: c.name })), onError: (err) => toast.error(errorMessage(err)) },
@@ -298,6 +303,7 @@ export function CategoryDetailView({ id }) {
           onClose={() => setDialog(null)}
         />
       )}
+      {askDialog}
       <DeactivateCategoryDialog category={confirm} items={items} onClose={() => setConfirm(null)} />
     </>
   );

@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Dialog } from "@/components/ui/dialog";
 import { Panel } from "@/components/ui/panel";
 import { Spinner } from "@/components/ui/spinner";
@@ -33,6 +34,7 @@ export function PeriodsView() {
   const periods = all.filter((p) => (tab === "active" ? p.isActive : !p.isActive));
   const deactivate = useDeactivatePeriod();
   const update = useUpdatePeriod();
+  const [confirm, confirmDialog] = useConfirm();
 
   const [editing, setEditing] = useState(undefined); // undefined = closed, null = new, object = edit
   const [deactivating, setDeactivating] = useState(null);
@@ -49,7 +51,10 @@ export function PeriodsView() {
       },
       onError: (err) => toast.error(errorMessage(err)),
     });
-  const activate = (period) =>
+  const activate = async (period) => {
+    if (await confirm({ title: t("confirm.periodActivate.title", { name: period.name }), description: t("confirm.periodActivate.description"), confirmLabel: t("confirm.activate") })) activateNow(period);
+  };
+  const activateNow = (period) =>
     update.mutate(
       { key: period.key, isActive: true },
       {
@@ -60,6 +65,7 @@ export function PeriodsView() {
 
   return (
     <>
+      {confirmDialog}
       <PageHeader
         title={t("periods.title")}
         description={t("periods.description")}

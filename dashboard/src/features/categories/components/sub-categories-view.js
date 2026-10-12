@@ -7,6 +7,7 @@ import { AlertCircle, ArrowDown, ArrowUp, ChevronDown, ChevronRight, ChevronsDow
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Select } from "@/components/ui/input";
 import { Panel } from "@/components/ui/panel";
 import { DragHandle, useRowDrag } from "@/components/ui/row-drag";
@@ -167,6 +168,7 @@ export function SubCategoriesView() {
   const searchParams = useSearchParams();
   const { data, isPending, isError, error, refetch } = useCategories();
   const update = useUpdateCategory();
+  const [ask, askDialog] = useConfirm();
   const reorder = useReorderCategories();
 
   const [tab, setTab] = useState("active");
@@ -193,7 +195,10 @@ export function SubCategoriesView() {
       else next.add(id);
       return next;
     });
-  const activate = (c) =>
+  const activate = async (c) => {
+    if (await ask({ title: t("confirm.categoryActivate.title", { name: c.name }), description: t("confirm.categoryActivate.description"), confirmLabel: t("confirm.activate") })) activateNow(c);
+  };
+  const activateNow = (c) =>
     update.mutate(
       { id: c.id, isActive: true },
       { onSuccess: () => toast.success(t("categories.activated", { name: c.name })), onError: (err) => toast.error(errorMessage(err)) },
@@ -327,6 +332,7 @@ export function SubCategoriesView() {
           onClose={() => setDialog(null)}
         />
       )}
+      {askDialog}
       <DeactivateCategoryDialog category={confirm} items={items} onClose={() => setConfirm(null)} />
     </>
   );

@@ -89,4 +89,11 @@
     scrollbar-width: thin;
     scrollbar-color: rgb(255 255 255 / 0.25) transparent;
   }
+  /* Still scrolls (wheel, touch, keyboard), without a scrollbar: e.g. a row of tabs */
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
 }

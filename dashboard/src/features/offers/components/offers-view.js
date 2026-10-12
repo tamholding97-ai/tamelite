@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { CategorySelect } from "@/components/ui/category-select";
 import { Field } from "@/components/ui/field";
 import { FilterPanel, FiltersButton, useFilters } from "@/components/ui/filter-panel";
@@ -72,6 +73,7 @@ export function OffersView() {
   const { data: categories } = useCategories();
   const { data: partners } = usePartnerOptions();
   const update = useUpdateOffer();
+  const [ask, askDialog] = useConfirm();
   const [editing, setEditing] = useState(undefined); // undefined = closed, null = new, object = edit
   const [confirm, setConfirm] = useState(null);
   // A new offer starts with the partner being looked at (one object, so the form isn't reset while typing)
@@ -84,12 +86,13 @@ export function OffersView() {
   };
   const filtered = filters.activeCount > 0;
 
-  const activate = (offer) => {
+  const activate = async (offer) => {
     // An ended offer needs a new end date first
     if (offer.isExpired) {
       toast.info(t("offers.endedChangeDate"));
       return setEditing(offer);
     }
+    if (!(await ask({ title: t("confirm.offerActivate.title", { name: offer.title }), description: t("confirm.offerActivate.description"), confirmLabel: t("confirm.activate") }))) return;
     update.mutate(
       { id: offer.id, isActive: true },
       { onSuccess: () => toast.success(t("offers.activated", { name: offer.title })), onError: (err) => toast.error(errorMessage(err)) },
@@ -313,6 +316,7 @@ export function OffersView() {
         )}
       </Panel>
 
+      {askDialog}
       <OfferDialog
         open={editing !== undefined}
         offer={editing ?? null}

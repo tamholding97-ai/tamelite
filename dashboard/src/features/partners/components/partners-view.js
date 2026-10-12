@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { CategorySelect } from "@/components/ui/category-select";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
@@ -109,13 +110,17 @@ export function PartnersView() {
   const filtered = filters.activeCount > 0;
   const update = useUpdatePartner();
   const deactivate = useDeactivatePartner();
+  const [ask, askDialog] = useConfirm();
   const [editing, setEditing] = useState(undefined); // undefined = closed, null = new, object = edit
   const [confirm, setConfirm] = useState(null);
   const [branchesOf, setBranchesOf] = useState(null);
   const router = useRouter();
   const open = (partner) => router.push(`/partners/${partner.id}`);
 
-  const activate = (partner) =>
+  const activate = async (partner) => {
+    if (await ask({ title: t("confirm.partnerActivate.title", { name: partner.name }), description: t("confirm.partnerActivate.description"), confirmLabel: t("confirm.activate") })) activateNow(partner);
+  };
+  const activateNow = (partner) =>
     update.mutate(
       { id: partner.id, isActive: true },
       { onSuccess: () => toast.success(t("partners.activated", { name: partner.name })), onError: (err) => toast.error(errorMessage(err)) },
@@ -131,6 +136,7 @@ export function PartnersView() {
 
   return (
     <>
+      {askDialog}
       <PageHeader
         title={t("partners.title")}
         description={t("partners.description")}

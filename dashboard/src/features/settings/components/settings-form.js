@@ -6,6 +6,7 @@ import { z } from "zod";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Field } from "@/components/ui/field";
 import { Input, Select } from "@/components/ui/input";
 import { useErrorMessage } from "@/hooks/use-error-message";
@@ -17,6 +18,7 @@ export function SettingsForm({ settings }) {
   const errorMessage = useErrorMessage();
   const update = useUpdateSettings();
   const canManage = useAuth().can("settings.manage");
+  const [confirm, confirmDialog] = useConfirm();
 
   const schema = z.object({
     organizationName: z.string().trim().min(2, t("validation.required")),
@@ -32,7 +34,8 @@ export function SettingsForm({ settings }) {
     formState: { errors, isDirty },
   } = useForm({ resolver: zodResolver(schema), defaultValues: settings });
 
-  const onSubmit = (values) =>
+  const onSubmit = async (values) => {
+    if (!(await confirm({ title: t("confirm.settings.title"), description: t("confirm.settings.description"), confirmLabel: t("common.saveChanges") }))) return;
     update.mutate(values, {
       onSuccess: (saved) => {
         reset(saved);
@@ -40,6 +43,7 @@ export function SettingsForm({ settings }) {
       },
       onError: (err) => toast.error(errorMessage(err)),
     });
+  };
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} noValidate>
@@ -75,6 +79,7 @@ export function SettingsForm({ settings }) {
           </Button>
         </div>
       )}
+      {confirmDialog}
     </form>
   );
 }

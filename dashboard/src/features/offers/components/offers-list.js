@@ -5,6 +5,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { Pencil, Percent, Plus, PowerOff, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Panel } from "@/components/ui/panel";
 import { Spinner } from "@/components/ui/spinner";
 import { StateMessage } from "@/components/ui/state-message";
@@ -37,6 +38,7 @@ export function OffersList({ partner, branchId, title }) {
   // The other tab's count
   const { data: other } = useOffers(useMemo(() => query(tab === "active" ? "inactive" : "active"), [tab, partner.id, branchId])); // eslint-disable-line react-hooks/exhaustive-deps -- as above
   const update = useUpdateOffer();
+  const [ask, askDialog] = useConfirm();
   const [editing, setEditing] = useState(undefined); // undefined = closed, null = new, object = edit
   const [confirm, setConfirm] = useState(null);
   const defaults = useMemo(
@@ -47,11 +49,12 @@ export function OffersList({ partner, branchId, title }) {
 
   const money = (amount, currency) => format.number(amount, { style: "currency", currency, maximumFractionDigits: 2 });
   const count = (status) => (status === tab ? data?.total : other?.total);
-  const activate = (offer) => {
+  const activate = async (offer) => {
     if (offer.isExpired) {
       toast.info(t("offers.endedChangeDate"));
       return setEditing(offer);
     }
+    if (!(await ask({ title: t("confirm.offerActivate.title", { name: offer.title }), description: t("confirm.offerActivate.description"), confirmLabel: t("confirm.activate") }))) return;
     update.mutate(
       { id: offer.id, isActive: true },
       { onSuccess: () => toast.success(t("offers.activated", { name: offer.title })), onError: (err) => toast.error(errorMessage(err)) },
@@ -147,6 +150,7 @@ export function OffersList({ partner, branchId, title }) {
           </tbody>
         </Table>
       )}
+      {askDialog}
       <OfferDialog open={editing !== undefined} offer={editing ?? null} defaults={editing === null ? defaults : undefined} lockPartner={partner} onClose={() => setEditing(undefined)} />
       <DeactivateOfferDialog offer={confirm} atBranchIds={atBranch} onClose={() => setConfirm(null)} />
     </Panel>

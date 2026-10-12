@@ -4,6 +4,10 @@ import { useEffect, useId, useRef } from "react";
 import { X } from "lucide-react";
 import { Button } from "./button";
 
+// The dialogs open now, the last on top: only the top one answers Escape, and the page behind
+// scrolls again only when the last one closes (a confirmation can open over a form)
+const openDialogs = [];
+
 export function Dialog({ open, onClose, title, description, children, closeLabel = "Close", wide = false }) {
   const titleId = useId();
   const panelRef = useRef(null);
@@ -17,18 +21,20 @@ export function Dialog({ open, onClose, title, description, children, closeLabel
   // Once per opening: Escape closes, focus goes to the first field, the page behind stops scrolling
   useEffect(() => {
     if (!open) return;
+    openDialogs.push(titleId);
     // An Escape already used inside (e.g. to close a dropdown list) doesn't close the dialog
-    const onKey = (e) => e.key === "Escape" && !e.defaultPrevented && onCloseRef.current?.();
+    const onKey = (e) => e.key === "Escape" && !e.defaultPrevented && openDialogs.at(-1) === titleId && onCloseRef.current?.();
     document.addEventListener("keydown", onKey);
     const previous = document.activeElement;
     panelRef.current?.querySelector("input, select, textarea, button")?.focus();
     document.body.style.overflow = "hidden";
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = "";
+      openDialogs.splice(openDialogs.indexOf(titleId), 1);
+      if (openDialogs.length === 0) document.body.style.overflow = "";
       previous?.focus?.();
     };
-  }, [open]);
+  }, [open, titleId]);
 
   if (!open) return null;
 

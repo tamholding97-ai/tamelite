@@ -7,6 +7,7 @@ import { z } from "zod";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -21,6 +22,7 @@ export function PeriodDialog({ open, period, onClose }) {
   const errorMessage = useErrorMessage();
   const create = useCreatePeriod();
   const update = useUpdatePeriod();
+  const [confirm, confirmDialog] = useConfirm();
   const mutation = period ? update : create;
 
   const schema = z
@@ -68,7 +70,8 @@ export function PeriodDialog({ open, period, onClose }) {
     onClose();
   };
 
-  const onSubmit = ({ neverEnds, months, ...values }) => {
+  const onSubmit = async ({ neverEnds, months, ...values }) => {
+    if (!(await confirm({ title: t(period ? "confirm.periodEdit.title" : "confirm.periodAdd.title", { name: values.nameEn }), description: t(period ? "confirm.periodEdit.description" : "confirm.periodAdd.description"), confirmLabel: t("common.saveChanges") }))) return;
     const payload = { ...values, months: neverEnds ? null : Number(months) };
     mutation.mutate(period ? { key: period.key, ...payload } : payload, {
       onSuccess: (saved) => {
@@ -140,6 +143,7 @@ export function PeriodDialog({ open, period, onClose }) {
           </Button>
         </div>
       </form>
+      {confirmDialog}
     </Dialog>
   );
 }

@@ -1,20 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check } from "lucide-react";
+import { Check, ExternalLink, ImageOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
-import { ImagePicker } from "@/components/ui/image-picker";
 import { controlClass, Input } from "@/components/ui/input";
-import { savePicture } from "@/services/attachments.service";
 import { useErrorMessage } from "@/hooks/use-error-message";
+import { Link } from "@/i18n/navigation";
 import { cn } from "@/lib/cn";
 import { usePeriods } from "@/features/periods/hooks/use-periods";
 import { CARD_ROUNDED } from "@/features/card-design/components/card-preview";
@@ -63,12 +63,9 @@ export function CardTypeDialog({ open, cardType, onClose }) {
   const errorMessage = useErrorMessage();
   const create = useCreateCardType();
   const update = useUpdateCardType();
+  const [confirm, confirmDialog] = useConfirm();
   const mutation = cardType ? update : create;
   const queryClient = useQueryClient();
-  // The default card artwork (front and back) shown when a member hasn't put their own photo
-  const [front, setFront] = useState({});
-  const [back, setBack] = useState({});
-  const [savingPictures, setSavingPictures] = useState(false);
   const { data: allPeriods, isSuccess: periodsReady } = usePeriods({ enabled: open });
   const periods = (allPeriods ?? []).filter((p) => p.isActive && !p.isSystem);
 
@@ -155,12 +152,11 @@ export function CardTypeDialog({ open, cardType, onClose }) {
 
   const close = () => {
     mutation.reset();
-    setFront({});
-    setBack({});
     onClose();
   };
 
-  const onSubmit = (values) => {
+  const onSubmit = async (values) => {
+    if (!(await confirm({ title: t(cardType ? "confirm.cardTypeEdit.title" : "confirm.cardTypeAdd.title", { name: values.nameEn }), description: t(cardType ? "confirm.cardTypeEdit.description" : "confirm.cardTypeAdd.description"), confirmLabel: t("common.saveChanges") }))) return;
     // Only the offered periods are sent; the others are no longer offered
     const prices = values.isFree
       ? []
@@ -171,21 +167,11 @@ export function CardTypeDialog({ open, cardType, onClose }) {
     const { priority, ...rest } = values;
     const payload = { ...rest, prices, ...(priority !== "" ? { priority: Number(priority) } : {}) };
     mutation.mutate(cardType ? { id: cardType.id, ...payload } : payload, {
-      onSuccess: async (saved) => {
-        setSavingPictures(true);
-        try {
-          await savePicture({ ownerType: "card_type", ownerId: saved.id, purpose: "card_front", current: cardType?.frontImage, choice: front });
-          await savePicture({ ownerType: "card_type", ownerId: saved.id, purpose: "card_back", current: cardType?.backImage, choice: back });
-          await queryClient.invalidateQueries({ queryKey: ["card-types"] });
-          // Card Design shows the same artwork
-          await queryClient.invalidateQueries({ queryKey: ["card-templates"] });
-          toast.success(t(cardType ? "cardTypes.editDialog.saved" : "cardTypes.add.saved", { name: saved.name }));
-          close();
-        } catch (error) {
-          setError("root", { message: t("pictures.saveFailed", { reason: errorMessage(error) }) });
-        } finally {
-          setSavingPictures(false);
-        }
+      onSuccess: (saved) => {
+        // A card type made paid (or free) gains (or loses) its Card Design
+        queryClient.invalidateQueries({ queryKey: ["card-templates"] });
+        toast.success(t(cardType ? "cardTypes.editDialog.saved" : "cardTypes.add.saved", { name: saved.name }));
+        close();
       },
       onError: (error) =>
         setError(
@@ -287,14 +273,30 @@ export function CardTypeDialog({ open, cardType, onClose }) {
           />
         </Field>
 
-        <fieldset className="flex flex-col gap-2">
-          <legend className="text-ink mb-1 text-sm font-medium">{t("cardTypes.artwork.title")}</legend>
-          <p className="text-muted text-[13px]">{t("cardTypes.artwork.hint")}</p>
-          <div className="flex flex-wrap gap-4">
-            <ImagePicker label={t("cardTypes.artwork.front")} current={cardType?.frontImage} value={front} onChange={setFront} aspect="aspect-[1.586/1]" width="w-64" boxClassName={CARD_ROUNDED} />
-            <ImagePicker label={t("cardTypes.artwork.back")} current={cardType?.backImage} value={back} onChange={setBack} aspect="aspect-[1.586/1]" width="w-64" boxClassName={CARD_ROUNDED} />
+        {/* The card's pictures are managed in Card Design (paid cards only: a free card has no physical card) */}
+        {cardType && !cardType.isFree && !isFree && (
+          <div className="border-line flex flex-col gap-3 rounded-xl border p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-ink text-sm font-medium">{t("cardTypes.artwork.title")}</p>
+              <Link href={`/card-design?type=${cardType.key}`} className="text-brand inline-flex items-center gap-1 text-sm font-semibold hover:underline">
+                {t("cardTypes.artwork.editInDesign")}
+                <ExternalLink className="size-3.5" aria-hidden />
+              </Link>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              {[cardType.frontImage, cardType.backImage].map((picture, i) => (
+                <div key={i} className={cn("bg-paper relative grid aspect-[816/514] place-items-center overflow-hidden", CARD_ROUNDED)}>
+                  {picture?.urls?.small ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- uploaded pictures come from the API's media address
+                    <img src={picture.urls.medium ?? picture.urls.small} alt={t(i ? "cardTypes.artwork.back" : "cardTypes.artwork.front")} className="absolute inset-0 size-full object-cover" />
+                  ) : (
+                    <ImageOff className="text-muted size-5" aria-label={t("cardTypes.artwork.none")} />
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
-        </fieldset>
+        )}
 
         <Field label={t("cardTypes.fields.priority")} htmlFor="ct-priority" hint={t("cardTypes.fields.priorityHint")} error={errors.priority?.message}>
           <Input id="ct-priority" type="number" min={1} max={1000} inputMode="numeric" dir="ltr" className="w-32" placeholder={cardType ? undefined : t("cardTypes.fields.priorityNew")} aria-invalid={!!errors.priority} {...register("priority")} />
@@ -315,11 +317,12 @@ export function CardTypeDialog({ open, cardType, onClose }) {
           <Button variant="secondary" onClick={close}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" loading={mutation.isPending || savingPictures}>
+          <Button type="submit" loading={mutation.isPending}>
             {cardType ? t("cardTypes.editDialog.submit") : t("cardTypes.add.submit")}
           </Button>
         </div>
       </form>
+      {confirmDialog}
     </Dialog>
   );
 }

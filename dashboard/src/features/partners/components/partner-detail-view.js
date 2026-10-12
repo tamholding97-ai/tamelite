@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/cn";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Dialog } from "@/components/ui/dialog";
 import { Panel } from "@/components/ui/panel";
 import { Spinner } from "@/components/ui/spinner";
@@ -63,6 +64,7 @@ export function PartnerDetailView({ id }) {
   const deactivatePartner = useDeactivatePartner();
   const updateBranch = useUpdateBranch();
   const deactivateBranch = useDeactivateBranch();
+  const [ask, askDialog] = useConfirm();
   const [editing, setEditing] = useState(false);
   const [branchDialog, setBranchDialog] = useState(undefined); // undefined = closed, null = new, object = edit
   const [confirm, setConfirm] = useState(false);
@@ -103,7 +105,8 @@ export function PartnerDetailView({ id }) {
   const activeBranches = partner.branches.filter((b) => b.isActive);
   const noPin = activeBranches.filter((b) => !b.hasPin).length;
   const likes = (offers?.items ?? []).reduce((n, o) => n + o.likes, 0);
-  const toggleBranch = (branch) => {
+  const toggleBranch = async (branch) => {
+    if (!(await ask({ title: t(branch.isActive ? "confirm.branchDeactivate.title" : "confirm.branchActivate.title", { name: branch.name }), description: t(branch.isActive ? "confirm.branchDeactivate.description" : "confirm.branchActivate.description"), confirmLabel: t(branch.isActive ? "confirm.deactivate" : "confirm.activate") }))) return;
     const done = {
       onSuccess: () => toast.success(t(branch.isActive ? "partners.branches.deactivated" : "partners.branches.activated", { name: branch.name })),
       onError: (err) => toast.error(errorMessage(err)),
@@ -111,7 +114,10 @@ export function PartnerDetailView({ id }) {
     if (branch.isActive) deactivateBranch.mutate({ partnerId: partner.id, id: branch.id }, done);
     else updateBranch.mutate({ partnerId: partner.id, id: branch.id, isActive: true }, done);
   };
-  const activatePartner = () =>
+  const activatePartner = async () => {
+    if (await ask({ title: t("confirm.partnerActivate.title", { name: partner.name }), description: t("confirm.partnerActivate.description"), confirmLabel: t("confirm.activate") })) activatePartnerNow();
+  };
+  const activatePartnerNow = () =>
     updatePartner.mutate(
       { id: partner.id, isActive: true },
       { onSuccess: () => toast.success(t("partners.activated", { name: partner.name })), onError: (err) => toast.error(errorMessage(err)) },
@@ -128,6 +134,7 @@ export function PartnerDetailView({ id }) {
   return (
     <>
       <Breadcrumbs items={crumbs} label={t("common.breadcrumb")} />
+      {askDialog}
 
       {!partner.isActive && <SetupNotice partner={partner} onActivate={activatePartner} activating={updatePartner.isPending} />}
 
