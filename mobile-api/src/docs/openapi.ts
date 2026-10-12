@@ -130,11 +130,12 @@ const CARD_TEMPLATE = {
     "artwork stays and the photo (its crop) covers that window, centred, with its rounded corners; 2) the overlay `frontOverlayUrl` / `backOverlayUrl` when set " +
     "(a transparent picture with the card's fixed details: logo, labels, the back's texts), stretched over the whole card; " +
     "3) `holderName`, `cardNumberDisplay` (or `cardNumber` grouped by `groupBy`) and `validThru` (left out when null) on the " +
-    "front and `qr` on the back, at the layout's positions on an 816 x 514 card, scaled to the card's size on screen. " +
+    "front and `qr` on the back, at the layout's positions on an 816 x 514 card, scaled to the card's size on screen. Clip the card to rounded corners of `cornerRadius` (scaled the same way). " +
     "`version` changes whenever the layout, the artwork or an overlay changes.",
   properties: {
     cardType: { type: "string", example: "vip" },
     version: { type: "integer", example: 1 },
+    cornerRadius: { type: "number", example: 34.27, description: "The card's rounded corners, in card pixels (816 wide), scaled like the layout: 4.2% of the card's width" },
     frontUrl: { type: "string", nullable: true, description: "The default front artwork (null until uploaded in the dashboard)" },
     backUrl: { type: "string", nullable: true, description: "The default back artwork (null until uploaded in the dashboard)" },
     frontOverlayUrl: { type: "string", nullable: true, description: "Transparent picture of the front's fixed details, drawn over the background (artwork or own photo); null: none" },
@@ -188,6 +189,7 @@ const CARD_TEMPLATE = {
   example: {
     cardType: "vip",
     version: 1,
+    cornerRadius: 34.27,
     frontUrl: "https://api.tamelite.com/media/card-types/2026/10/front-large.webp",
     backUrl: "https://api.tamelite.com/media/card-types/2026/10/back-large.webp",
     layout: {

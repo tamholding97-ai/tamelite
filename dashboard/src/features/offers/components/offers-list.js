@@ -11,20 +11,26 @@ import { StateMessage } from "@/components/ui/state-message";
 import { StatusTabs } from "@/components/ui/status-tabs";
 import { Table, Td, Th } from "@/components/ui/table";
 import { useErrorMessage } from "@/hooks/use-error-message";
+import { useRouter } from "@/i18n/navigation";
 import { useOffers, useUpdateOffer } from "../hooks/use-offers";
 import { DeactivateOfferDialog } from "./deactivate-offer-dialog";
 import { OfferDialog } from "./offer-dialog";
 import { OfferState } from "./offers-view";
 
+// A click on a row opens the offer, unless it was on a button / link in it
+const isControl = (e) => Boolean(e.target.closest("button, a, input, select, [role=dialog]"));
+
 /**
  * A partner's (or one branch's) offers, with Active / Inactive tabs: add (partner fixed), edit,
- * deactivate (everywhere or at some branches) and activate again.
+ * deactivate (everywhere or at some branches) and activate again. A row opens the offer's page
+ * under the partner (or the branch).
  * `branchId`: only the offers valid at that branch; new offers start "only at this branch".
  */
 export function OffersList({ partner, branchId, title }) {
   const t = useTranslations();
   const format = useFormatter();
   const errorMessage = useErrorMessage();
+  const router = useRouter();
   const [tab, setTab] = useState("active");
   const query = (status) => ({ status, partnerId: partner.id, branchId, page: 1, pageSize: 100, sortBy: "title", sortDir: "asc" });
   const { data, isPending } = useOffers(useMemo(() => query(tab), [tab, partner.id, branchId])); // eslint-disable-line react-hooks/exhaustive-deps -- query only reads these
@@ -94,7 +100,12 @@ export function OffersList({ partner, branchId, title }) {
           </thead>
           <tbody>
             {data.items.map((o) => (
-              <tr key={o.id} className="hover:bg-paper/50">
+              <tr
+                key={o.id}
+                // Its page under the partner (or the branch): the way back stays here
+                onClick={(e) => !isControl(e) && router.push(`/partners/${partner.id}${branchId ? `/branches/${branchId}` : ""}/offers/${o.id}`)}
+                className="hover:bg-paper/50 cursor-pointer"
+              >
                 <Td className="font-medium">{o.title}</Td>
                 <Td className="text-[13px]">{o.allBranches ? t("offers.fields.allBranches") : o.branches.map((b) => b.name).join(", ")}</Td>
                 <Td className="text-end whitespace-nowrap tabular-nums">

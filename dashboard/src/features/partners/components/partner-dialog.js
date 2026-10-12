@@ -150,7 +150,7 @@ export function PartnerDialog({ open, partner, onClose, onAdded }) {
       closeLabel={t("common.close")}
       wide
     >
-      <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex max-h-[70vh] flex-col gap-4 overflow-y-auto pe-1">
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex max-h-[70vh] flex-col gap-4 overflow-y-auto pe-1 relative">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t("partners.fields.nameEn")} htmlFor="partner-name-en" error={errors.nameEn?.message}>
             <Input id="partner-name-en" dir="ltr" placeholder="Sushiminto" aria-invalid={!!errors.nameEn} {...register("nameEn")} />

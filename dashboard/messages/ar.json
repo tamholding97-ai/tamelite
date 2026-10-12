@@ -89,7 +89,8 @@
     },
     "breadcrumb": "مسار التنقل",
     "dragToReorder": "اسحب لإعادة الترتيب",
-    "save": "حفظ"
+    "save": "حفظ",
+    "backTo": "العودة إلى {name}"
   },
   "auth": {
     "title": "تسجيل الدخول",
@@ -2007,6 +2008,25 @@
       "valueRequired": "أدخل الخصم لـ {card}",
       "percentInvalid": "{card}: يجب أن يكون الخصم من 0 إلى 100%",
       "priceInvalid": "{card}: يجب أن يكون السعر رقمًا لا يزيد عن السعر الأصلي"
+    },
+    "detail": {
+      "title": "العرض",
+      "notFound": "هذا العرض لم يعد موجودًا.",
+      "branchCount": "{count, plural, =0 {لا فروع} one {فرع واحد} two {فرعان} few {# فروع} many {# فرعًا} other {# فرع}}",
+      "edit": "تعديل",
+      "deactivate": "إيقاف",
+      "activate": "تفعيل",
+      "redemptions": "مرات الاستخدام",
+      "members": "الأعضاء الذين استخدموه",
+      "saved": "ما وفّره الأعضاء",
+      "about": "عن العرض",
+      "whenWhere": "متى وأين",
+      "lastRedeemed": "آخر استخدام",
+      "created": "تاريخ الإضافة",
+      "cardPrices": "السعر لكل نوع بطاقة",
+      "noCardPrices": "لا أنواع بطاقات: لا يمكن لأي عضو استخدامه.",
+      "saving": "التوفير",
+      "pictures": "الصور"
     }
   },
   "partnerApplications": {

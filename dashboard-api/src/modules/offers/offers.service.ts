@@ -12,6 +12,7 @@ import {
   insertOffer,
   listOfferPlaces,
   listOffers,
+  offerUsage,
   offerCounts,
   serverToday,
   updateOffer,
@@ -112,6 +113,14 @@ async function getOffer(id: string, locale: Locale) {
   const row = await findOffer(id);
   if (!row) throw notFound();
   return (await present([row], locale))[0];
+}
+
+/** One offer for its page: everything in the list, plus how much it has been used. */
+export async function offerDetail(id: string, locale: Locale) {
+  if (!isUuid(id)) throw notFound();
+  await deactivateEndedOffers();
+  const [offer, usage] = await Promise.all([getOffer(id, locale), offerUsage(id)]);
+  return { ...offer, usage };
 }
 
 /**

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
-import { AlertCircle, ArrowLeft, Building2, ExternalLink, MapPinned, Pencil, Store } from "lucide-react";
+import { AlertCircle, Building2, ExternalLink, MapPinned, Pencil, Store } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { Button } from "@/components/ui/button";
@@ -28,11 +28,6 @@ export function LocationDetailView({ id }) {
   const [search, setSearch] = useState("");
 
   const crumbs = [{ label: t("nav.items.popularLocations"), href: "/popular-locations" }, { label: location.data?.name ?? t("locations.detail.title") }];
-  const back = (
-    <Button variant="ghost" size="icon" onClick={() => router.push("/popular-locations")} aria-label={t("locations.detail.back")} tooltip={t("locations.detail.back")}>
-      <ArrowLeft className="size-5 rtl:rotate-180" />
-    </Button>
-  );
 
   if (location.isPending)
     return (
@@ -85,7 +80,6 @@ export function LocationDetailView({ id }) {
     <>
       <Breadcrumbs items={crumbs} label={t("common.breadcrumb")} />
       <div className="mb-5 flex flex-wrap items-start gap-3">
-        {back}
         {l.picture?.urls?.medium || l.picture?.urls?.small ? (
           // eslint-disable-next-line @next/next/no-img-element -- uploaded media, already resized
           <img src={l.picture.urls.medium ?? l.picture.urls.small} alt="" className="border-line size-16 rounded-xl border object-cover" />

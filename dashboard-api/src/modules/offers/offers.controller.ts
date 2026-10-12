@@ -1,6 +1,6 @@
 import { created, ok } from "@/lib/response";
 import { parseBody, parseQuery, route } from "@/middleware/route";
-import { addOffer, editOffer, getOffers } from "./offers.service";
+import { addOffer, editOffer, getOffers, offerDetail } from "./offers.service";
 import { createOfferBody, listOffersQuery, updateOfferBody } from "./offers.validation";
 
 const manage = { permission: "offers.manage" };
@@ -24,3 +24,6 @@ export const update = route<{ id: string }>(
 
 // DELETE /api/v1/offers/:id  -> inactive (kept; members who liked it see it as no longer available)
 export const remove = route<{ id: string }>(async ({ params, user, locale }) => ok(await editOffer(params.id, { isActive: false }, user.id, locale)), manage);
+
+// GET /api/v1/offers/:id  -> the offer as in the list, plus usage: { redemptions, members, savings, lastRedeemedAt }
+export const show = route<{ id: string }>(async ({ params, locale }) => ok(await offerDetail(params.id, locale)), manage);

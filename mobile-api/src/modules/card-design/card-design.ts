@@ -25,6 +25,8 @@ import { parseBody, publicRoute, route } from "@/middleware/route";
 
 const CARD_ASPECT = 816 / 514; // the card's shape (85.6 x 54 mm)
 const ASPECT_TOLERANCE = 0.02;
+// The card's rounded corner, as the designs and the dashboard draw it: 4.2% of the width (34.27 on the 816 card)
+const CORNER_RADIUS = 34.27;
 const PRINT_MIN_WIDTH = 1000; // original pixels across the visible part for a sharp print
 const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_PIXELS = 50_000_000;
@@ -232,6 +234,8 @@ async function presentDesign(memberId: string, req: NextRequest, locale: "en" | 
       ? {
           cardType: card!.plan,
           version: template.version,
+          // Round the card's corners by this much (card pixels, scaled like the layout: 4.2% of the width)
+          cornerRadius: CORNER_RADIUS,
           // The sharpest copy (about 1600 px wide) for the card
           frontUrl: art?.card_front?.large ?? defaultFrontUrl,
           backUrl: art?.card_back?.large ?? defaultBackUrl,
