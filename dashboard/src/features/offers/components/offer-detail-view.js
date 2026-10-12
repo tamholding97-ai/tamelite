@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Panel } from "@/components/ui/panel";
 import { Spinner } from "@/components/ui/spinner";
 import { StateMessage } from "@/components/ui/state-message";
@@ -46,6 +47,7 @@ export function OfferDetailView({ offerId, partnerId, branchId }) {
   const { data: offer, isPending, isError, error, refetch } = useOffer(offerId);
   const { data: partner } = usePartner(partnerId);
   const update = useUpdateOffer();
+  const [ask, askDialog] = useConfirm();
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(false);
 
@@ -85,11 +87,12 @@ export function OfferDetailView({ offerId, partnerId, branchId }) {
   const money = (amount) => (amount === null || amount === undefined ? "—" : format.number(amount, { style: "currency", currency: o.currency, maximumFractionDigits: 2 }));
   const day = (v) => format.dateTime(new Date(`${v}T00:00:00`), { dateStyle: "medium" });
   const when = (v) => (v ? format.dateTime(new Date(v), { dateStyle: "medium", timeStyle: "short" }) : "—");
-  const activate = () => {
+  const activate = async () => {
     if (o.isExpired) {
       toast.info(t("offers.endedChangeDate"));
       return setEditing(true);
     }
+    if (!(await ask({ title: t("confirm.offerActivate.title", { name: o.title }), description: t("confirm.offerActivate.description"), confirmLabel: t("confirm.activate") }))) return;
     update.mutate({ id: o.id, isActive: true }, { onSuccess: () => toast.success(t("offers.activated", { name: o.title })), onError: (err) => toast.error(errorMessage(err)) });
   };
   const item = (label, value) => (
@@ -281,6 +284,7 @@ export function OfferDetailView({ offerId, partnerId, branchId }) {
         </Panel>
       )}
 
+      {askDialog}
       <OfferDialog open={editing} offer={editing ? o : null} lockPartner={partnerId ? (partner ?? null) : null} onClose={() => setEditing(false)} />
       <DeactivateOfferDialog offer={confirm ? o : null} atBranchIds={branchId ? [branchId] : undefined} onClose={() => setConfirm(false)} />
     </>

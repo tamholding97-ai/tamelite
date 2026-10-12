@@ -90,7 +90,8 @@
     "breadcrumb": "Breadcrumb",
     "dragToReorder": "Drag to reorder",
     "save": "Save",
-    "backTo": "Back to {name}"
+    "backTo": "Back to {name}",
+    "confirm": "Confirm"
   },
   "auth": {
     "title": "Sign in",
@@ -1072,9 +1073,10 @@
     "emptyInactiveHint": "Card types you deactivate appear here, and can be activated again.",
     "artwork": {
       "title": "Card artwork (default)",
-      "hint": "The card's front and back as members see them when they haven't put their own photo. Card shape (85.6 × 54 mm): at least 1083 × 709 px.",
       "front": "Front",
-      "back": "Back"
+      "back": "Back",
+      "editInDesign": "Edit in Card Design",
+      "none": "No picture yet"
     },
     "orderSaved": "Order saved: the priorities follow it",
     "dragLabel": "Drag {name} to change its priority",
@@ -2550,7 +2552,8 @@
       "notSvg": "Choose an SVG file.",
       "hint": "One SVG for this side, the card's shape (e.g. 856 × 540), with two layers: \"background\" (the artwork) and \"details\" (logo, \"MEMBERSHIP CARD\", \"VALID THRU\", the card type badge). Saving makes the artwork and the overlay from them; without a \"details\" layer the side has no overlay.",
       "memberDetails": "Leave out the member's name, card number and expiry: the app draws them in the places set in the other tabs.",
-      "outlines": "Convert texts to outlines and embed pictures in the file before exporting."
+      "outlines": "Convert texts to outlines and embed pictures in the file before exporting.",
+      "helpTitle": "How to prepare the SVG"
     },
     "photoWindow": {
       "title": "Member's own photo",
@@ -2570,6 +2573,88 @@
       "expiry": "Expiry",
       "qr": "QR code",
       "photoWindow": "Member photo"
+    },
+    "confirmSave": {
+      "title": "Save the card design for {name}?",
+      "description": "Every member with this card sees the new design in the app."
+    }
+  },
+  "confirm": {
+    "activate": "Activate",
+    "deactivate": "Deactivate",
+    "settings": {
+      "title": "Save the settings?",
+      "description": "These settings apply to the whole dashboard and app."
+    },
+    "permissions": {
+      "title": "Save the permissions?",
+      "description": "Admins with these roles get or lose access straight away."
+    },
+    "redemptionRule": {
+      "title": "Save the rule for {name}?",
+      "description": "Members on this card can use an offer again after: {rule}."
+    },
+    "cardTypeAdd": {
+      "title": "Add the card type {name}?",
+      "description": "It's added with these prices and periods."
+    },
+    "cardTypeEdit": {
+      "title": "Save the changes to {name}?",
+      "description": "Prices and periods change for new purchases and renewals in the app."
+    },
+    "cardTypeActivate": {
+      "title": "Activate {name}?",
+      "description": "Members can choose this card in the app again."
+    },
+    "periodAdd": {
+      "title": "Add the period {name}?",
+      "description": "It can be offered on card types right away."
+    },
+    "periodEdit": {
+      "title": "Save the changes to {name}?",
+      "description": "Card types offering this period use the new length."
+    },
+    "periodActivate": {
+      "title": "Activate {name}?",
+      "description": "It can be offered on card types again."
+    },
+    "adminSuspend": {
+      "title": "Suspend {name}?",
+      "description": "They're signed out and can't sign in until reactivated.",
+      "button": "Suspend"
+    },
+    "adminReactivate": {
+      "title": "Reactivate {name}?",
+      "description": "They can sign in to the dashboard again.",
+      "button": "Reactivate"
+    },
+    "branchDeactivate": {
+      "title": "Deactivate the branch {name}?",
+      "description": "It's hidden in the app, with the offers only valid there."
+    },
+    "branchActivate": {
+      "title": "Activate the branch {name}?",
+      "description": "It's shown in the app again with its offers."
+    },
+    "staffDeactivate": {
+      "title": "Deactivate {name}?",
+      "description": "They're signed out of the partner app and can't scan QR codes."
+    },
+    "staffActivate": {
+      "title": "Activate {name}?",
+      "description": "They can sign in to the partner app and scan QR codes again."
+    },
+    "partnerActivate": {
+      "title": "Activate {name}?",
+      "description": "The partner and its offers are shown in the app."
+    },
+    "offerActivate": {
+      "title": "Activate {name}?",
+      "description": "The offer is shown in the app to the card types it's for."
+    },
+    "categoryActivate": {
+      "title": "Activate {name}?",
+      "description": "The category and its offers are shown in the app."
     }
   }
 }

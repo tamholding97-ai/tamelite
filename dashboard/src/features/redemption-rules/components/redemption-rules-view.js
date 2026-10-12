@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Input, Select } from "@/components/ui/input";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { Spinner } from "@/components/ui/spinner";
@@ -74,15 +75,20 @@ function RuleRow({ rule }) {
   const format = useFormatter();
   const errorMessage = useErrorMessage();
   const update = useUpdateRedemptionRule();
+  const tq = useTranslations("confirm");
+  const [confirm, confirmDialog] = useConfirm();
   const [amount, setAmount] = useState(String(rule.amount));
   const [unit, setUnit] = useState(rule.unit);
   const changed = amount !== String(rule.amount) || unit !== rule.unit;
   const valid = /^\d{1,3}$/.test(amount) && Number(amount) <= 365;
-  const save = () =>
+  const save = async () => {
+    const blockText = Number(amount) === 0 ? t("noBlock") : `${amount} ${t(`units.${unit}`, { count: Number(amount) })}`;
+    if (!(await confirm({ title: tq("redemptionRule.title", { name: rule.cardType.name }), description: tq("redemptionRule.description", { rule: blockText }), confirmLabel: t("save") }))) return;
     update.mutate(
       { key: rule.cardType.key, amount: Number(amount), unit },
       { onSuccess: () => toast.success(t("saved", { name: rule.cardType.name })), onError: (err) => toast.error(errorMessage(err)) },
     );
+  };
   return (
     <tr>
       <Td>
@@ -120,6 +126,7 @@ function RuleRow({ rule }) {
         <Button size="sm" onClick={save} disabled={!changed || !valid} loading={update.isPending}>
           {t("save")}
         </Button>
+        {confirmDialog}
       </Td>
     </tr>
   );

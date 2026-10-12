@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Dialog } from "@/components/ui/dialog";
 import { Panel } from "@/components/ui/panel";
 import { DragHandle, useRowDrag } from "@/components/ui/row-drag";
@@ -48,6 +49,7 @@ export function CardTypesView() {
   } = useCardTypes({ includeInactive: true });
   const deactivate = useDeactivateCardType();
   const update = useUpdateCardType();
+  const [confirm, confirmDialog] = useConfirm();
   const reorder = useReorderCardTypes();
 
   const [tab, setTab] = useState("active"); // active | inactive
@@ -66,7 +68,10 @@ export function CardTypesView() {
       },
       onError: (err) => toast.error(errorMessage(err)),
     });
-  const activate = (type) =>
+  const activate = async (type) => {
+    if (await confirm({ title: t("confirm.cardTypeActivate.title", { name: type.name }), description: t("confirm.cardTypeActivate.description"), confirmLabel: t("confirm.activate") })) activateNow(type);
+  };
+  const activateNow = (type) =>
     update.mutate(
       { id: type.id, isActive: true },
       {
@@ -129,6 +134,7 @@ export function CardTypesView() {
 
   return (
     <>
+      {confirmDialog}
       <PageHeader
         title={t("cardTypes.title")}
         description={t("cardTypes.description")}

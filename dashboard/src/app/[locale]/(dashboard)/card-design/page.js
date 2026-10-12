@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { RequirePermission } from "@/features/auth/components/require-permission";
 import { CardDesignView } from "@/features/card-design/components/card-design-view";
@@ -13,7 +14,10 @@ export default async function Page({ params }) {
   setRequestLocale(locale);
   return (
     <RequirePermission permission="cardTypes.manage">
-      <CardDesignView />
+      {/* Reads ?type= from the address */}
+      <Suspense>
+        <CardDesignView />
+      </Suspense>
     </RequirePermission>
   );
 }

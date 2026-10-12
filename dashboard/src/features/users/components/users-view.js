@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Input, Select } from "@/components/ui/input";
 import { Pagination, usePagination } from "@/components/ui/pagination";
 import { Panel } from "@/components/ui/panel";
@@ -56,6 +57,7 @@ export function UsersView() {
     status,
   });
   const updateUser = useUpdateUser();
+  const [confirm, confirmDialog] = useConfirm();
   const resendInvite = useResendInvite();
 
   const reinvite = (user) =>
@@ -69,8 +71,10 @@ export function UsersView() {
     setPage(1);
   };
 
-  const toggleSuspend = (user) => {
+  const toggleSuspend = async (user) => {
     const nextStatus = user.status === "suspended" ? "active" : "suspended";
+    const key = nextStatus === "suspended" ? "adminSuspend" : "adminReactivate";
+    if (!(await confirm({ title: t(`confirm.${key}.title`, { name: user.name }), description: t(`confirm.${key}.description`), confirmLabel: t(`confirm.${key}.button`) }))) return;
     updateUser.mutate(
       { id: user.id, status: nextStatus },
       {
@@ -84,6 +88,7 @@ export function UsersView() {
 
   return (
     <>
+      {confirmDialog}
       <PageHeader
         title={t("users.title")}
         description={t("users.description")}

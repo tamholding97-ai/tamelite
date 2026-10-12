@@ -6,6 +6,7 @@ import { AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Panel } from "@/components/ui/panel";
 import { Spinner } from "@/components/ui/spinner";
 import { StateMessage } from "@/components/ui/state-message";
@@ -21,6 +22,7 @@ export function PermissionsView() {
   const canManage = can("roles.manage");
   const { data, isPending, isError, error, refetch } = usePermissions();
   const save = useSavePermissions();
+  const [confirm, confirmDialog] = useConfirm();
   const [draft, setDraft] = useState(null); // null = no unsaved changes
 
   const matrix = draft ?? data?.matrix;
@@ -37,7 +39,8 @@ export function PermissionsView() {
     setDraft({ ...matrix, [roleId]: next });
   };
 
-  const onSave = () =>
+  const onSave = async () => {
+    if (!(await confirm({ title: t("confirm.permissions.title"), description: t("confirm.permissions.description"), confirmLabel: t("common.saveChanges") }))) return;
     save.mutate(draft, {
       onSuccess: () => {
         setDraft(null);
@@ -47,9 +50,11 @@ export function PermissionsView() {
       },
       onError: (err) => toast.error(errorMessage(err)),
     });
+  };
 
   return (
     <>
+      {confirmDialog}
       <PageHeader
         title={t("permissions.title")}
         description={canManage ? t("permissions.description") : t("permissions.readOnly")}

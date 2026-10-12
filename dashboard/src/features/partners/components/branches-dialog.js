@@ -6,6 +6,7 @@ import { AlertTriangle, ExternalLink, MapPin, MapPinOff, Pencil, Plus, PowerOff,
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Dialog } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { useErrorMessage } from "@/hooks/use-error-message";
@@ -19,10 +20,12 @@ export function BranchesDialog({ partner, onClose }) {
   const { data: branches, isPending } = useBranches(partner?.id);
   const update = useUpdateBranch();
   const deactivate = useDeactivateBranch();
+  const [confirm, confirmDialog] = useConfirm();
   const [editing, setEditing] = useState(undefined); // undefined = closed, null = new, object = edit
 
   if (!partner) return null;
-  const toggle = (branch) => {
+  const toggle = async (branch) => {
+    if (!(await confirm({ title: t(branch.isActive ? "confirm.branchDeactivate.title" : "confirm.branchActivate.title", { name: branch.name }), description: t(branch.isActive ? "confirm.branchDeactivate.description" : "confirm.branchActivate.description"), confirmLabel: t(branch.isActive ? "confirm.deactivate" : "confirm.activate") }))) return;
     const done = {
       onSuccess: () => toast.success(t(branch.isActive ? "partners.branches.deactivated" : "partners.branches.activated", { name: branch.name })),
       onError: (err) => toast.error(errorMessage(err)),
@@ -33,6 +36,7 @@ export function BranchesDialog({ partner, onClose }) {
 
   return (
     <>
+      {confirmDialog}
       <Dialog
         open={editing === undefined}
         onClose={onClose}

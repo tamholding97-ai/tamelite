@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { AlertCircle, FileCode2, RotateCcw, Undo2, WalletCards } from "lucide-react";
+import { AlertCircle, ChevronDown, FileCode2, RotateCcw, Undo2, WalletCards } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { ImagePicker } from "@/components/ui/image-picker";
@@ -80,7 +82,8 @@ export function CardDesignView() {
   const tc = useTranslations("common");
   const errorMessage = useErrorMessage();
   const { data, isPending, isError, error, refetch } = useCardTemplates();
-  const [selected, setSelected] = useState(null);
+  // ?type=vip (e.g. from Card Types) opens that card type
+  const [selected, setSelected] = useState(useSearchParams().get("type"));
   const items = data?.items ?? [];
   const template = items.find((i) => i.cardType.key === selected) ?? items[0];
 
@@ -150,6 +153,7 @@ function TemplateEditor({ template }) {
   const errorMessage = useErrorMessage();
   const update = useUpdateCardTemplate();
   const reset = useResetCardTemplate();
+  const [confirm, confirmDialog] = useConfirm();
   const [form, setForm] = useState(template.layout);
   const [front, setFront] = useState({});
   const [back, setBack] = useState({});
@@ -182,6 +186,7 @@ function TemplateEditor({ template }) {
 
   const save = async () => {
     if (!layout) return;
+    if (!(await confirm({ title: t("confirmSave.title", { name: cardType.name }), description: t("confirmSave.description"), confirmLabel: t("save") }))) return;
     setSaving(true);
     try {
       const sides = [
@@ -285,7 +290,7 @@ function TemplateEditor({ template }) {
         </Panel>
 
         <Panel className="overflow-hidden">
-          <div role="tablist" aria-label={t("parts.label")} className="border-line flex gap-1 overflow-x-auto border-b px-3 pt-3">
+          <div role="tablist" aria-label={t("parts.label")} className="border-line scrollbar-none flex gap-1 overflow-x-auto border-b px-3 pt-3">
             {tabs.map((key) => (
               <button
                 key={key}
@@ -315,11 +320,7 @@ function TemplateEditor({ template }) {
                   previewUrl={pictures.urls[2]}
                   onChange={pictures.svg[1]}
                 />
-                <div className="text-muted bg-paper/70 flex flex-col gap-1 rounded-lg px-3 py-2 text-[13px]">
-                  <p>{t("svg.hint")}</p>
-                  <p>{t("svg.memberDetails")}</p>
-                  <p>{t("svg.outlines")}</p>
-                </div>
+                <SvgHelp />
               </div>
             )}
 
@@ -409,6 +410,7 @@ function TemplateEditor({ template }) {
         </Panel>
       </div>
 
+      {confirmDialog}
       <Dialog open={confirmReset} onClose={() => setConfirmReset(false)} title={t("resetDialog.title", { name: cardType.name })} description={t("resetDialog.description")} closeLabel={tc("cancel")}>
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={() => setConfirmReset(false)}>
@@ -458,6 +460,34 @@ function PictureMode({ value, onChange, side }) {
         value={value}
         onChange={(v) => v !== value && onChange(v)}
       />
+    </div>
+  );
+}
+
+/** How to prepare the SVG: folded away, opened with the arrow. */
+function SvgHelp() {
+  const t = useTranslations("cardDesign");
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="bg-paper/70 rounded-lg text-[13px]">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-controls={id}
+        className="text-ink hover:text-brand flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 font-medium"
+      >
+        {t("svg.helpTitle")}
+        <ChevronDown className={cn("size-4 shrink-0 transition-transform", open && "rotate-180")} aria-hidden />
+      </button>
+      {open && (
+        <div id={id} className="text-muted flex flex-col gap-1 px-3 pb-2">
+          <p>{t("svg.hint")}</p>
+          <p>{t("svg.memberDetails")}</p>
+          <p>{t("svg.outlines")}</p>
+        </div>
+      )}
     </div>
   );
 }

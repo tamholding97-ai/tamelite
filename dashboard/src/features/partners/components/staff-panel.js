@@ -6,6 +6,7 @@ import { KeyRound, Pencil, Plus, PowerOff, RotateCcw, ScanLine } from "lucide-re
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input, Select } from "@/components/ui/input";
@@ -25,8 +26,14 @@ export function StaffPanel({ partner }) {
   const { data, isPending } = usePartnerStaff(partner.id);
   const update = useUpdateStaff();
   const [editing, setEditing] = useState(undefined); // undefined closed, null new, object edit
+  const tq = useTranslations("confirm");
+  const [confirm, confirmDialog] = useConfirm();
   const items = data?.items ?? [];
-  const toggle = (s) =>
+  const toggle = async (s) => {
+    const key = s.isActive ? "staffDeactivate" : "staffActivate";
+    if (await confirm({ title: tq(`${key}.title`, { name: s.name }), description: tq(`${key}.description`), confirmLabel: tq(s.isActive ? "deactivate" : "activate") })) toggleNow(s);
+  };
+  const toggleNow = (s) =>
     update.mutate(
       { partnerId: partner.id, id: s.id, isActive: !s.isActive },
       { onSuccess: () => toast.success(t(s.isActive ? "deactivated" : "activated", { name: s.name })), onError: (err) => toast.error(errorMessage(err)) },
@@ -34,6 +41,7 @@ export function StaffPanel({ partner }) {
 
   return (
     <Panel className="mt-5">
+      {confirmDialog}
       <PanelHeader
         title={t("title")}
         description={t("description")}

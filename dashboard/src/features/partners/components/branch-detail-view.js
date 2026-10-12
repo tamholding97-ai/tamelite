@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Panel } from "@/components/ui/panel";
 import { Spinner } from "@/components/ui/spinner";
 import { StateMessage } from "@/components/ui/state-message";
@@ -25,6 +26,7 @@ export function BranchDetailView({ partnerId, branchId }) {
   const { data: partner, isPending, isError, error, refetch } = usePartner(partnerId);
   const update = useUpdateBranch();
   const deactivate = useDeactivateBranch();
+  const [confirm, confirmDialog] = useConfirm();
   const [editing, setEditing] = useState(false);
 
   const branch = partner?.branches.find((b) => b.id === branchId);
@@ -66,7 +68,8 @@ export function BranchDetailView({ partnerId, branchId }) {
     );
   }
 
-  const toggle = () => {
+  const toggle = async () => {
+    if (!(await confirm({ title: t(branch.isActive ? "confirm.branchDeactivate.title" : "confirm.branchActivate.title", { name: branch.name }), description: t(branch.isActive ? "confirm.branchDeactivate.description" : "confirm.branchActivate.description"), confirmLabel: t(branch.isActive ? "confirm.deactivate" : "confirm.activate") }))) return;
     const done = {
       onSuccess: () => toast.success(t(branch.isActive ? "partners.branches.deactivated" : "partners.branches.activated", { name: branch.name })),
       onError: (err) => toast.error(errorMessage(err)),
@@ -80,6 +83,7 @@ export function BranchDetailView({ partnerId, branchId }) {
   return (
     <>
       <Breadcrumbs items={crumbs} label={t("common.breadcrumb")} />
+      {confirmDialog}
 
       <Panel className="mb-5">
         <div className="grid gap-5 p-5 lg:grid-cols-[1fr_minmax(0,26rem)]">
