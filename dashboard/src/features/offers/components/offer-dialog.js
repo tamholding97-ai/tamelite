@@ -249,7 +249,7 @@ export function OfferDialog({ open, offer, defaults, lockPartner = null, onClose
       closeLabel={t("common.close")}
       wide
     >
-      <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex max-h-[72vh] flex-col gap-4 overflow-y-auto pe-1">
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex max-h-[72vh] flex-col gap-4 overflow-y-auto pe-1 relative">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field
             label={t("offers.fields.partner")}

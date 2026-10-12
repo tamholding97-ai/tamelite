@@ -94,6 +94,22 @@ export function findOffer(id: string, q: Queryable = db) {
   return queryOne<OfferRow>(`${SELECT} WHERE o.id = $1`, [id], q);
 }
 
+/** How an offer has been used: redemptions (redeemed ones), members, what they saved, the last one. */
+export async function offerUsage(id: string) {
+  const row = await queryOne<{ redemptions: number; members: number; savings: string; last_at: Date | null }>(
+    `SELECT count(*)::int AS redemptions, count(DISTINCT member_id)::int AS members, COALESCE(sum(savings), 0)::text AS savings,
+            max(redeemed_at) AS last_at
+     FROM offer_redemptions WHERE offer_id = $1 AND status = 'redeemed'`,
+    [id],
+  );
+  return {
+    redemptions: row?.redemptions ?? 0,
+    members: row?.members ?? 0,
+    savings: Number(row?.savings ?? 0),
+    lastRedeemedAt: row?.last_at?.toISOString() ?? null,
+  };
+}
+
 export function findPartnerState(id: string) {
   return queryOne<{ active: boolean; inactive_reason: string | null; category_id: string | null }>(
     `SELECT status = 'active' AS active, inactive_reason, category_id FROM partners WHERE id = $1`,

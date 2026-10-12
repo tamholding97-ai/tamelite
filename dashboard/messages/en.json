@@ -89,7 +89,8 @@
     },
     "breadcrumb": "Breadcrumb",
     "dragToReorder": "Drag to reorder",
-    "save": "Save"
+    "save": "Save",
+    "backTo": "Back to {name}"
   },
   "auth": {
     "title": "Sign in",
@@ -2007,6 +2008,25 @@
       "valueRequired": "Give the discount for {card}",
       "percentInvalid": "{card}: the discount must be from 0 to 100%",
       "priceInvalid": "{card}: the price must be a number, at most the original price"
+    },
+    "detail": {
+      "title": "Offer",
+      "notFound": "This offer doesn't exist anymore.",
+      "branchCount": "{count, plural, =0 {no branches} one {# branch} other {# branches}}",
+      "edit": "Edit",
+      "deactivate": "Deactivate",
+      "activate": "Activate",
+      "redemptions": "Redemptions",
+      "members": "Members who used it",
+      "saved": "Members saved",
+      "about": "About the offer",
+      "whenWhere": "When and where",
+      "lastRedeemed": "Last redeemed",
+      "created": "Added",
+      "cardPrices": "Price per card type",
+      "noCardPrices": "No card types: no member can use it.",
+      "saving": "Saving",
+      "pictures": "Pictures"
     }
   },
   "partnerApplications": {

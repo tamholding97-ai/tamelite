@@ -207,7 +207,7 @@ export function CardTypeDialog({ open, cardType, onClose }) {
       closeLabel={t("common.close")}
       wide
     >
-      <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex max-h-[70vh] flex-col gap-4 overflow-y-auto pe-1">
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex max-h-[70vh] flex-col gap-4 overflow-y-auto pe-1 relative">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t("cardTypes.fields.nameEn")} htmlFor="ct-name-en" error={errors.nameEn?.message}>
             <Input id="ct-name-en" dir="ltr" aria-invalid={!!errors.nameEn} {...register("nameEn")} />

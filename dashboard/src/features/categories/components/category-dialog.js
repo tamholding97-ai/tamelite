@@ -234,7 +234,7 @@ export function CategoryDialog({ open, mode = "sub", category, parentId, data, o
       closeLabel={t("common.close")}
       wide
     >
-      <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex max-h-[70vh] flex-col gap-4 overflow-y-auto pe-1">
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex max-h-[70vh] flex-col gap-4 overflow-y-auto pe-1 relative">
         {mode === "sub" && (
           <Field label={t("categories.fields.parent")} htmlFor="cat-parent" error={errors.parentId?.message} hint={t("categories.fields.parentSubHint")}>
             <Select id="cat-parent" aria-invalid={!!errors.parentId} {...register("parentId")}>

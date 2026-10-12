@@ -70,7 +70,7 @@ export function ErrorLogDialog({ id, onClose }) {
       ) : isError ? (
         <p className="text-danger text-sm">{errorMessage(error)}</p>
       ) : (
-        <div className="flex max-h-[70vh] flex-col gap-3 overflow-y-auto pe-1">
+        <div className="relative flex max-h-[70vh] flex-col gap-3 overflow-y-auto pe-1">
           <div className="flex flex-wrap items-center gap-2">
             <SeverityBadge severity={log.severity} />
             <span className="font-mono text-sm font-semibold" dir="ltr">

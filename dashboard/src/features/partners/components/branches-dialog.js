@@ -41,7 +41,7 @@ export function BranchesDialog({ partner, onClose }) {
         closeLabel={t("common.close")}
         wide
       >
-        <div className="flex max-h-[65vh] flex-col gap-3 overflow-y-auto pe-1">
+        <div className="relative flex max-h-[65vh] flex-col gap-3 overflow-y-auto pe-1">
           {isPending ? (
             <div className="grid h-24 place-items-center">
               <Spinner label={t("common.loading")} />

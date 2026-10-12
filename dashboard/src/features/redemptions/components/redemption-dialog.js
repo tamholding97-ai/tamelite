@@ -31,9 +31,9 @@ export function RedemptionDialog({ redemption, onClose }) {
   const money = (v) => (v === null ? "—" : `${r.currency} ${format.number(v, { maximumFractionDigits: 2 })}`);
 
   const row = (label, value, ltr = false) => (
-    <div className="grid grid-cols-[11rem_1fr] gap-3 py-1.5 text-sm">
+    <div className="grid grid-cols-1 gap-x-3 gap-y-0.5 py-1.5 text-sm sm:grid-cols-[11rem_minmax(0,1fr)]">
       <dt className="text-muted">{label}</dt>
-      <dd className="text-ink break-words" dir={ltr ? "ltr" : undefined}>
+      <dd className="text-ink min-w-0 [overflow-wrap:anywhere]" dir={ltr ? "ltr" : undefined}>
         {value === null || value === undefined || value === "" ? "—" : value}
       </dd>
     </div>

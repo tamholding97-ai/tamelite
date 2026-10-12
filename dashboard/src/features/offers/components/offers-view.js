@@ -20,6 +20,7 @@ import { StateMessage } from "@/components/ui/state-message";
 import { StatusTabs } from "@/components/ui/status-tabs";
 import { Table, Td, Th } from "@/components/ui/table";
 import { useErrorMessage } from "@/hooks/use-error-message";
+import { useRouter } from "@/i18n/navigation";
 import { useCategories } from "@/features/categories/hooks/use-categories";
 import { usePartnerOptions } from "@/features/partners/hooks/use-partners";
 import { useOffers, useUpdateOffer } from "../hooks/use-offers";
@@ -38,6 +39,8 @@ export function OfferState({ offer }) {
 }
 
 const NO_FILTERS = { search: "", partnerId: "", categoryId: "" };
+// A click on a row opens the offer, unless it was on a button / link in it
+const isControl = (e) => Boolean(e.target.closest("button, a, input, select, [role=dialog]"));
 
 /**
  * Offers & Discounts: every offer with its partner, category, prices and dates. Active / inactive
@@ -47,6 +50,7 @@ export function OffersView() {
   const t = useTranslations();
   const format = useFormatter();
   const errorMessage = useErrorMessage();
+  const router = useRouter();
   const params = useSearchParams();
   const [tab, setTab] = useState("active");
   const [sort, setSort] = useState({ by: "createdAt", dir: "desc" });
@@ -203,7 +207,11 @@ export function OffersView() {
               </thead>
               <tbody>
                 {data.items.map((offer) => (
-                  <tr key={offer.id} className="hover:bg-paper/50">
+                  <tr
+                    key={offer.id}
+                    onClick={(e) => !isControl(e) && router.push(`/offers/${offer.id}`)}
+                    className="hover:bg-paper/50 cursor-pointer"
+                  >
                     <Td>
                       <div className="flex items-center gap-3">
                         <span className="bg-paper grid h-12 w-20 shrink-0 place-items-center overflow-hidden rounded-lg">

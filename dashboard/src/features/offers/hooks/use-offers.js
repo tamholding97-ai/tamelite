@@ -9,6 +9,12 @@ export function useOffers(query) {
   return useQuery({ queryKey: ["offers", locale, query], queryFn: () => offersService.list(query), placeholderData: keepPreviousData });
 }
 
+// Under "offers", so saving an offer reloads it too
+export function useOffer(id) {
+  const locale = useLocale();
+  return useQuery({ queryKey: ["offers", locale, "detail", id], queryFn: () => offersService.get(id), enabled: Boolean(id) });
+}
+
 function useOfferMutation(mutationFn) {
   const queryClient = useQueryClient();
   return useMutation({

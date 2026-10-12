@@ -152,7 +152,7 @@ export function BranchDialog({ open, partner, branch, onClose }) {
       closeLabel={t("common.close")}
       wide
     >
-      <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex max-h-[76vh] flex-col gap-4 overflow-y-auto pe-1">
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex max-h-[76vh] flex-col gap-4 overflow-y-auto pe-1 relative">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t("partners.branches.nameEn")} htmlFor="branch-name-en" error={errors.nameEn?.message}>
             <Input id="branch-name-en" dir="ltr" placeholder="Porto Arabia" aria-invalid={!!errors.nameEn} {...register("nameEn")} />

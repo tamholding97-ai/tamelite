@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useFormatter, useNow, useTranslations } from "next-intl";
-import { AlertCircle, ArrowLeft, CreditCard, Download, Heart, History, IdCard, Receipt, Smartphone, UserRound } from "lucide-react";
+import { AlertCircle, CreditCard, Download, Heart, History, IdCard, Receipt, Smartphone, UserRound } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
@@ -53,11 +53,6 @@ export function MemberDetailView({ id }) {
   const [tab, setTab] = useState("redemptions");
   const [downloading, setDownloading] = useState(false);
 
-  const back = (
-    <Button variant="ghost" size="icon" onClick={() => router.push("/members")} aria-label={t("members.detail.back")} tooltip={t("members.detail.back")}>
-      <ArrowLeft className="size-5 rtl:rotate-180" />
-    </Button>
-  );
   const crumbs = [{ label: t("nav.items.members"), href: "/members" }, { label: data?.member.name ?? t("members.detail.title") }];
 
   if (isPending)
@@ -101,7 +96,6 @@ export function MemberDetailView({ id }) {
     <>
       <Breadcrumbs items={crumbs} label={t("common.breadcrumb")} />
       <div className="mb-5 flex items-start gap-3">
-        {back}
         <Avatar name={member.name} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
