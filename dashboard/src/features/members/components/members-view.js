@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
-import { AlertCircle, CalendarPlus, KeyRound, Pencil, QrCode, ShieldCheck, ShieldOff, Smartphone, ToggleRight, UserPlus, Users } from "lucide-react";
+import { AlertCircle, CalendarPlus, Download, KeyRound, Pencil, QrCode, ShieldCheck, ShieldOff, Smartphone, ToggleRight, UserPlus, Users } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -25,6 +25,7 @@ import { CardTypeBadge } from "@/features/card-requests/components/card-badges";
 import { useCardTypes } from "@/features/card-types/hooks/use-card-types";
 import { useMembers } from "../hooks/use-members";
 import { MemberDialog } from "./member-dialog";
+import { CardDownloadDialog } from "./card-download-dialog";
 import { MemberQrDialog } from "./member-qr-dialog";
 import { LastActiveCell, TimeOnAppCell } from "./activity-cells";
 import { EndDateCell, MembershipCell } from "./membership-cell";
@@ -59,6 +60,7 @@ export function MembersView() {
   const [editing, setEditing] = useState(null);
   const [renewing, setRenewing] = useState(null);
   const [qrMember, setQrMember] = useState(null);
+  const [downloadMember, setDownloadMember] = useState(null);
   const [statusMember, setStatusMember] = useState(null); // member whose status is being changed
   const [twoFactorMember, setTwoFactorMember] = useState(null); // member whose 2FA is being turned off
   const { page, setPage, pageSize, setPageSize, resetPage } = usePagination("members");
@@ -283,6 +285,7 @@ export function MembersView() {
                             onEdit={() => setEditing(member)}
                             onRenew={() => setRenewing(member)}
                             onQr={() => setQrMember(member)}
+                            onDownload={() => setDownloadMember(member)}
                             onStatus={() => setStatusMember(member)}
                             onTwoFactorOff={() => setTwoFactorMember(member)}
                           />
@@ -306,6 +309,7 @@ export function MembersView() {
           <MemberStatusDialog member={statusMember} onClose={() => setStatusMember(null)} />
           <TwoFactorOffDialog member={twoFactorMember} onClose={() => setTwoFactorMember(null)} />
           <MemberQrDialog member={qrMember} canManage={canManage} onClose={() => setQrMember(null)} />
+          <CardDownloadDialog member={downloadMember} onClose={() => setDownloadMember(null)} />
         </>
       )}
     </>
@@ -316,7 +320,7 @@ export function MembersView() {
  * Edit, Renew and Change status (active / suspended / deactivated).
  * Expired: Renew brings them back. Deactivated: only Change status (to reactivate).
  */
-function MemberActions({ member, freeCard, onEdit, onRenew, onQr, onStatus, onTwoFactorOff }) {
+function MemberActions({ member, freeCard, onEdit, onRenew, onQr, onDownload, onStatus, onTwoFactorOff }) {
   const t = useTranslations("members.actions");
   const icon = "size-4";
 
@@ -338,6 +342,12 @@ function MemberActions({ member, freeCard, onEdit, onRenew, onQr, onStatus, onTw
       <Button variant="ghost" size="icon" onClick={onQr} aria-label={t("qrLabel", { name: member.name })} tooltip={t("qr")}>
         <QrCode className={icon} />
       </Button>
+      {/* Only a paid card is a physical card to download */}
+      {member.cardType && !freeCard && (
+        <Button variant="ghost" size="icon" onClick={onDownload} aria-label={t("downloadCardLabel", { name: member.name })} tooltip={t("downloadCard")}>
+          <Download className={icon} />
+        </Button>
+      )}
       {canRenew && (
         <Button
           variant="ghost"

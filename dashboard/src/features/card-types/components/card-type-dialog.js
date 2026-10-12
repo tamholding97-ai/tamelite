@@ -17,6 +17,7 @@ import { savePicture } from "@/services/attachments.service";
 import { useErrorMessage } from "@/hooks/use-error-message";
 import { cn } from "@/lib/cn";
 import { usePeriods } from "@/features/periods/hooks/use-periods";
+import { CARD_ROUNDED } from "@/features/card-design/components/card-preview";
 import { useCreateCardType, useUpdateCardType } from "../hooks/use-card-types";
 import { EmojiPicker } from "./emoji-picker";
 import { CARD_COLORS, PLAN_ICONS, discounted } from "./plan-style";
@@ -290,8 +291,8 @@ export function CardTypeDialog({ open, cardType, onClose }) {
           <legend className="text-ink mb-1 text-sm font-medium">{t("cardTypes.artwork.title")}</legend>
           <p className="text-muted text-[13px]">{t("cardTypes.artwork.hint")}</p>
           <div className="flex flex-wrap gap-4">
-            <ImagePicker label={t("cardTypes.artwork.front")} current={cardType?.frontImage} value={front} onChange={setFront} aspect="aspect-[1.586/1]" width="w-64" />
-            <ImagePicker label={t("cardTypes.artwork.back")} current={cardType?.backImage} value={back} onChange={setBack} aspect="aspect-[1.586/1]" width="w-64" />
+            <ImagePicker label={t("cardTypes.artwork.front")} current={cardType?.frontImage} value={front} onChange={setFront} aspect="aspect-[1.586/1]" width="w-64" boxClassName={CARD_ROUNDED} />
+            <ImagePicker label={t("cardTypes.artwork.back")} current={cardType?.backImage} value={back} onChange={setBack} aspect="aspect-[1.586/1]" width="w-64" boxClassName={CARD_ROUNDED} />
           </div>
         </fieldset>
 

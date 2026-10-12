@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Repeat2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CARD_ROUNDED } from "./card-preview";
 
 // The card as a 3D object: the front and the back are the two faces of one card. Drag it to spin it
 // (it settles on the nearest side), it leans towards the pointer, and "Flip" turns it over. With
@@ -76,11 +77,11 @@ export function Card3D({ front, back, label, flipLabel, hint }) {
     e.preventDefault();
   };
 
-  const face = "absolute inset-0 overflow-hidden rounded-2xl [backface-visibility:hidden] [-webkit-backface-visibility:hidden]";
+  const face = `absolute inset-0 overflow-hidden ${CARD_ROUNDED} [backface-visibility:hidden] [-webkit-backface-visibility:hidden]`;
   const shine = glare && (
     <span
       aria-hidden
-      className="pointer-events-none absolute inset-0 rounded-2xl mix-blend-soft-light"
+      className={`pointer-events-none absolute inset-0 mix-blend-soft-light ${CARD_ROUNDED}`}
       style={{ background: `radial-gradient(circle at ${glare.x}% ${glare.y}%, rgba(255,255,255,0.55), rgba(255,255,255,0) 55%)` }}
     />
   );
@@ -99,7 +100,7 @@ export function Card3D({ front, back, label, flipLabel, hint }) {
           onPointerCancel={onPointerUp}
           onPointerLeave={onLeave}
           onKeyDown={onKeyDown}
-          className="relative aspect-[816/514] w-full cursor-grab touch-pan-y outline-none select-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand)] focus-visible:ring-offset-4 active:cursor-grabbing rounded-2xl"
+          className={`relative aspect-[816/514] w-full cursor-grab touch-pan-y outline-none select-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand)] focus-visible:ring-offset-4 active:cursor-grabbing ${CARD_ROUNDED}`}
           style={{
             transformStyle: "preserve-3d",
             transform: `rotateX(${rotateX}deg) rotateY(${rotateY}deg)`,

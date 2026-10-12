@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
 import { Card3D } from "@/features/card-design/components/card-3d";
-import { CARD_HEIGHT, CARD_WIDTH, CardFace, DEFAULT_LAYOUT } from "@/features/card-design/components/card-preview";
+import { CARD_HEIGHT, CARD_ROUNDED, CARD_WIDTH, CardFace, DEFAULT_LAYOUT } from "@/features/card-design/components/card-preview";
 import { useMemberCard } from "../hooks/use-members";
 import { useMemberQr } from "../hooks/use-member-qr";
 
@@ -20,7 +20,7 @@ export function MemberCard3D({ memberId }) {
 
   if (card.isPending)
     return (
-      <div className="bg-paper grid w-full place-items-center rounded-2xl" style={{ aspectRatio: `${CARD_WIDTH} / ${CARD_HEIGHT}` }}>
+      <div className={`bg-paper grid w-full place-items-center ${CARD_ROUNDED}`} style={{ aspectRatio: `${CARD_WIDTH} / ${CARD_HEIGHT}` }}>
         <Spinner label={t("loading")} />
       </div>
     );

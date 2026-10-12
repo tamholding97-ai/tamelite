@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
-import { AlertCircle, RotateCcw, WalletCards } from "lucide-react";
+import { AlertCircle, FileCode2, RotateCcw, Undo2, WalletCards } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
@@ -17,9 +17,9 @@ import { StatusTabs } from "@/components/ui/status-tabs";
 import { Switch } from "@/components/ui/switch";
 import { useErrorMessage } from "@/hooks/use-error-message";
 import { cn } from "@/lib/cn";
-import { savePicture } from "@/services/attachments.service";
+import { attachmentsService, savePicture } from "@/services/attachments.service";
 import { useCardTemplates, useResetCardTemplate, useUpdateCardTemplate } from "../hooks/use-card-templates";
-import { CARD_HEIGHT, CARD_WIDTH, CardFace } from "./card-preview";
+import { CARD_HEIGHT, CARD_ROUNDED, CARD_WIDTH, CardFace } from "./card-preview";
 
 // Card Design: for each paid card type (free cards have no physical card), its artwork and where the
 // app draws the holder's name, card number, expiry (front) and QR (back), on an 816 x 514 card.
@@ -126,6 +126,10 @@ export function CardDesignView() {
   );
 }
 
+const pictureUrl = (picture) => picture?.urls?.large ?? picture?.urls?.medium ?? picture?.url ?? null;
+/** Whether a saved side picture came from an SVG upload (both its layers keep the SVG's name). */
+const fromSvg = (picture) => /\.svg$/i.test(picture?.originalName ?? "");
+
 function useArtworkUrl(current, choice) {
   const [url, setUrl] = useState(null);
   useEffect(() => {
@@ -136,7 +140,7 @@ function useArtworkUrl(current, choice) {
   }, [choice?.file]);
   if (url) return url;
   if (choice?.remove) return null;
-  return current?.urls?.large ?? current?.urls?.medium ?? current?.url ?? null;
+  return pictureUrl(current);
 }
 
 function TemplateEditor({ template }) {
@@ -151,6 +155,11 @@ function TemplateEditor({ template }) {
   const [back, setBack] = useState({});
   const [frontOverlay, setFrontOverlay] = useState({});
   const [backOverlay, setBackOverlay] = useState({});
+  // Each side's pictures come from two PNGs (artwork + overlay) or one SVG with both layers; a side
+  // last saved from an SVG opens in SVG mode
+  const [mode, setMode] = useState({ front: fromSvg(template.frontImage) ? "svg" : "png", back: fromSvg(template.backImage) ? "svg" : "png" });
+  const [frontSvg, setFrontSvg] = useState({});
+  const [backSvg, setBackSvg] = useState({});
   const [saving, setSaving] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   // The side shown and edited, and the part being edited (outlined on the card)
@@ -160,10 +169,13 @@ function TemplateEditor({ template }) {
   const backUrl = useArtworkUrl(template.backImage, back);
   const frontOverlayUrl = useArtworkUrl(template.frontOverlay, frontOverlay);
   const backOverlayUrl = useArtworkUrl(template.backOverlay, backOverlay);
+  const frontSvgUrl = useArtworkUrl(null, frontSvg);
+  const backSvgUrl = useArtworkUrl(null, backSvg);
   const { cardType } = template;
 
   const layout = toLayout(form);
-  const pictureChanged = [front, back, frontOverlay, backOverlay].some((choice) => Boolean(choice.file || choice.remove));
+  const pending = { front: mode.front === "svg" ? [frontSvg] : [front, frontOverlay], back: mode.back === "svg" ? [backSvg] : [back, backOverlay] };
+  const pictureChanged = [...pending.front, ...pending.back].some((choice) => Boolean(choice.file || choice.remove));
   const changed = pictureChanged || JSON.stringify(layout) !== JSON.stringify(toLayout(template.layout));
 
   const set = (side, part, field) => (value) => setForm((f) => ({ ...f, [side]: { ...f[side], [part]: { ...f[side][part], [field]: value } } }));
@@ -172,10 +184,18 @@ function TemplateEditor({ template }) {
     if (!layout) return;
     setSaving(true);
     try {
-      await savePicture({ ownerType: "card_type", ownerId: cardType.id, purpose: "card_front", current: template.frontImage, choice: front });
-      await savePicture({ ownerType: "card_type", ownerId: cardType.id, purpose: "card_back", current: template.backImage, choice: back });
-      await savePicture({ ownerType: "card_type", ownerId: cardType.id, purpose: "card_front_overlay", current: template.frontOverlay, choice: frontOverlay });
-      await savePicture({ ownerType: "card_type", ownerId: cardType.id, purpose: "card_back_overlay", current: template.backOverlay, choice: backOverlay });
+      const sides = [
+        { side: "front", svg: frontSvg, artwork: [template.frontImage, front], overlay: [template.frontOverlay, frontOverlay] },
+        { side: "back", svg: backSvg, artwork: [template.backImage, back], overlay: [template.backOverlay, backOverlay] },
+      ];
+      for (const s of sides) {
+        if (mode[s.side] === "svg") {
+          if (s.svg.file) await attachmentsService.uploadCardSvg({ cardTypeId: cardType.id, side: s.side, file: s.svg.file });
+          continue;
+        }
+        await savePicture({ ownerType: "card_type", ownerId: cardType.id, purpose: `card_${s.side}`, current: s.artwork[0], choice: s.artwork[1] });
+        await savePicture({ ownerType: "card_type", ownerId: cardType.id, purpose: `card_${s.side}_overlay`, current: s.overlay[0], choice: s.overlay[1] });
+      }
       await update.mutateAsync({ key: cardType.key, layout });
       toast.success(t("saved", { name: cardType.name }));
     } catch (error) {
@@ -206,8 +226,27 @@ function TemplateEditor({ template }) {
   const setBox = (value) => setForm((f) => ({ ...f, [side]: { ...f[side], photoWindow: value } }));
   const pictures =
     side === "front"
-      ? { artwork: [template.frontImage, front, setFront], overlay: [template.frontOverlay, frontOverlay, setFrontOverlay] }
-      : { artwork: [template.backImage, back, setBack], overlay: [template.backOverlay, backOverlay, setBackOverlay] };
+      ? {
+          artwork: [template.frontImage, front, setFront],
+          overlay: [template.frontOverlay, frontOverlay, setFrontOverlay],
+          svg: [frontSvg, setFrontSvg],
+          urls: [frontUrl, frontOverlayUrl, frontSvgUrl],
+        }
+      : {
+          artwork: [template.backImage, back, setBack],
+          overlay: [template.backOverlay, backOverlay, setBackOverlay],
+          svg: [backSvg, setBackSvg],
+          urls: [backUrl, backOverlayUrl, backSvgUrl],
+        };
+  // A new SVG is previewed whole (the server splits it into the artwork and the overlay when saving)
+  const [shownImage, shownOverlay] = mode[side] === "svg" && pictures.urls[2] ? [pictures.urls[2], null] : [pictures.urls[0], pictures.urls[1]];
+  // Switching drops what was chosen but not saved on this side
+  const switchMode = (value) => {
+    pictures.artwork[2]({});
+    pictures.overlay[2]({});
+    pictures.svg[1]({});
+    setMode((m) => ({ ...m, [side]: value }));
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -234,8 +273,8 @@ function TemplateEditor({ template }) {
           </div>
           <CardFace
             side={side}
-            image={side === "front" ? frontUrl : backUrl}
-            overlay={side === "front" ? frontOverlayUrl : backOverlayUrl}
+            image={shownImage}
+            overlay={shownOverlay}
             photoPlaceholder={t("photoWindow.placeholder")}
             layout={form}
             emptyLabel={t("noArtwork")}
@@ -265,8 +304,28 @@ function TemplateEditor({ template }) {
           </div>
 
           <div className="p-5">
-            {current === "picture" && (
+            {current === "picture" && mode[side] === "svg" && (
               <div className="flex flex-col gap-4">
+                <PictureMode value={mode[side]} onChange={switchMode} side={side} />
+                <SvgPicker
+                  label={t("svg.title")}
+                  current={[pictureUrl(pictures.artwork[0]), pictureUrl(pictures.overlay[0])]}
+                  currentName={fromSvg(pictures.artwork[0]) ? pictures.artwork[0].originalName : null}
+                  value={pictures.svg[0]}
+                  previewUrl={pictures.urls[2]}
+                  onChange={pictures.svg[1]}
+                />
+                <div className="text-muted bg-paper/70 flex flex-col gap-1 rounded-lg px-3 py-2 text-[13px]">
+                  <p>{t("svg.hint")}</p>
+                  <p>{t("svg.memberDetails")}</p>
+                  <p>{t("svg.outlines")}</p>
+                </div>
+              </div>
+            )}
+
+            {current === "picture" && mode[side] === "png" && (
+              <div className="flex flex-col gap-4">
+                <PictureMode value={mode[side]} onChange={switchMode} side={side} />
                 <div className="grid gap-4 sm:grid-cols-2">
                   <ImagePicker
                     label={t("artwork.title")}
@@ -274,6 +333,7 @@ function TemplateEditor({ template }) {
                     value={pictures.artwork[1]}
                     onChange={pictures.artwork[2]}
                     aspect="aspect-[816/514]"
+                    boxClassName={CARD_ROUNDED}
                     width="w-full"
                     hint={t("artwork.size")}
                   />
@@ -283,6 +343,7 @@ function TemplateEditor({ template }) {
                     value={pictures.overlay[1]}
                     onChange={pictures.overlay[2]}
                     aspect="aspect-[816/514]"
+                    boxClassName={CARD_ROUNDED}
                     width="w-full"
                     hint={t("overlay.size")}
                   />
@@ -378,6 +439,111 @@ function Segmented({ label, options, value, onChange }) {
           {o.label}
         </button>
       ))}
+    </div>
+  );
+}
+
+/** How a side's pictures are given: two PNGs (artwork + overlay) or one SVG with both layers. */
+function PictureMode({ value, onChange, side }) {
+  const t = useTranslations("cardDesign");
+  return (
+    <div className="border-line flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3">
+      <span className="text-ink text-sm font-medium">{t("svg.modeLabel", { side: t(side) })}</span>
+      <Segmented
+        label={t("svg.modeLabel", { side: t(side) })}
+        options={[
+          { value: "png", label: t("svg.modePng") },
+          { value: "svg", label: t("svg.modeSvg") },
+        ]}
+        value={value}
+        onChange={(v) => v !== value && onChange(v)}
+      />
+    </div>
+  );
+}
+
+const MAX_SVG_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Choose a card side's SVG. Nothing is uploaded here: saving sends it (the server splits it). `current`
+ * is the saved [artwork, overlay] urls (shown one over the other), `value` {} or { file }.
+ */
+function SvgPicker({ label, current, currentName, value, previewUrl, onChange }) {
+  const t = useTranslations("cardDesign");
+  const tp = useTranslations("pictures");
+  const inputRef = useRef(null);
+  const inputId = useId();
+  const [error, setError] = useState(null);
+  const choose = (file) => {
+    setError(null);
+    if (!file) return;
+    if (!/\.svg$/i.test(file.name) && file.type !== "image/svg+xml") return setError(t("svg.notSvg"));
+    if (file.size > MAX_SVG_BYTES) return setError(tp("tooLarge"));
+    onChange({ file });
+  };
+  const [artwork, overlay] = previewUrl ? [previewUrl, null] : current;
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={inputId} className="text-ink text-sm font-medium">
+        {label}
+      </label>
+      <button
+        type="button"
+        onClick={() => inputRef.current?.click()}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          choose(e.dataTransfer.files?.[0]);
+        }}
+        className={cn("border-line bg-paper/60 hover:border-brand group relative aspect-[816/514] w-full cursor-pointer overflow-hidden border border-dashed", CARD_ROUNDED)}
+        aria-label={artwork ? tp("change") : t("svg.choose")}
+      >
+        {artwork ? (
+          <>
+            {/* eslint-disable-next-line @next/next/no-img-element -- a local SVG file or the API's media address */}
+            <img src={artwork} alt="" className="absolute inset-0 size-full object-cover" />
+            {/* eslint-disable-next-line @next/next/no-img-element -- the API's media address */}
+            {overlay && <img src={overlay} alt="" className="absolute inset-0 size-full object-cover" />}
+            <span className="absolute inset-x-0 bottom-0 bg-black/50 py-1 text-center text-xs font-medium text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+              {tp("change")}
+            </span>
+          </>
+        ) : (
+          <span className="text-muted absolute inset-0 flex flex-col items-center justify-center gap-1 text-xs">
+            <FileCode2 className="size-5" aria-hidden />
+            {t("svg.choose")}
+          </span>
+        )}
+      </button>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-muted me-auto text-[13px]">
+          {value?.file ? t("svg.chosen", { name: value.file.name }) : currentName ? t("svg.saved", { name: currentName }) : t("svg.none")}
+        </p>
+        {value?.file && (
+          <Button type="button" variant="ghost" size="sm" onClick={() => onChange({})}>
+            <Undo2 className="size-4" aria-hidden />
+            {tp("undo")}
+          </Button>
+        )}
+      </div>
+      <input
+        ref={inputRef}
+        id={inputId}
+        type="file"
+        accept=".svg,image/svg+xml"
+        className="sr-only"
+        tabIndex={-1}
+        onChange={(e) => {
+          choose(e.target.files?.[0]);
+          e.target.value = "";
+        }}
+      />
+      {error && (
+        <p role="alert" className="text-danger text-[13px]">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

@@ -11,6 +11,15 @@ export const attachmentsService = {
     form.set("file", file);
     return apiFetch("/api/v1/attachments", { method: "POST", body: form });
   },
+  // A card side as one SVG with a "background" and a "details" layer: saved as the side's artwork and
+  // overlay together. -> { side, artwork, overlay }
+  uploadCardSvg: ({ cardTypeId, side, file }) => {
+    const form = new FormData();
+    form.set("cardTypeId", cardTypeId);
+    form.set("side", side);
+    form.set("file", file);
+    return apiFetch("/api/v1/attachments/card-svg", { method: "POST", body: form });
+  },
   // Marked removed (kept on the server)
   remove: (id) => apiFetch(`/api/v1/attachments/${id}`, { method: "DELETE" }),
 };

@@ -14,8 +14,9 @@ const MAX_BYTES = 10 * 1024 * 1024;
  * (savePicture). `current` is the saved picture ({ id, urls }) or null. `value`: {} (keep),
  * { file } (new picture) or { remove: true }. `fallback` ({ urls }) is shown faded, with
  * `fallbackLabel`, when there's no picture (what's used instead, e.g. the partner's logo).
+ * `boxClassName` adds to the picture box (e.g. a card's rounded corners).
  */
-export function ImagePicker({ label, hint, current, value, onChange, aspect = "aspect-[16/9]", width = "w-56", className, fallback, fallbackLabel }) {
+export function ImagePicker({ label, hint, current, value, onChange, aspect = "aspect-[16/9]", width = "w-56", className, boxClassName, fallback, fallbackLabel }) {
   const t = useTranslations("pictures");
   const inputId = useId();
   const inputRef = useRef(null);
@@ -57,6 +58,7 @@ export function ImagePicker({ label, hint, current, value, onChange, aspect = "a
             "border-line bg-paper/60 hover:border-brand group relative cursor-pointer overflow-hidden rounded-xl border border-dashed",
             width,
             aspect,
+            boxClassName,
           )}
           aria-label={shown ? t("change") : t("choose")}
         >

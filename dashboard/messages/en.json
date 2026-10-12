@@ -272,7 +272,10 @@
     "LOCATION_ALREADY_EXISTS": "A popular location with this name already exists.",
     "CARD_TYPES_ORDER_INVALID": "The list changed meanwhile. Reload the page and try again.",
     "OFFER_CARD_TYPES_REQUIRED": "Choose at least one card type for this offer.",
-    "OFFER_CARD_PRICE_REQUIRED": "Give the discount for each card type that's ticked."
+    "OFFER_CARD_PRICE_REQUIRED": "Give the discount for each card type that's ticked.",
+    "SVG_NOT_VALID": "This file isn't an SVG we can read. Export the card side from your design tool as SVG.",
+    "SVG_UNSAFE": "The SVG has scripts or links to other files. Export it again with pictures embedded and without scripts.",
+    "SVG_LAYERS_INVALID": "The SVG needs two separate layers: one named \"background\" (the artwork) and one named \"details\" (the fixed details), not one inside the other."
   },
   "overview": {
     "loadFailed": "Overview didn't load",
@@ -704,7 +707,9 @@
       "twoFactorOff": "Turn off two-factor",
       "twoFactorOffLabel": "Turn off two-factor for {name}",
       "qr": "Card QR",
-      "qrLabel": "Card QR of {name}"
+      "qrLabel": "Card QR of {name}",
+      "downloadCard": "Download card",
+      "downloadCardLabel": "Download the card of {name}"
     },
     "statusDialog": {
       "suspend": {
@@ -971,6 +976,18 @@
       "frontDefault": "Front: card artwork",
       "backOwn": "Back: own photo",
       "backDefault": "Back: card artwork"
+    },
+    "cardDownload": {
+      "title": "{name}'s card",
+      "description": "The whole card, front and back, in one file.",
+      "loading": "Loading the card",
+      "loadFailed": "Couldn't load the card",
+      "failed": "Couldn't make the file. Try again.",
+      "formats": {
+        "pdf": "PDF",
+        "png": "PNG",
+        "svg": "SVG"
+      }
     }
   },
   "cardTypes": {
@@ -2500,6 +2517,20 @@
       "front": "Front overlay",
       "back": "Back overlay",
       "size": "Transparent PNG, the card's shape (816 × 514), at least 1632 × 1028 px."
+    },
+    "svg": {
+      "modeLabel": "Pictures for the {side}",
+      "modePng": "PNG pictures",
+      "modeSvg": "One SVG",
+      "title": "Card side (SVG)",
+      "choose": "Choose an SVG",
+      "chosen": "{name} - saved when you save the design",
+      "saved": "From {name}",
+      "none": "No SVG uploaded for this side yet. The pictures shown are the PNGs.",
+      "notSvg": "Choose an SVG file.",
+      "hint": "One SVG for this side, the card's shape (e.g. 856 × 540), with two layers: \"background\" (the artwork) and \"details\" (logo, \"MEMBERSHIP CARD\", \"VALID THRU\", the card type badge). Saving makes the artwork and the overlay from them; without a \"details\" layer the side has no overlay.",
+      "memberDetails": "Leave out the member's name, card number and expiry: the app draws them in the places set in the other tabs.",
+      "outlines": "Convert texts to outlines and embed pictures in the file before exporting."
     },
     "photoWindow": {
       "title": "Member's own photo",

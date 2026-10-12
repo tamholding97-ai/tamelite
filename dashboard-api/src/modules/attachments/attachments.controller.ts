@@ -3,7 +3,7 @@ import { AppError } from "@/lib/errors";
 import { created, ok } from "@/lib/response";
 import { getObject } from "@/lib/storage";
 import { route } from "@/middleware/route";
-import { removeAttachment, uploadAttachment } from "./attachments.service";
+import { removeAttachment, uploadAttachment, uploadCardSvg } from "./attachments.service";
 
 // POST /api/v1/attachments  (multipart: file, ownerType = category|offer|partner|branch|card_type|promotion|location, ownerId, purpose = cover|gallery|logo|menu|card_front|card_back|card_front_overlay|card_back_overlay)
 // A partner's menu (purpose = menu) can be a PDF or a picture.
@@ -16,6 +16,19 @@ export const upload = route(async ({ req, user }) => {
     throw new AppError("INVALID_REQUEST", "Send the picture as multipart/form-data");
   }
   return created(await uploadAttachment(form, user));
+});
+
+// POST /api/v1/attachments/card-svg  (multipart: file, cardTypeId, side = front|back)
+// A card side as one SVG with a "background" and a "details" layer -> its artwork and overlay, both
+// replaced (no "details" layer: the overlay is removed). -> { side, artwork, overlay }. cardTypes.manage.
+export const uploadSvg = route(async ({ req, user }) => {
+  let form: FormData;
+  try {
+    form = await req.formData();
+  } catch {
+    throw new AppError("INVALID_REQUEST", "Send the SVG as multipart/form-data");
+  }
+  return created(await uploadCardSvg(form, user));
 });
 
 // DELETE /api/v1/attachments/:id  -> marked removed (kept)
@@ -34,6 +47,8 @@ export async function serve(_req: NextRequest, context: { params: Promise<{ path
       "Cache-Control": "public, max-age=31536000, immutable",
       "X-Content-Type-Options": "nosniff",
       "Cross-Origin-Resource-Policy": "cross-origin",
+      // Public files, read by the dashboard (card downloads) and the app's web version: like nginx in production
+      "Access-Control-Allow-Origin": "*",
     },
   });
 }
