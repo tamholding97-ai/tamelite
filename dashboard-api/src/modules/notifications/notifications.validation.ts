@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { PAGE_SIZE_MAX } from "@/config/constants";
 import { queryWithDefault } from "@/utils/validation";
+import { MEMBER_SEGMENTS } from "@/modules/members/member-segments";
 
 const text = (max: number, label: string) => z.string().trim().min(1, `${label} is required`).max(max, `${label} is too long (max ${max})`);
 
@@ -9,12 +10,15 @@ export const BROADCAST_TYPES = ["announcements", "partner_news", "new_offers"] a
 
 const audience = {
   type: z.enum(BROADCAST_TYPES).default("announcements"),
-  audience: z.enum(["all", "card_type", "member"]),
+  audience: z.enum(["all", "card_type", "member", "segment"]),
   cardType: z.string().trim().toLowerCase().max(40).optional(),
   memberId: z.string().uuid().optional(),
+  // A group of members, as of sending (member-segments)
+  segment: z.enum(MEMBER_SEGMENTS).optional(),
 };
 
-const audienceRules = <T extends { audience: string; cardType?: string; memberId?: string }>(v: T, ctx: z.RefinementCtx) => {
+const audienceRules = <T extends { audience: string; cardType?: string; memberId?: string; segment?: string }>(v: T, ctx: z.RefinementCtx) => {
+  if (v.audience === "segment" && !v.segment) ctx.addIssue({ code: "custom", path: ["segment"], message: "Choose a group of members" });
   if (v.audience === "card_type" && !v.cardType) ctx.addIssue({ code: "custom", path: ["cardType"], message: "Choose a card type" });
   if (v.audience === "member" && !v.memberId) ctx.addIssue({ code: "custom", path: ["memberId"], message: "Choose a member" });
 };

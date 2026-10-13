@@ -85,6 +85,9 @@ async function present(rows: OfferRow[], locale: Locale) {
       isLive: row.status === "active" && !row.expired && !row.upcoming && row.partner_active && shownSomewhere,
       /** Members who have it in My List */
       likes: row.likes,
+      /** Times members opened it in the app, and times it was used: their ratio is how well it converts */
+      views: row.views,
+      redemptions: row.redemptions,
       cover: pics.cover,
       gallery: pics.gallery,
       createdAt: row.created_at.toISOString(),

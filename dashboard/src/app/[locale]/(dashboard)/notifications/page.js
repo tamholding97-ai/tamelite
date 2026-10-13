@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { RequirePermission } from "@/features/auth/components/require-permission";
 import { NotificationsView } from "@/features/notifications/components/notifications-view";
@@ -13,7 +14,10 @@ export default async function Page({ params }) {
   setRequestLocale(locale);
   return (
     <RequirePermission permission="notifications.send">
-      <NotificationsView />
+      {/* Reads ?segment= from the address (Members' "Message them") */}
+      <Suspense>
+        <NotificationsView />
+      </Suspense>
     </RequirePermission>
   );
 }

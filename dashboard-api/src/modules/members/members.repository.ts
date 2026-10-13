@@ -1,5 +1,6 @@
 import { db, queryOne, queryRows, type Queryable } from "@/lib/db";
 import { anyTextFilter, dateRangeFilter, PHONE_KEY, phoneFilter, textFilter } from "@/utils/sql-filters";
+import { SAVED_SQL, SEGMENT_SQL } from "./member-segments";
 import type { MemberRow, MemberStatus } from "./members.types";
 import type { ListMembersQuery } from "./members.validation";
 
@@ -14,7 +15,7 @@ const SELECT = `
          m.card_number, m.membership_period, m.membership_start::text AS membership_start,
          m.membership_end::text AS membership_end, (m.membership_end - CURRENT_DATE) AS days_left,
          (SELECT mp.note FROM membership_periods mp WHERE mp.member_id = m.id ORDER BY mp.start_date DESC, mp.created_at DESC LIMIT 1) AS membership_note,
-         m.last_active_at, m.app_time_seconds::int AS app_time_seconds
+         m.last_active_at, m.app_time_seconds::int AS app_time_seconds, ${SAVED_SQL}::text AS total_saved
   FROM members m
   LEFT JOIN card_types ct ON ct.key = m.plan
   LEFT JOIN users sc ON sc.id = m.status_changed_by`;
@@ -30,6 +31,7 @@ const SORT_SQL: Record<ListMembersQuery["sortBy"], string> = {
   source: "m.source",
   lastActive: "m.last_active_at",
   timeOnApp: "m.app_time_seconds",
+  saved: SAVED_SQL,
   createdAt: "m.created_at",
 };
 
@@ -55,6 +57,7 @@ export async function listMembers(filters: ListMembersQuery) {
     q.values.push(filters.source);
     q.where.push(`m.source = $${q.values.length}`);
   }
+  if (filters.segment) q.where.push(`(${SEGMENT_SQL[filters.segment]})`);
   const whereSql = q.where.length ? `WHERE ${q.where.join(" AND ")}` : "";
   const { values } = q;
 

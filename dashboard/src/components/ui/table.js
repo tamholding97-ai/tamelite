@@ -3,7 +3,8 @@ import { cn } from "@/lib/cn";
 /** `dense`: tighter cell padding for wide tables (the first column keeps its inset). */
 export function Table({ className, dense = false, children }) {
   return (
-    <div className="overflow-x-auto">
+    // relative: hidden labels (sr-only) and other positioned bits stay inside the scroll, not past the page edge
+    <div className="relative overflow-x-auto">
       <table
         className={cn(
           "w-full border-collapse text-sm",

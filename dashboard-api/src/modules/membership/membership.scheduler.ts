@@ -1,4 +1,5 @@
 import { env } from "@/config/env";
+import { trimOldActivity } from "@/modules/members/activity-retention";
 import { runMembershipJobs } from "./membership.jobs";
 
 // Runs the membership job inside the API process: shortly after start-up, then every
@@ -15,6 +16,13 @@ async function runOnce() {
     }
   } catch (error) {
     console.error("[membership] job failed:", (error as Error).message);
+  }
+  // Old activity, when ACTIVITY_RETENTION_DAYS is set
+  try {
+    const trimmed = await trimOldActivity();
+    if (trimmed.usageEvents || trimmed.sessions) console.info("[activity] old activity deleted", JSON.stringify(trimmed));
+  } catch (error) {
+    console.error("[activity] clean-up failed:", (error as Error).message);
   }
 }
 

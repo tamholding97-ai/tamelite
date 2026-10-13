@@ -318,6 +318,8 @@ const SECTIONS: Record<string, Section> = {
         r.screen ??
         null,
       partner: pick(s(r.partner_en), s(r.partner_ar), locale),
+      /** The app screen's name (e.g. "card") when kind is screen: the dashboard shows it in words */
+      screen: r.screen,
       platform: r.platform,
       at: d(r.occurred_at),
     }),
@@ -356,6 +358,57 @@ const SECTIONS: Record<string, Section> = {
       requestedBy: r.requested_by,
       requestedAt: d(r.requested_at),
       reviewedAt: d(r.reviewed_at),
+    }),
+  },
+  // Everything the member did, one list, newest first (for support: "what happened before it failed?")
+  timeline: {
+    select: `t.kind, t.at, t.detail, t.name_en, t.name_ar, t.place_en, t.place_ar, t.amount, t.platform`,
+    from: `(
+      SELECT CASE WHEN success THEN 'signIn' ELSE 'signInFailed' END AS kind, created_at AS at, CASE WHEN success THEN method ELSE COALESCE(failure_code, 'failed') END AS detail,
+             NULL::text AS name_en, NULL::text AS name_ar, device_model AS place_en, NULL::text AS place_ar, NULL::text AS amount, platform
+        FROM member_sign_ins WHERE member_id = $1
+      UNION ALL
+      SELECT 'searched', searched_at, result_count::text, query, NULL, NULL, NULL, NULL, NULL
+        FROM member_recent_searches WHERE member_id = $1
+      UNION ALL
+      SELECT e.kind, e.occurred_at, COALESCE(e.screen, e.search_text),
+             COALESCE(o.title_en, b.name_en, c.name_en), COALESCE(o.title_ar, b.name_ar, c.name_ar), p.name_en, p.name_ar, NULL, e.platform
+        FROM member_usage_events e LEFT JOIN categories c ON c.id = e.category_id LEFT JOIN partners p ON p.id = e.partner_id
+        LEFT JOIN partner_branches b ON b.id = e.branch_id LEFT JOIN offers o ON o.id = e.offer_id WHERE e.member_id = $1
+      UNION ALL
+      SELECT 'scan', q.scanned_at, q.result, b.name_en, b.name_ar, p.name_en, p.name_ar, NULL, q.platform
+        FROM qr_scans q LEFT JOIN partners p ON p.id = q.partner_id LEFT JOIN partner_branches b ON b.id = q.branch_id WHERE q.member_id = $1
+      UNION ALL
+      SELECT 'redemption', COALESCE(r.redeemed_at, r.claimed_at, r.created_at), r.status, r.offer_title_en, r.offer_title_ar, r.partner_name, r.partner_name,
+             CASE WHEN r.status = 'redeemed' THEN r.savings::text END, r.platform
+        FROM offer_redemptions r WHERE r.member_id = $1
+      UNION ALL
+      SELECT 'notification', created_at, CASE WHEN read_at IS NOT NULL THEN 'read' ELSE 'unread' END, title_en, title_ar, NULL, NULL, NULL, NULL
+        FROM notifications WHERE member_id = $1
+      UNION ALL
+      SELECT 'session', started_at, duration_seconds::text, NULL, NULL, NULL, NULL, NULL, platform
+        FROM member_app_sessions WHERE member_id = $1
+    ) t`,
+    order: `t.at DESC`,
+    present: (r, locale) => ({
+      /**
+       * signIn | signInFailed | searched (typed a search) | search (opened a search result) | category | screen | partner
+       * | branch | offer | scan | redemption | notification | session
+       */
+      kind: r.kind,
+      at: d(r.at),
+      /**
+       * signIn: method; signInFailed: failure code; searched: result count; screen: its name; search: the text;
+       * scan: result; redemption: status; notification: read | unread; session: seconds in the app
+       */
+      detail: r.detail,
+      /** What it was about: the offer, branch, category, search text, scanning branch or notification title */
+      name: pick(s(r.name_en), s(r.name_ar), locale),
+      /** Where: the partner (or the device model for a sign-in) */
+      place: pick(s(r.place_en), s(r.place_ar), locale),
+      /** Saved with a redemption */
+      amount: r.amount === null ? null : Number(r.amount),
+      platform: r.platform,
     }),
   },
 };

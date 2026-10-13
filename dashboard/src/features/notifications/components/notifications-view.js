@@ -28,6 +28,7 @@ const dateFormat = {
 
 export function NotificationsView() {
   const t = useTranslations("notificationsPage");
+  const ts = useTranslations("members.segments");
   const tc = useTranslations("common");
   const format = useFormatter();
   const locale = useLocale();
@@ -42,6 +43,8 @@ export function NotificationsView() {
       ? t("audience.all")
       : b.audience.type === "card_type"
         ? t("audience.cardTypeNamed", { name: b.audience.cardType?.name ?? "" })
+        : b.audience.type === "segment"
+        ? t("audience.segmentNamed", { name: ts(`${b.audience.segment}.label`) })
         : t("audience.memberNamed", { name: b.audience.member?.name ?? "" });
 
   return (

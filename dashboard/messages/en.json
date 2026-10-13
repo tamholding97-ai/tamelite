@@ -34,11 +34,9 @@
       "subscriptionPlans": "Subscription Plans",
       "periods": "Periods",
       "payments": "Payments",
-      "users": "Users",
       "settings": "General Settings",
       "errorLogs": "Error Logs",
       "integrations": "Connections & Integrations",
-      "employees": "Employees",
       "userTracking": "User Tracking",
       "admins": "Admins",
       "roles": "Roles",
@@ -46,13 +44,16 @@
       "members": "Members",
       "cardTypes": "Card Types",
       "cardDesign": "Card Design",
-      "categoryUsage": "Category Usage",
+      "categoryUsage": "App Usage",
       "partnerApplications": "Partner Applications",
       "trendingCategories": "Trending Categories",
       "redemptions": "Redemptions",
       "redemptionRules": "Redemption Rules",
       "partnerPromotions": "Partner Promotions",
-      "popularLocations": "Popular Locations"
+      "popularLocations": "Popular Locations",
+      "searchInsights": "Search Insights",
+      "offerUse": "Offer Use",
+      "locationReport": "Location Report"
     },
     "titles": {
       "overview": "Platform Overview"
@@ -327,6 +328,37 @@
       "vip": "VIP",
       "premium": "Premium",
       "basic": "Basic"
+    },
+    "insights": {
+      "activeToday": "Active today",
+      "activeWeek": "Active in 7 days",
+      "activeMonth": "{count} in 30 days",
+      "joined": "Joined",
+      "renewed": "Renewed",
+      "ended": "Memberships ended",
+      "saved": "{count, plural, =0 {No offers used} one {Saved with # offer} other {Saved with # offers}}",
+      "last30": "Last 30 days",
+      "chartTitle": "Members using the app",
+      "series": {
+        "active": "Active members",
+        "redemptions": "Offers used"
+      },
+      "topTitle": "This week's top",
+      "topPartners": "Partners",
+      "topCategories": "Categories",
+      "topSearches": "Searches",
+      "opens": "{count, plural, one {# view} other {# views}}",
+      "nothingYet": "Nothing yet this week.",
+      "noResults": "no results",
+      "allSearches": "All search insights →",
+      "alerts": {
+        "title": "Alerts",
+        "description": "The last 7 days, worth a look (not proof): a QR used at two branches within {qrMinutes} min, {failedSignIns}+ failed sign-ins on one account in 24 hours, {redemptionsPerDay}+ offers used by one member in a day.",
+        "none": "Nothing unusual in the last 7 days.",
+        "qrTwoBranches": "Card QR used at {first} and {second} within {minutes} min",
+        "failedSignIns": "{failures} failed sign-ins in 24 hours",
+        "manyRedemptions": "{count} offers used on {day}"
+      }
     }
   },
   "users": {
@@ -687,7 +719,8 @@
       "membership": "Membership",
       "endDate": "End date",
       "lastActive": "Last active",
-      "timeOnApp": "Time on app"
+      "timeOnApp": "Time on app",
+      "saved": "Saved"
     },
     "filters": {
       "dateFrom": "Joined from",
@@ -863,7 +896,8 @@
         "liked": "My List & interests",
         "activity": "Activity",
         "devices": "Sign-ins & devices",
-        "applications": "Partner applications"
+        "applications": "Partner applications",
+        "timeline": "Timeline"
       },
       "sections": {
         "redemptions": "Redemptions",
@@ -881,7 +915,8 @@
         "devices": "Devices",
         "sessions": "App sessions",
         "applications": "Partner applications",
-        "interests": "Interests they picked"
+        "interests": "Interests they picked",
+        "timeline": "Everything, newest first"
       },
       "empty": {
         "redemptions": "No offers redeemed yet.",
@@ -899,7 +934,8 @@
         "devices": "No devices yet.",
         "sessions": "No app sessions yet.",
         "applications": "No partner applications.",
-        "interests": "No interests picked."
+        "interests": "No interests picked.",
+        "timeline": "Nothing yet."
       },
       "columns": {
         "offer": "Offer",
@@ -942,7 +978,8 @@
         "business": "Business",
         "decided": "Decided",
         "interest": "Interest",
-        "mainCategory": "Main category"
+        "mainCategory": "Main category",
+        "event": "Event"
       },
       "redemptionStatus": {
         "claimed": "Waiting for scan",
@@ -966,6 +1003,32 @@
         "app_qr": "App QR",
         "card_qr": "Card QR",
         "code": "Partner code"
+      },
+      "timelineKinds": {
+        "signIn": "Signed in",
+        "signInFailed": "Sign-in failed",
+        "searched": "Searched",
+        "search": "Opened a result",
+        "category": "Category",
+        "screen": "Screen",
+        "partner": "Partner",
+        "branch": "Branch",
+        "offer": "Offer",
+        "scan": "QR scanned",
+        "redemption": "Offer used",
+        "notification": "Notification",
+        "session": "App session"
+      },
+      "timelineResults": "{count, plural, =0 {no results} one {# result} other {# results}}",
+      "savedAmount": "saved {amount}",
+      "readShort": "Read",
+      "signInDetail": {
+        "password": "With password",
+        "google": "With Google",
+        "apple": "With Apple",
+        "otp": "With a code",
+        "phone": "With mobile number",
+        "failed": "Failed"
       }
     },
     "card3d": {
@@ -989,6 +1052,26 @@
         "pdf": "PDF",
         "png": "PNG",
         "svg": "SVG"
+      }
+    },
+    "segments": {
+      "label": "Groups:",
+      "message": "Send a message to “{group}”",
+      "inactive": {
+        "label": "Inactive 30+ days",
+        "hint": "Active members who haven't used the app for 30 days or more: they may not renew."
+      },
+      "expiring": {
+        "label": "Ending in 30 days",
+        "hint": "Memberships that end within 30 days: remind them to renew."
+      },
+      "neverRedeemed": {
+        "label": "Never used an offer",
+        "hint": "Paid members who haven't used any offer yet: show them what they're missing."
+      },
+      "topSavers": {
+        "label": "Top savers",
+        "hint": "Members who saved with offers, biggest savers first: loyal members for reviews and referrals."
       }
     }
   },
@@ -1132,14 +1215,18 @@
       "sendTooltip": "Review and send the message",
       "sent": "{count, plural, one {Sent to # member} other {Sent to # members}}",
       "type": "Send as",
-      "typeHint": "Members who switched this type off in the app won't get it."
+      "typeHint": "Members who switched this type off in the app won't get it.",
+      "segment": "Group",
+      "chooseSegment": "Choose a group"
     },
     "audience": {
       "all": "All members",
       "card_type": "Members with a card type",
       "member": "One member",
       "cardTypeNamed": "{name} members",
-      "memberNamed": "{name}"
+      "memberNamed": "{name}",
+      "segment": "A group of members",
+      "segmentNamed": "Group: {name}"
     },
     "confirm": {
       "title": "Send this message?",
@@ -1555,8 +1642,8 @@
   },
   "reports": {
     "usage": {
-      "title": "Category Usage",
-      "description": "How members use the categories in the app: who uses what, and which categories and sub-categories are used most.",
+      "title": "App Usage",
+      "description": "How members use the app: the categories, partners, branches and offers they open, how often that leads to using an offer, and each member's activity.",
       "period": "Period",
       "from": "From",
       "to": "To",
@@ -1565,10 +1652,18 @@
         "custom": "Custom dates"
       },
       "tabs": {
-        "members": "By member",
+        "members": "Categories by member",
         "membersTip": "Each member and the categories they use",
         "categories": "By category",
-        "categoriesTip": "Each category and sub-category and how many members use it"
+        "categoriesTip": "Each category and sub-category and how many members use it",
+        "partnersTip": "Each partner: opens of it, its branches and offers; offers used; conversion; savings",
+        "partners": "Partners",
+        "branches": "Branches",
+        "branchesTip": "Each branch: opens, offers used there, conversion, savings",
+        "offers": "Offers",
+        "offersTip": "Each offer: opens, uses, conversion, savings",
+        "memberActivity": "Member activity",
+        "memberActivityTip": "Everything each member did: categories and places opened, searches, offers used, savings"
       },
       "searchMembers": "Search by name, email or mobile number",
       "loadFailed": "The report didn't load",
@@ -1598,7 +1693,176 @@
         "category": "Category",
         "withSub": "With sub-categories",
         "members": "Members",
-        "share": "Share of opens"
+        "share": "Share of opens",
+        "viewers": "Members who opened",
+        "uses": "Used",
+        "users": "Members who used",
+        "conversion": "Conversion",
+        "saved": "Saved",
+        "lastActivity": "Last activity",
+        "detail": "Partner / location",
+        "categoryOpens": "Categories opened",
+        "placeOpens": "Places opened",
+        "searches": "Searches"
+      },
+      "entities": {
+        "partners": {
+          "name": "Partner",
+          "search": "Search partners"
+        },
+        "branches": {
+          "name": "Branch",
+          "search": "Search branches or partners"
+        },
+        "offers": {
+          "name": "Offer",
+          "search": "Search offers or partners"
+        }
+      }
+    },
+    "searches": {
+      "title": "Search Insights",
+      "description": "What members search for in the app, and above all what they look for and don't find: the partners and categories to sign next.",
+      "loadFailed": "Couldn't load the search insights",
+      "footnote": "From each member's search history: a search counts in the period when the member last searched it then; \"Searches\" is how many times they searched it.",
+      "columns": {
+        "search": "Search",
+        "searches": "Searches",
+        "members": "Members",
+        "results": "Results",
+        "last": "Last searched"
+      },
+      "totals": {
+        "searches": "Searches",
+        "terms": "{count, plural, one {# different search} other {# different searches}}",
+        "members": "Members who searched",
+        "noResults": "Searches with no results",
+        "share": "{share} of all searches",
+        "noResultTerms": "Different searches with no results"
+      },
+      "noResults": {
+        "title": "Searched for but not found",
+        "description": "Most-searched first. Each is a partner or category members want: a lead for the partnerships team.",
+        "empty": "Every search found something in this period."
+      },
+      "top": {
+        "title": "Top searches",
+        "description": "What members search for most, and how many results the last search found.",
+        "empty": "No searches in this period."
+      }
+    },
+    "bits": {
+      "vsBefore": "{change} on the period before",
+      "busiest": "Busiest: {day} around {hour}",
+      "csv": "Download (Excel)"
+    },
+    "offerUse": {
+      "title": "Offer Use",
+      "description": "The offers members used in the period: when, where (partner, branch, location), who (card type) and how (app QR, card QR, code).",
+      "loadFailed": "Couldn't load the report",
+      "empty": "No offers used in this period.",
+      "noLocation": "No location",
+      "noStaff": "Code (no scan)",
+      "km": "{km} km",
+      "perDay": "Offers used per day",
+      "when": "When (Qatar time)",
+      "filters": {
+        "partner": "Partner",
+        "allPartners": "All partners",
+        "cardType": "Card type",
+        "allCardTypes": "All card types",
+        "how": "How",
+        "allWays": "All ways"
+      },
+      "sources": {
+        "app_qr": "App QR",
+        "card_qr": "Card QR",
+        "code": "Code"
+      },
+      "totals": {
+        "uses": "Offers used",
+        "members": "Members",
+        "saved": "Members saved",
+        "average": "Average saving"
+      },
+      "by": {
+        "partner": "By partner",
+        "location": "By location",
+        "branch": "By branch",
+        "offer": "By offer",
+        "cardType": "By card type",
+        "how": "By how",
+        "staff": "By staff (who scanned)"
+      },
+      "columns": {
+        "name": "Name",
+        "partner": "Partner",
+        "uses": "Used",
+        "members": "Members",
+        "saved": "Saved",
+        "member": "Member",
+        "where": "Where",
+        "distance": "Distance",
+        "when": "When",
+        "offer": "Offer",
+        "location": "Location",
+        "how": "How"
+      },
+      "far": {
+        "title": "Used far from the branch",
+        "description": "Uses where the member was more than {km} km from the branch. Worth a look, not proof.",
+        "none": "None in this period."
+      },
+      "list": {
+        "title": "Every use",
+        "description": "Newest first. The download has every use in the period (with the filters)."
+      },
+      "showAll": "Show all {count}",
+      "showTop": "Show the top {count}"
+    },
+    "locations": {
+      "title": "Location Report",
+      "description": "Offers used at each popular location (mall, area, hotel), the most used first. A use counts at a location when it was redeemed at a branch in it.",
+      "loadFailed": "Couldn't load the report",
+      "empty": "No popular locations or uses yet.",
+      "noLocation": "No location",
+      "inactive": "Inactive",
+      "chartTitle": "Most used locations",
+      "rankTitle": "All locations",
+      "rankDescription": "Click a location for its offers, partners, branches and busy times.",
+      "footnote": "\"No location\" counts the branches not linked to a popular location (set it on the branch).",
+      "usesCount": "{count, plural, one {# use} other {# uses}}",
+      "nothing": "Nothing in this period.",
+      "perDay": "Offers used per day",
+      "when": "When (Qatar time)",
+      "offersTitle": "Offers used here, most first",
+      "partnersTitle": "Partners",
+      "branchesTitle": "Branches",
+      "cardTypesTitle": "By card type",
+      "totals": {
+        "uses": "Offers used",
+        "saved": "Members saved",
+        "locations": "Locations with use",
+        "of": "of {count}",
+        "members": "Members",
+        "newReturning": "{new} new · {returning} returning",
+        "here": "Here now",
+        "branchesOffers": "{branches} branches · {offers} offers"
+      },
+      "columns": {
+        "location": "Location",
+        "uses": "Used",
+        "previous": "Before",
+        "trend": "Trend",
+        "members": "Members",
+        "saved": "Saved",
+        "topOffer": "Top offer",
+        "branches": "Branches",
+        "liveOffers": "Live offers",
+        "offer": "Offer",
+        "partner": "Partner",
+        "branch": "Branch",
+        "cardType": "Card type"
       }
     }
   },
@@ -1877,7 +2141,21 @@
       "saved": "{name} saved"
     },
     "notInApp": "No live offer: not in the app",
-    "notInAppHint": "Members don't see this partner until one of its branches has a live offer (active and within its dates)."
+    "notInAppHint": "Members don't see this partner until one of its branches has a live offer (active and within its dates).",
+    "performance": {
+      "title": "Performance",
+      "description": "The last 6 months: how often members opened this partner, its branches and offers in the app, how often its offers were used and what members saved.",
+      "views": "Views",
+      "redemptions": "Used",
+      "conversion": "Conversion",
+      "savings": "Members saved",
+      "byMonth": "By month",
+      "month": "Month",
+      "byOffer": "By offer (all time)",
+      "offer": "Offer",
+      "noOffers": "No offers yet.",
+      "inactive": "inactive"
+    }
   },
   "offers": {
     "title": "Offers & Discounts",
@@ -1911,7 +2189,9 @@
       "dates": "Valid",
       "likes": "In My List",
       "state": "In the app",
-      "status": "Status"
+      "status": "Status",
+      "views": "Views",
+      "redemptions": "Used"
     },
     "state": {
       "live": "Live",
@@ -2028,8 +2308,11 @@
       "cardPrices": "Price per card type",
       "noCardPrices": "No card types: no member can use it.",
       "saving": "Saving",
-      "pictures": "Pictures"
-    }
+      "pictures": "Pictures",
+      "views": "Views in the app",
+      "conversion": "Views that led to a use"
+    },
+    "conversionHint": "Uses per view"
   },
   "partnerApplications": {
     "title": "Partner Applications",
@@ -2656,5 +2939,34 @@
       "title": "Activate {name}?",
       "description": "The category and its offers are shown in the app."
     }
+  },
+  "appScreens": {
+    "home": "Home",
+    "search": "Search",
+    "offers": "Offers",
+    "nearby": "Nearby",
+    "categories": "Categories",
+    "card": "Membership card",
+    "card-design": "Card design",
+    "plans": "Plans",
+    "confirm-plan": "Confirm plan",
+    "payment": "Payment",
+    "notifications": "Notifications",
+    "my-list": "My List",
+    "profile": "Profile",
+    "edit-profile": "Edit profile",
+    "settings": "Settings",
+    "support": "Help & support",
+    "partner-apply": "Become a partner",
+    "partners": "Partners",
+    "trending-categories": "Trending categories",
+    "interests": "Your interests",
+    "new-brands": "New brands",
+    "recently-viewed": "Recently viewed",
+    "popular-locations": "Popular locations",
+    "popular-location": "Popular location",
+    "my-redemptions": "My redemptions",
+    "subscribe-success": "Subscribed",
+    "partner-apply-success": "Partner application sent"
   }
 }

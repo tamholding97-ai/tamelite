@@ -30,6 +30,8 @@ export interface MemberRow {
   days_left: number | null;
   last_active_at: Date | null;
   app_time_seconds: number;
+  /** What they saved with offers (redeemed) */
+  total_saved: string;
 }
 
 /** A registered member: signed up in the mobile app, or added by an admin and approved. */
@@ -66,4 +68,5 @@ export interface Member {
   lastActiveAt: string | null;
   /** Total time with the app open, from the usage the app reports */
   timeOnAppSeconds: number;
+  totalSaved: number;
 }

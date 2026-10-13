@@ -23,6 +23,7 @@ import { BranchDialog } from "./branch-dialog";
 import { BranchesMap } from "./branches-map";
 import { PartnerDialog } from "./partner-dialog";
 import { PartnerLogo } from "./partners-view";
+import { PartnerPerformance } from "./partner-performance";
 import { StaffPanel } from "./staff-panel";
 import { useAuth } from "@/features/auth/auth-provider";
 
@@ -373,6 +374,8 @@ export function PartnerDetailView({ id }) {
       )}
 
       {can("partnerUsers.manage") && <StaffPanel partner={partner} />}
+
+      <PartnerPerformance partnerId={partner.id} />
     </>
   );
 }

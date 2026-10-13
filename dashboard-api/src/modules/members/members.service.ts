@@ -64,6 +64,8 @@ const present = (row: MemberRow, locale: Locale): Member => ({
   daysLeft: row.days_left,
   lastActiveAt: toIso(row.last_active_at),
   timeOnAppSeconds: row.app_time_seconds ?? 0,
+  /** What they saved with offers so far */
+  totalSaved: Number(row.total_saved ?? 0),
 });
 
 export async function getMembers(query: ListMembersQuery, locale: Locale) {

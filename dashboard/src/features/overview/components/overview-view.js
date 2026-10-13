@@ -11,6 +11,7 @@ import { useErrorMessage } from "@/hooks/use-error-message";
 import { useOverview } from "../hooks/use-overview";
 import { GrowthChart } from "./growth-chart";
 import { HeroBanner } from "./hero-banner";
+import { InsightsPanel } from "./insights-panel";
 import { KpiCards } from "./kpi-cards";
 import { RecentCardRequests } from "./recent-card-requests";
 import { SubscriptionsDonut } from "./subscriptions-donut";
@@ -54,6 +55,7 @@ export function OverviewView() {
         <GrowthChart data={data.growth} />
         <SubscriptionsDonut data={data.subscriptions} />
       </div>
+      {can("members.view") && <InsightsPanel />}
       {can("cardRequests.view") && <RecentCardRequests />}
     </div>
   );

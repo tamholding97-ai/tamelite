@@ -81,3 +81,27 @@ export async function apiFetch(path, { method = "GET", body, query, headers, sig
 
   return payload.data;
 }
+
+/** Downloads a file from the Dashboard API (e.g. a report as CSV), signed in, named `filename`. */
+export async function apiDownload(path, { query, filename } = {}) {
+  let res;
+  try {
+    res = await fetch(`${API_URL}${buildPath(path, query)}`, {
+      headers: { "Accept-Language": getCurrentLocale(), ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}) },
+    });
+  } catch {
+    throw new ApiError({ code: "NETWORK_ERROR", message: "Could not reach the server", status: 0 });
+  }
+  if (!res.ok) {
+    const payload = await res.json().catch(() => null);
+    throw new ApiError({ code: payload?.code, message: payload?.message, status: res.status });
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}

@@ -4,6 +4,7 @@ import { ok } from "@/lib/response";
 import { hasPermission } from "@/middleware/auth.middleware";
 import { parseBody, parseQuery, route } from "@/middleware/route";
 import { getMemberProfile, getMemberSection } from "./member-profile";
+import { segmentCounts } from "./member-segments";
 import { changeMemberStatus, disableMemberTwoFactor, editMember, getMember, getMembers, renewMember } from "./members.service";
 import { changeMemberStatusBody, listMembersQuery, renewMemberBody, updateMemberBody } from "./members.validation";
 
@@ -17,6 +18,9 @@ export const list = route(
   },
   { permission: "members.view" },
 );
+
+// GET /api/v1/members/segments -> { inactive, expiring, neverRedeemed, topSavers }: how many members are in each now
+export const segments = route(async () => ok(await segmentCounts()), { permission: "members.view" });
 
 // GET /api/v1/members/:id
 export const get = route<{ id: string }>(async ({ params, locale }) => ok(await getMember(params.id, locale)), {

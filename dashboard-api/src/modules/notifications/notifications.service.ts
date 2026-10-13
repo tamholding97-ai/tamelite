@@ -157,6 +157,7 @@ const presentBroadcast = (row: BroadcastRow, locale: Locale): Broadcast => ({
         }
       : null,
     member: row.audience_member_id ? { id: row.audience_member_id, name: row.member_name ?? "", email: row.member_email ?? "" } : null,
+    segment: row.audience_segment,
   },
   type: { key: row.type_key, name: locale === "ar" ? row.type_name_ar : row.type_name_en },
   recipients: row.recipients,

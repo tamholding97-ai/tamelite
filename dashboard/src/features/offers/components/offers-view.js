@@ -186,7 +186,7 @@ export function OffersView() {
           />
         ) : (
           <>
-            <Table className="min-w-[1080px]">
+            <Table className="min-w-[1240px]">
               <thead>
                 <tr>
                   <SortableTh column="title" sort={sort} onSort={onSort}>
@@ -201,6 +201,12 @@ export function OffersView() {
                   </SortableTh>
                   <SortableTh column="likes" sort={sort} onSort={onSort} className="text-end">
                     {t("offers.columns.likes")}
+                  </SortableTh>
+                  <SortableTh column="views" sort={sort} onSort={onSort} className="text-end">
+                    {t("offers.columns.views")}
+                  </SortableTh>
+                  <SortableTh column="redemptions" sort={sort} onSort={onSort} className="text-end">
+                    {t("offers.columns.redemptions")}
                   </SortableTh>
                   <Th>{t("offers.columns.state")}</Th>
                   <Th className="w-px">
@@ -275,6 +281,16 @@ export function OffersView() {
                         <Heart className="text-muted size-3.5" aria-hidden />
                         {format.number(offer.likes)}
                       </span>
+                    </Td>
+                    <Td className="text-end tabular-nums">{format.number(offer.views)}</Td>
+                    <Td className="text-end tabular-nums whitespace-nowrap">
+                      {format.number(offer.redemptions)}
+                      {/* Conversion: of the members' views, how many led to a use */}
+                      {offer.views > 0 && (
+                        <p className="text-muted text-xs" title={t("offers.conversionHint")}>
+                          {format.number(offer.redemptions / offer.views, { style: "percent", maximumFractionDigits: 1 })}
+                        </p>
+                      )}
                     </Td>
                     <Td className="whitespace-nowrap">
                       <OfferState offer={offer} />

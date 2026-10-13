@@ -19,7 +19,7 @@ const DAY = 86_400_000;
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
 /** The report's period: the dates asked for, else the last 30 days (today included). */
-function periodOf(query: PeriodQuery): Period {
+export function periodOf(query: PeriodQuery): Period {
   const to = query.dateTo ?? iso(new Date());
   const from = query.dateFrom ?? iso(new Date(Date.parse(`${to}T00:00:00Z`) - 29 * DAY));
   if (from > to) throw new AppError("VALIDATION_ERROR", "The start date must be before the end date");

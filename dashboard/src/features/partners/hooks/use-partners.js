@@ -14,6 +14,12 @@ export function usePartner(id) {
   return useQuery({ queryKey: ["partners", "one", id, locale], queryFn: () => partnersService.get(id), enabled: Boolean(id) });
 }
 
+/** How the partner is doing: views, uses and savings by month, and per offer. */
+export function usePartnerPerformance(id) {
+  const locale = useLocale();
+  return useQuery({ queryKey: ["partners", "performance", id, locale], queryFn: () => partnersService.performance(id), enabled: Boolean(id) });
+}
+
 export function usePartnerOptions({ enabled = true } = {}) {
   const locale = useLocale();
   return useQuery({ queryKey: ["partners", "options", locale], queryFn: partnersService.options, enabled });

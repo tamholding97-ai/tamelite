@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
-import { AlertCircle, Heart, ImageOff, Pencil, PowerOff, Receipt, RotateCcw, Users, Wallet } from "lucide-react";
+import { AlertCircle, Eye, Heart, ImageOff, Pencil, Percent, PowerOff, Receipt, RotateCcw, Users, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
@@ -167,8 +167,14 @@ export function OfferDetailView({ offerId, partnerId, branchId }) {
             )}
           </div>
         </div>
-        <div className="border-line grid gap-3 border-t p-5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="border-line grid gap-3 border-t p-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+          <Stat icon={Eye} label={t("offers.detail.views")} value={format.number(o.usage.views)} />
           <Stat icon={Receipt} label={t("offers.detail.redemptions")} value={format.number(o.usage.redemptions)} />
+          <Stat
+            icon={Percent}
+            label={t("offers.detail.conversion")}
+            value={o.usage.views ? format.number(o.usage.redemptions / o.usage.views, { style: "percent", maximumFractionDigits: 1 }) : "—"}
+          />
           <Stat icon={Users} label={t("offers.detail.members")} value={format.number(o.usage.members)} />
           <Stat icon={Wallet} label={t("offers.detail.saved")} value={money(o.usage.savings)} />
           <Stat icon={Heart} label={t("offers.columns.likes")} value={format.number(o.likes)} />

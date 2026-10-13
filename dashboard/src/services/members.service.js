@@ -1,12 +1,15 @@
 import { apiFetch } from "@/lib/api-client";
 
 export const membersService = {
-  // Filters: name, email, phone, cardNumber, cardType, status, source, dateFrom, dateTo (joined, YYYY-MM-DD).
-  // sortBy: name | cardNumber | cardType | membershipStart | membershipEnd | status | source | createdAt; sortDir: asc | desc
-  list: ({ page = 1, pageSize = 10, name, email, phone, cardNumber, cardType, status, source, dateFrom, dateTo, sortBy, sortDir } = {}) =>
+  // Filters: name, email, phone, cardNumber, cardType, status, source, dateFrom, dateTo (joined, YYYY-MM-DD),
+  // segment (inactive | expiring | neverRedeemed | topSavers).
+  // sortBy: name | cardNumber | cardType | membershipStart | membershipEnd | status | source | lastActive | timeOnApp | saved | createdAt; sortDir: asc | desc
+  list: ({ page = 1, pageSize = 10, name, email, phone, cardNumber, cardType, status, source, dateFrom, dateTo, segment, sortBy, sortDir } = {}) =>
     apiFetch("/api/v1/members", {
-      query: { page, pageSize, name, email, phone, cardNumber, cardType, status, source, dateFrom, dateTo, sortBy, sortDir },
+      query: { page, pageSize, name, email, phone, cardNumber, cardType, status, source, dateFrom, dateTo, segment, sortBy, sortDir },
     }),
+  // How many members are in each segment now: { inactive, expiring, neverRedeemed, topSavers }
+  segments: () => apiFetch("/api/v1/members/segments"),
   get: (id) => apiFetch(`/api/v1/members/${id}`),
   // The member page: details, card, membership, counts per tab
   profile: (id) => apiFetch(`/api/v1/members/${id}/profile`),
