@@ -3,62 +3,32 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { PageHeader } from "@/components/layout/page-header";
-import { Field } from "@/components/ui/field";
-import { Input, Select } from "@/components/ui/input";
 import { Panel } from "@/components/ui/panel";
 import { StatusTabs } from "@/components/ui/status-tabs";
-import { todayIso } from "@/lib/membership";
 import { CategoryUsageTab } from "./category-usage-tab";
+import { EntityUsageTab, MemberActivityTab } from "./entity-usage-tab";
 import { MemberUsageTab } from "./member-usage-tab";
+import { usePeriod } from "./period-picker";
 
-const PRESETS = ["7", "30", "90", "365", "custom"];
-
-const daysAgo = (days) => {
-  const d = new Date(`${todayIso()}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() - (days - 1));
-  return d.toISOString().slice(0, 10);
-};
+// The tabs: categories by member and by category; partners, branches and offers (opens, uses,
+// conversion, savings); and everything each member did
+const TABS = ["members", "categories", "partners", "branches", "offers", "memberActivity"];
 
 /**
- * Reports › Category Usage: how members use the categories in the app, for a period (default: the
- * last 30 days). By member: who uses what. By category: the tree with opens and members.
+ * Reports › App Usage: how members use the app, for a period (default: the last 30 days): the
+ * categories (by member, by category), partners, branches and offers they open and use, and each
+ * member's activity.
  */
 export function CategoryUsageView() {
   const t = useTranslations("reports.usage");
   const [tab, setTab] = useState("members");
-  const [preset, setPreset] = useState("30");
-  const [custom, setCustom] = useState({ from: daysAgo(30), to: todayIso() });
-
-  const period =
-    preset === "custom"
-      ? { dateFrom: custom.from || undefined, dateTo: custom.to || undefined }
-      : { dateFrom: daysAgo(Number(preset)), dateTo: todayIso() };
+  const [period, picker] = usePeriod("usage");
 
   return (
     <>
       <PageHeader title={t("title")} description={t("description")} />
 
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <Field label={t("period")} htmlFor="usage-period">
-          <Select id="usage-period" value={preset} onChange={(e) => setPreset(e.target.value)} className="w-auto min-w-44">
-            {PRESETS.map((p) => (
-              <option key={p} value={p}>
-                {p === "custom" ? t("presets.custom") : t("presets.days", { count: Number(p) })}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        {preset === "custom" && (
-          <>
-            <Field label={t("from")} htmlFor="usage-from">
-              <Input id="usage-from" type="date" value={custom.from} max={custom.to || undefined} onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))} />
-            </Field>
-            <Field label={t("to")} htmlFor="usage-to">
-              <Input id="usage-to" type="date" value={custom.to} min={custom.from || undefined} onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))} />
-            </Field>
-          </>
-        )}
-      </div>
+      {picker}
 
       <Panel>
         <div className="border-line border-b px-5 py-3">
@@ -66,13 +36,18 @@ export function CategoryUsageView() {
             label={t("title")}
             value={tab}
             onChange={setTab}
-            options={[
-              { value: "members", label: t("tabs.members"), tooltip: t("tabs.membersTip") },
-              { value: "categories", label: t("tabs.categories"), tooltip: t("tabs.categoriesTip") },
-            ]}
+            options={TABS.map((value) => ({ value, label: t(`tabs.${value}`), tooltip: t(`tabs.${value}Tip`) }))}
           />
         </div>
-        {tab === "members" ? <MemberUsageTab period={period} /> : <CategoryUsageTab period={period} />}
+        {tab === "members" ? (
+          <MemberUsageTab period={period} />
+        ) : tab === "categories" ? (
+          <CategoryUsageTab period={period} />
+        ) : tab === "memberActivity" ? (
+          <MemberActivityTab period={period} />
+        ) : (
+          <EntityUsageTab key={tab} kind={tab} period={period} />
+        )}
       </Panel>
       <p className="text-muted mt-3 text-xs">{t("footnote")}</p>
     </>

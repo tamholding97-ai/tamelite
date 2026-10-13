@@ -8,7 +8,7 @@ export const list = route(async ({ req, locale }) => ok(await getBroadcasts(pars
   permission: "notifications.send",
 });
 
-// POST /api/v1/notifications  { titleEn, titleAr, bodyEn, bodyAr, type?: announcements | partner_news | new_offers, audience: all | card_type | member, cardType?, memberId? }
+// POST /api/v1/notifications  { titleEn, titleAr, bodyEn, bodyAr, type?: announcements | partner_news | new_offers, audience: all | card_type | member | segment, cardType?, memberId?, segment? }
 export const send = route(async ({ req, user, locale }) => created(await sendBroadcast(await parseBody(req, sendBroadcastBody), user.id, locale)), {
   permission: "notifications.send",
 });

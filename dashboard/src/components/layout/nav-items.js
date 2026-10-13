@@ -1,6 +1,6 @@
 import {
-  Award, BarChart3, Bell, Image, Briefcase, WalletCards, Bug, ClipboardList, FolderTree, Building2, CalendarClock, CreditCard, Crown, DollarSign, IdCard, KeyRound, Layers, LayoutGrid, Link2,
-  LockKeyhole, MapPin, MapPinned, Megaphone, MessageSquare, Percent, Receipt, Settings, Tag, Timer, TrendingUp, UserCog, Users,
+  Award, BarChart3, Bell, Image, WalletCards, Bug, ClipboardList, FolderTree, Building2, CalendarClock, CreditCard, Crown, DollarSign, IdCard, KeyRound, Layers, LayoutGrid, Link2,
+  LockKeyhole, Map as MapIcon, MapPin, MapPinned, Megaphone, MessageSquare, Percent, Receipt, SearchCheck, Settings, Tag, TicketCheck, Timer, TrendingUp, UserCog,
 } from "lucide-react";
 
 // Sidebar structure from the Figma design, plus the Admin group (admins, roles, permissions).
@@ -58,7 +58,12 @@ export const NAV_GROUPS = [
   },
   {
     group: "reports",
-    items: [{ key: "categoryUsage", href: "/reports/category-usage", icon: BarChart3, permission: "reports.view" }],
+    items: [
+      { key: "categoryUsage", href: "/reports/category-usage", icon: BarChart3, permission: "reports.view" },
+      { key: "offerUse", href: "/reports/offer-use", icon: TicketCheck, permission: "reports.view" },
+      { key: "locationReport", href: "/reports/locations", icon: MapIcon, permission: "reports.view" },
+      { key: "searchInsights", href: "/reports/searches", icon: SearchCheck, permission: "reports.view" },
+    ],
   },
   {
     group: "marketing",
@@ -81,11 +86,9 @@ export const NAV_GROUPS = [
   {
     group: "system",
     items: [
-      { key: "users", href: "/users", icon: Users },
       { key: "settings", href: "/settings", icon: Settings, permission: "settings.view" },
       { key: "errorLogs", href: "/error-logs", icon: Bug, permission: "errorLogs.view" },
       { key: "integrations", href: "/integrations", icon: Link2 },
-      { key: "employees", href: "/employees", icon: Briefcase },
       { key: "userTracking", href: "/user-tracking", icon: MapPin },
     ],
   },

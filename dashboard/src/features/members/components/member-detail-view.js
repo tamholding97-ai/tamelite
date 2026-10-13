@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useFormatter, useNow, useTranslations } from "next-intl";
-import { AlertCircle, CreditCard, Download, Heart, History, IdCard, Receipt, Smartphone, UserRound } from "lucide-react";
+import { AlertCircle, CreditCard, Download, Heart, History, IdCard, ListOrdered, Receipt, Smartphone, UserRound } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
@@ -14,6 +14,7 @@ import { StateMessage } from "@/components/ui/state-message";
 import { StatusTabs } from "@/components/ui/status-tabs";
 import { Table, Td, Th } from "@/components/ui/table";
 import { useErrorMessage } from "@/hooks/use-error-message";
+import { useScreenLabel } from "@/hooks/use-screen-label";
 import { Link, useRouter } from "@/i18n/navigation";
 import { formatCardNumber } from "@/lib/card-number";
 import { CardTypeBadge } from "@/features/card-requests/components/card-badges";
@@ -31,7 +32,11 @@ const TABS = [
   { key: "activity", icon: History, sections: ["activity", "searches", "scans", "notifications"] },
   { key: "devices", icon: Smartphone, sections: ["signIns", "devices", "sessions"] },
   { key: "applications", icon: IdCard, sections: ["applications"] },
+  // Everything above in one list, newest first (the other tabs stay as they are)
+  { key: "timeline", icon: ListOrdered, sections: ["timeline"] },
 ];
+// The timeline's kinds of event, coloured by what they mean
+const TIMELINE_TONES = { signInFailed: "danger", redemption: "success", scan: "brand", searched: "brand", search: "brand", signIn: "neutral" };
 // How many rows a tab has (from the profile's counts)
 const TAB_COUNT = {
   redemptions: (c) => c.redemptions,
@@ -40,6 +45,7 @@ const TAB_COUNT = {
   activity: (c) => c.activity + c.searches + c.scans + c.notifications,
   devices: (c) => c.signIns + c.devices + c.sessions,
   applications: (c) => c.applications,
+  timeline: (c) => c.activity + c.searches + c.scans + c.notifications + c.signIns + c.sessions + c.redemptions,
 };
 
 /** Members -> one member: everything about them (details, card, membership, redemptions, likes, activity...). */
@@ -209,6 +215,7 @@ function SectionTable({ memberId, section, showTitle }) {
   const tc = useTranslations();
   const format = useFormatter();
   const errorMessage = useErrorMessage();
+  const screenLabel = useScreenLabel();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const { data, isPending, isError, error } = useMemberSection(memberId, section, page, pageSize);
@@ -219,6 +226,44 @@ function SectionTable({ memberId, section, showTitle }) {
   const label = (group, value) => (value && t.has(`${group}.${value}`) ? t(`${group}.${value}`) : (value ?? "—"));
   const removed = (r) => (r.removedAt ? <span className="text-muted text-[12px]"> · {t("removedOn", { date: when(r.removedAt) })}</span> : null);
   const partnerLink = (p) => (p?.id ? <Link href={`/partners/${p.id}`} className="hover:text-brand hover:underline">{p.name}</Link> : (p?.name ?? "—"));
+
+  // What a timeline row was about, in words
+  const timelineWhat = (r) => {
+    switch (r.kind) {
+      case "screen":
+        return screenLabel(r.detail);
+      case "searched":
+        return (
+          <>
+            <span dir="auto">“{r.name}”</span> <span className="text-muted text-[12px]">{t("timelineResults", { count: Number(r.detail ?? 0) })}</span>
+          </>
+        );
+      case "search":
+        return (
+          <>
+            <span dir="auto">“{r.detail}”</span> → {r.name ?? "—"}
+          </>
+        );
+      case "signIn":
+      case "signInFailed":
+        return label("signInDetail", r.detail);
+      case "redemption":
+        return (
+          <>
+            <span className="font-medium">{r.name}</span> · {label("redemptionStatus", r.detail)}
+            {r.amount ? <span className="text-success"> · {t("savedAmount", { amount: qar(r.amount) })}</span> : null}
+          </>
+        );
+      case "scan":
+        return <>{r.name ?? "—"} · {label("scanResult", r.detail)}</>;
+      case "notification":
+        return <>{r.name} · {r.detail === "read" ? t("readShort") : t("unreadShort")}</>;
+      case "session":
+        return t("durationMinutes", { minutes: Math.max(1, Math.round(Number(r.detail ?? 0) / 60)) });
+      default:
+        return r.name ?? r.detail ?? "—";
+    }
+  };
 
   // Columns per section: [header key, cell]
   const COLUMNS = {
@@ -277,7 +322,7 @@ function SectionTable({ memberId, section, showTitle }) {
     ],
     activity: [
       ["kind", (r) => r.kind],
-      ["what", (r) => r.what ?? "—"],
+      ["what", (r) => (r.kind === "screen" ? screenLabel(r.screen ?? r.what) : r.what) ?? "—"],
       ["platform", (r) => r.platform ?? "—"],
       ["when", (r) => when(r.at)],
     ],
@@ -321,6 +366,13 @@ function SectionTable({ memberId, section, showTitle }) {
       ["appVersion", (r) => r.appVersion ?? "—"],
       ["duration", (r) => t("durationMinutes", { minutes: Math.round((r.durationSeconds ?? 0) / 60) })],
       ["when", (r) => when(r.startedAt)],
+    ],
+    timeline: [
+      ["when", (r) => <span className="whitespace-nowrap">{when(r.at)}</span>],
+      ["event", (r) => <Badge tone={TIMELINE_TONES[r.kind] ?? "neutral"}>{label("timelineKinds", r.kind)}</Badge>],
+      ["what", (r) => timelineWhat(r)],
+      ["where", (r) => r.place ?? "—"],
+      ["platform", (r) => r.platform ?? "—"],
     ],
     applications: [
       ["business", (r) => <span className="font-medium">{r.businessName}</span>],

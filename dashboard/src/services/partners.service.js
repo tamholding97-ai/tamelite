@@ -5,6 +5,8 @@ export const partnersService = {
   list: (query) => apiFetch("/api/v1/partners", { query }),
   // One partner with its branches (active and inactive), logo, cover and counts
   get: (id) => apiFetch(`/api/v1/partners/${id}`),
+  // The last 6 months: { months: [{ month, views, redemptions, members, savings }], totals, offers: [{ id, title, isActive, views, redemptions, savings }] }
+  performance: (id) => apiFetch(`/api/v1/partners/${id}/performance`),
   // Active partners with their active branches, to choose on an offer: [{ id, name, branches: [{ id, name }] }]
   options: () => apiFetch("/api/v1/partners/options"),
   // { nameEn, nameAr, phone?, isActive? }  (places are branches)

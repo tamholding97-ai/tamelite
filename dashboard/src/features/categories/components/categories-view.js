@@ -15,6 +15,7 @@ import { StateMessage } from "@/components/ui/state-message";
 import { StatusTabs } from "@/components/ui/status-tabs";
 import { Table, Td, Th } from "@/components/ui/table";
 import { useErrorMessage } from "@/hooks/use-error-message";
+import { useScreenLabel } from "@/hooks/use-screen-label";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useAuth } from "@/features/auth/auth-provider";
 import { useCategories, useReorderCategories, useTopScreens, useUpdateCategory } from "../hooks/use-categories";
@@ -30,6 +31,7 @@ const isControl = (e) => Boolean(e.target.closest("button, a, [role=img]"));
  * Drag rows (or use the arrows) to set the order. "Delete" makes a category inactive; nothing is removed.
  */
 export function CategoriesView() {
+  const screenLabel = useScreenLabel();
   const t = useTranslations();
   const format = useFormatter();
   const errorMessage = useErrorMessage();
@@ -107,8 +109,8 @@ export function CategoriesView() {
         <div className="mb-5 flex flex-wrap items-center gap-2 text-[13px]">
           <span className="text-muted">{t("categories.topScreens")}</span>
           {screens.slice(0, 8).map((s) => (
-            <span key={s.screen} className="border-line bg-surface rounded-full border px-2.5 py-0.5" dir="ltr">
-              {s.screen} <span className="text-muted">×{format.number(s.opens)}</span>
+            <span key={s.screen} className="border-line bg-surface rounded-full border px-2.5 py-0.5" title={s.screen}>
+              {screenLabel(s.screen)} <span className="text-muted">×{format.number(s.opens)}</span>
             </span>
           ))}
         </div>

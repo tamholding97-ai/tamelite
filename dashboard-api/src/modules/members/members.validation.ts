@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MEMBER_SOURCES, MEMBER_STATUSES, PAGE_SIZE_MAX } from "@/config/constants";
 import { email, isoDate, optionalQuery, personName, phone, queryWithDefault } from "@/utils/validation";
+import { MEMBER_SEGMENTS } from "./member-segments";
 
 const text = optionalQuery(z.string().trim().max(100));
 
@@ -14,6 +15,7 @@ export const MEMBER_SORTS = [
   "source",
   "lastActive",
   "timeOnApp",
+  "saved",
   "createdAt",
 ] as const;
 
@@ -28,6 +30,8 @@ export const listMembersQuery = z.object({
   cardType: optionalQuery(z.string().trim().max(40)),
   status: optionalQuery(z.enum(MEMBER_STATUSES)),
   source: optionalQuery(z.enum(MEMBER_SOURCES)),
+  // A group to act on (inactive, membership ending, never redeemed, top savers): member-segments
+  segment: optionalQuery(z.enum(MEMBER_SEGMENTS)),
   dateFrom: optionalQuery(isoDate), // joined on or after
   dateTo: optionalQuery(isoDate), // joined on or before
   // Name, email or phone in one box (older clients)

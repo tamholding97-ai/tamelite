@@ -28,6 +28,7 @@ import { MemberDialog } from "./member-dialog";
 import { CardDownloadDialog } from "./card-download-dialog";
 import { MemberQrDialog } from "./member-qr-dialog";
 import { LastActiveCell, TimeOnAppCell } from "./activity-cells";
+import { SegmentBar } from "./segment-bar";
 import { EndDateCell, MembershipCell } from "./membership-cell";
 import { MemberStatusDialog, statusTargets } from "./member-status-dialog";
 import { RenewDialog } from "./renew-dialog";
@@ -56,6 +57,7 @@ export function MembersView() {
   const statusTabs = ["", "active", "waiting", "suspended", "expired", ...(canManage ? ["deactivated", "deleted"] : [])];
 
   const [status, setStatus] = useState("");
+  const [segment, setSegment] = useState("");
   const [sort, setSort] = useState({ by: "createdAt", dir: "asc" }); // oldest first, like Card Requests
   const [editing, setEditing] = useState(null);
   const [renewing, setRenewing] = useState(null);
@@ -70,6 +72,7 @@ export function MembersView() {
     page,
     pageSize,
     status,
+    segment: segment || undefined,
     ...filters.applied,
     sortBy: sort.by,
     sortDir: sort.dir,
@@ -107,6 +110,16 @@ export function MembersView() {
             <FiltersButton open={filters.open} onToggle={filters.toggle} count={filters.activeCount} controls="member-filters" />
           </div>
         </div>
+
+        <SegmentBar
+          value={segment}
+          onChange={(value) => {
+            setSegment(value);
+            // Top savers: the biggest savers first
+            if (value === "topSavers") setSort({ by: "saved", dir: "desc" });
+            resetPage();
+          }}
+        />
 
         <FilterPanel id="member-filters" open={filters.open} onClear={filters.clear} canClear={hasFilters}>
           <Field label={t("members.fields.name")} htmlFor="mf-name">
@@ -163,8 +176,8 @@ export function MembersView() {
         ) : data.items.length === 0 ? (
           <StateMessage
             icon={Users}
-            title={hasFilters || status ? t("members.emptyFiltered") : t("members.empty")}
-            description={hasFilters || status ? undefined : t("members.emptyHint")}
+            title={hasFilters || status || segment ? t("members.emptyFiltered") : t("members.empty")}
+            description={hasFilters || status || segment ? undefined : t("members.emptyHint")}
             action={
               hasFilters && (
                 <Button variant="secondary" onClick={filters.clear}>
@@ -175,7 +188,7 @@ export function MembersView() {
           />
         ) : (
           <>
-            <Table dense className="min-w-[1180px]">
+            <Table dense className="min-w-[1280px]">
               <thead>
                 <tr>
                   <SortableTh column="name" {...sortProps}>{t("members.columns.member")}</SortableTh>
@@ -186,6 +199,7 @@ export function MembersView() {
                   <SortableTh column="status" {...sortProps}>{t("members.columns.status")}</SortableTh>
                   <SortableTh column="lastActive" {...sortProps}>{t("members.columns.lastActive")}</SortableTh>
                   <SortableTh column="timeOnApp" {...sortProps}>{t("members.columns.timeOnApp")}</SortableTh>
+                  <SortableTh column="saved" {...sortProps} className="text-end">{t("members.columns.saved")}</SortableTh>
                   <SortableTh column="source" {...sortProps}>{t("members.columns.source")}</SortableTh>
                   <SortableTh column="createdAt" {...sortProps}>{t("members.columns.joined")}</SortableTh>
                   {canManage && (
@@ -262,6 +276,13 @@ export function MembersView() {
                       </Td>
                       <Td>
                         <TimeOnAppCell seconds={member.timeOnAppSeconds} />
+                      </Td>
+                      <Td className="text-end whitespace-nowrap text-[13px] tabular-nums">
+                        {member.totalSaved > 0 ? (
+                          <span className="text-success font-medium">{format.number(member.totalSaved, { style: "currency", currency: "QAR", maximumFractionDigits: 0 })}</span>
+                        ) : (
+                          <span className="text-muted">—</span>
+                        )}
                       </Td>
                       <Td className="whitespace-nowrap text-[13px]">
                         <span className="inline-flex items-center gap-1.5 text-muted">

@@ -55,8 +55,9 @@ export interface BroadcastRow {
   title_ar: string;
   body_en: string;
   body_ar: string;
-  audience: "all" | "card_type" | "member";
+  audience: "all" | "card_type" | "member" | "segment";
   audience_card_type: string | null;
+  audience_segment: string | null;
   card_type_name_en: string | null;
   card_type_name_ar: string | null;
   audience_member_id: string | null;
@@ -84,8 +85,10 @@ export interface Broadcast {
   bodyEn: string;
   bodyAr: string;
   audience: {
-    type: "all" | "card_type" | "member";
+    type: "all" | "card_type" | "member" | "segment";
     cardType: { key: string; name: string } | null;
+    /** The group of members it went to (inactive, expiring, neverRedeemed, topSavers) */
+    segment: string | null;
     member: { id: string; name: string; email: string } | null;
   };
   /** The type it was sent as (members who switched it off don't get it) */

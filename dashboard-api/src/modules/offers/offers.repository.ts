@@ -27,6 +27,10 @@ export interface OfferRow {
   /** valid_from is still to come (server date) */
   upcoming: boolean;
   likes: number;
+  /** Times members opened it in the app */
+  views: number;
+  /** Times it was used (redeemed) */
+  redemptions: number;
   created_at: Date;
 }
 
@@ -35,6 +39,8 @@ const SELECT = `SELECT o.id, o.partner_id, p.name_en AS partner_name_en, p.name_
                        o.original_price::text, o.offer_price::text, o.currency, o.valid_from::text, o.valid_to::text, o.status, o.all_branches,
                        COALESCE(o.valid_to < CURRENT_DATE, false) AS expired, COALESCE(o.valid_from > CURRENT_DATE, false) AS upcoming,
                        (SELECT count(*)::int FROM member_favorite_offers f WHERE f.offer_id = o.id AND f.removed_at IS NULL) AS likes,
+                       (SELECT count(*)::int FROM member_usage_events e WHERE e.offer_id = o.id AND e.kind = 'offer') AS views,
+                       (SELECT count(*)::int FROM offer_redemptions r WHERE r.offer_id = o.id AND r.status = 'redeemed') AS redemptions,
                        o.created_at
                 FROM offers o JOIN partners p ON p.id = o.partner_id`;
 
@@ -44,6 +50,8 @@ const SORT_SQL: Record<ListOffersQuery["sortBy"], string> = {
   offerPrice: "o.offer_price",
   validTo: "o.valid_to",
   likes: "likes",
+  views: "views",
+  redemptions: "redemptions",
 };
 
 /** `categoryIds`: the chosen category and everything under it. */
@@ -96,9 +104,11 @@ export function findOffer(id: string, q: Queryable = db) {
 
 /** How an offer has been used: redemptions (redeemed ones), members, what they saved, the last one. */
 export async function offerUsage(id: string) {
-  const row = await queryOne<{ redemptions: number; members: number; savings: string; last_at: Date | null }>(
+  const row = await queryOne<{ redemptions: number; members: number; savings: string; last_at: Date | null; views: number; viewers: number }>(
     `SELECT count(*)::int AS redemptions, count(DISTINCT member_id)::int AS members, COALESCE(sum(savings), 0)::text AS savings,
-            max(redeemed_at) AS last_at
+            max(redeemed_at) AS last_at,
+            (SELECT count(*)::int FROM member_usage_events e WHERE e.offer_id = $1 AND e.kind = 'offer') AS views,
+            (SELECT count(DISTINCT e.member_id)::int FROM member_usage_events e WHERE e.offer_id = $1 AND e.kind = 'offer') AS viewers
      FROM offer_redemptions WHERE offer_id = $1 AND status = 'redeemed'`,
     [id],
   );
@@ -107,6 +117,9 @@ export async function offerUsage(id: string) {
     members: row?.members ?? 0,
     savings: Number(row?.savings ?? 0),
     lastRedeemedAt: row?.last_at?.toISOString() ?? null,
+    /** Times members opened it in the app, and how many members */
+    views: row?.views ?? 0,
+    viewers: row?.viewers ?? 0,
   };
 }
 

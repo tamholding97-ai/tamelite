@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -15,10 +16,11 @@ import { Panel, PanelHeader } from "@/components/ui/panel";
 import { useErrorMessage } from "@/hooks/use-error-message";
 import { cn } from "@/lib/cn";
 import { useCardTypes } from "@/features/card-types/hooks/use-card-types";
+import { SEGMENTS } from "@/features/members/components/segment-bar";
 import { fetchAudienceSize, useNotificationTypes, useSendBroadcast } from "../hooks/use-notifications";
 import { MemberPicker } from "./member-picker";
 
-const EMPTY = { titleEn: "", titleAr: "", bodyEn: "", bodyAr: "", type: "announcements", audience: "all", cardType: "" };
+const EMPTY = { titleEn: "", titleAr: "", bodyEn: "", bodyAr: "", type: "announcements", audience: "all", cardType: "", segment: "" };
 // The types a message can be sent as
 const SENDABLE = ["announcements", "partner_news", "new_offers"];
 const TITLE_MAX = 100;
@@ -27,7 +29,11 @@ const BODY_MAX = 1000;
 /** Write a message in English and Arabic, choose who gets it, confirm the count, send. */
 export function ComposePanel() {
   const t = useTranslations("notificationsPage");
+  const ts = useTranslations("members.segments");
   const tv = useTranslations("validation");
+  // ?segment=inactive (from Members' "Message them"): that group chosen
+  const fromSegment = useSearchParams().get("segment");
+  const startSegment = SEGMENTS.some((s) => s.key === fromSegment) ? fromSegment : "";
   const errorMessage = useErrorMessage();
   const { data: cardTypes = [] } = useCardTypes();
   const send = useSendBroadcast();
@@ -39,9 +45,10 @@ export function ComposePanel() {
 
   const text = (max) => z.string().trim().min(1, tv("required")).max(max, tv("maxLength", { max }));
   const schema = z
-    .object({ titleEn: text(TITLE_MAX), titleAr: text(TITLE_MAX), bodyEn: text(BODY_MAX), bodyAr: text(BODY_MAX), type: z.string(), audience: z.string(), cardType: z.string() })
+    .object({ titleEn: text(TITLE_MAX), titleAr: text(TITLE_MAX), bodyEn: text(BODY_MAX), bodyAr: text(BODY_MAX), type: z.string(), audience: z.string(), cardType: z.string(), segment: z.string() })
     .superRefine((v, ctx) => {
       if (v.audience === "card_type" && !v.cardType) ctx.addIssue({ code: "custom", path: ["cardType"], message: tv("required") });
+      if (v.audience === "segment" && !v.segment) ctx.addIssue({ code: "custom", path: ["segment"], message: tv("required") });
     });
 
   const {
@@ -51,7 +58,7 @@ export function ComposePanel() {
     reset,
     setError,
     formState: { errors },
-  } = useForm({ resolver: zodResolver(schema), defaultValues: EMPTY });
+  } = useForm({ resolver: zodResolver(schema), defaultValues: startSegment ? { ...EMPTY, audience: "segment", segment: startSegment } : EMPTY });
   const audience = watch("audience");
   const counter = (field, max) => `${(watch(field) ?? "").length}/${max}`;
 
@@ -70,6 +77,7 @@ export function ComposePanel() {
       audience: values.audience,
       ...(values.audience === "card_type" ? { cardType: values.cardType } : {}),
       ...(values.audience === "member" ? { memberId: member.id } : {}),
+      ...(values.audience === "segment" ? { segment: values.segment } : {}),
     };
     setChecking(true);
     try {
@@ -131,8 +139,21 @@ export function ComposePanel() {
               <option value="all">{t("audience.all")}</option>
               <option value="card_type">{t("audience.card_type")}</option>
               <option value="member">{t("audience.member")}</option>
+              <option value="segment">{t("audience.segment")}</option>
             </Select>
           </Field>
+          {audience === "segment" && (
+            <Field label={t("compose.segment")} htmlFor="n-segment" error={errors.segment?.message}>
+              <Select id="n-segment" aria-invalid={!!errors.segment} {...register("segment")}>
+                <option value="">{t("compose.chooseSegment")}</option>
+                {SEGMENTS.map((s) => (
+                  <option key={s.key} value={s.key}>
+                    {ts(`${s.key}.label`)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
           {audience === "card_type" && (
             <Field label={t("compose.cardType")} htmlFor="n-card-type" error={errors.cardType?.message}>
               <Select id="n-card-type" aria-invalid={!!errors.cardType} {...register("cardType")}>

@@ -1,6 +1,7 @@
 import { db, queryOne, queryRows, type Queryable } from "@/lib/db";
 import type { BroadcastRow, NotificationContent, NotificationKind, NotificationTypeKey, NotificationTypeRow } from "./notifications.types";
 import type { AudienceQuery, SendBroadcastBody } from "./notifications.validation";
+import { SEGMENT_SQL } from "@/modules/members/member-segments";
 
 // Suspended and deactivated members don't receive notifications
 const CAN_RECEIVE = `m.status NOT IN ('suspended', 'deactivated', 'deleted')`;
@@ -50,8 +51,9 @@ export async function updateType(key: string, changes: Record<string, unknown>, 
   if (sets.length) await db.query(`UPDATE notification_types SET ${sets.join(", ")}, updated_by = $2, updated_at = now() WHERE key = $1`, values);
 }
 
-function audienceWhere(a: Pick<AudienceQuery, "audience" | "cardType" | "memberId">, values: unknown[]) {
+function audienceWhere(a: Pick<AudienceQuery, "audience" | "cardType" | "memberId" | "segment">, values: unknown[]) {
   const where = [CAN_RECEIVE];
+  if (a.audience === "segment") where.push(`(${SEGMENT_SQL[a.segment!]})`);
   if (a.audience === "card_type") {
     values.push(a.cardType);
     where.push(`m.plan = $${values.length}`);
@@ -96,8 +98,8 @@ export async function insertNotification(
 
 export async function insertBroadcast(input: SendBroadcastBody, sentBy: string, q: Queryable) {
   const row = await queryOne<{ id: string }>(
-    `INSERT INTO notification_broadcasts (title_en, title_ar, body_en, body_ar, audience, audience_card_type, audience_member_id, sent_by, type_key)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+    `INSERT INTO notification_broadcasts (title_en, title_ar, body_en, body_ar, audience, audience_card_type, audience_member_id, sent_by, type_key, audience_segment)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
     [
       input.titleEn,
       input.titleAr,
@@ -108,6 +110,7 @@ export async function insertBroadcast(input: SendBroadcastBody, sentBy: string, 
       input.audience === "member" ? input.memberId : null,
       sentBy,
       input.type,
+      input.audience === "segment" ? input.segment : null,
     ],
     q,
   );

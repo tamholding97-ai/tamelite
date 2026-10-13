@@ -42,6 +42,8 @@ const schema = z.object({
       .transform((v) => v === "on"),
   ),
   MEMBERSHIP_JOBS_INTERVAL_MINUTES: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(1440).default(60)),
+  // Delete what members opened in the app and their app sessions after this many days (0 = keep all)
+  ACTIVITY_RETENTION_DAYS: z.preprocess(blankToUndefined, z.coerce.number().int().min(0).max(3650).default(0)),
   // Push notifications (Firebase Cloud Messaging): the service-account key, as a file path or its JSON
   FIREBASE_SERVICE_ACCOUNT_FILE: z.preprocess(blankToUndefined, z.string().optional()),
   FIREBASE_SERVICE_ACCOUNT_JSON: z.preprocess(blankToUndefined, z.string().optional()),

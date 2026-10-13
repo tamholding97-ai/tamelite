@@ -20,7 +20,7 @@ const cardPrice = z.object({
   offerPrice: price.optional(),
 });
 
-export const OFFER_SORTS = ["createdAt", "title", "offerPrice", "validTo", "likes"] as const;
+export const OFFER_SORTS = ["createdAt", "title", "offerPrice", "validTo", "likes", "views", "redemptions"] as const;
 
 export const listOffersQuery = z.object({
   status: queryWithDefault(z.enum(["active", "inactive"]), "active"),

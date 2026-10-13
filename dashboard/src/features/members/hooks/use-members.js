@@ -14,6 +14,11 @@ export function useMembers(params, { enabled = true } = {}) {
   });
 }
 
+/** How many members are in each segment (inactive, expiring, neverRedeemed, topSavers). */
+export function useMemberSegments() {
+  return useQuery({ queryKey: ["members", "segments"], queryFn: () => membersService.segments() });
+}
+
 /** The member's card (3D view on their page). Refetched every 50 minutes: its photo links last an hour. */
 export function useMemberCard(id) {
   return useQuery({ queryKey: ["members", "card", id], queryFn: () => membersService.card(id), refetchInterval: 50 * 60_000 });

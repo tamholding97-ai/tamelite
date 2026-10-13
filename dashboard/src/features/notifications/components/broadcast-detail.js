@@ -16,6 +16,7 @@ const dateFormat = { dateStyle: "medium", timeStyle: "short" };
 /** One sent message in full, in both languages, with who got it and how it was delivered. */
 export function BroadcastDetail({ id }) {
   const t = useTranslations("notificationsPage");
+  const ts = useTranslations("members.segments");
   const tc = useTranslations("common");
   const format = useFormatter();
   const errorMessage = useErrorMessage();
@@ -31,6 +32,8 @@ export function BroadcastDetail({ id }) {
       ? t("audience.all")
       : b.audience.type === "card_type"
         ? t("audience.cardTypeNamed", { name: b.audience.cardType?.name ?? "" })
+        : b.audience.type === "segment"
+        ? t("audience.segmentNamed", { name: ts(`${b.audience.segment}.label`) })
         : `${b.audience.member?.name ?? ""} · ${b.audience.member?.email ?? ""}`;
 
   return (
