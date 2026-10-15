@@ -92,6 +92,10 @@ const schema = z.object({
   // Membership payments: "true" once a payment gateway is connected: a paid membership request (choose,
   // upgrade, renew) then waits for the payment (30 minutes). Until then a paid request is refused.
   PAYMENTS_ENABLED: z.preprocess(blankToUndefined, z.enum(["true", "false"]).default("false").transform((v) => v === "true")),
+  // Support tickets (Help & Support -> Contact Support: write to the team, get replies in the app): "true"
+  // once the app has the screens. Until then /support/tickets, /support/categories, /support/attachments
+  // and /support-files answer ROUTE_NOT_FOUND and aren't in the API docs. (One-way /feedback always works.)
+  SUPPORT_TICKETS_ENABLED: z.preprocess(blankToUndefined, z.enum(["true", "false"]).default("false").transform((v) => v === "true")),
   // Development / tests only (never in production): paid membership requests complete without a payment.
   // Off: with no payment gateway (PAYMENTS_ENABLED=false) a paid choose / upgrade / renew is refused.
   MEMBERSHIP_WITHOUT_PAYMENT: z

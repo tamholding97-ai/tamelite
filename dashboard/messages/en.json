@@ -53,11 +53,14 @@
       "popularLocations": "Popular Locations",
       "searchInsights": "Search Insights",
       "offerUse": "Offer Use",
-      "locationReport": "Location Report"
+      "locationReport": "Location Report",
+      "feedback": "Feedback",
+      "feedbackSupport": "Feedback & Support"
     },
     "titles": {
       "overview": "Platform Overview"
-    }
+    },
+    "badge": "{count, plural, one {# new feedback} other {# new feedback}}"
   },
   "common": {
     "loading": "Loading…",
@@ -518,7 +521,8 @@
       "categories": "Categories",
       "reports": "Reports",
       "partners": "Partners",
-      "offers": "Offers"
+      "offers": "Offers",
+      "feedback": "Feedback & Support"
     }
   },
   "settings": {
@@ -916,7 +920,9 @@
         "sessions": "App sessions",
         "applications": "Partner applications",
         "interests": "Interests they picked",
-        "timeline": "Everything, newest first"
+        "timeline": "Everything, newest first",
+        "feedback": "Feedback",
+        "support": "Support tickets"
       },
       "empty": {
         "redemptions": "No offers redeemed yet.",
@@ -935,7 +941,9 @@
         "sessions": "No app sessions yet.",
         "applications": "No partner applications.",
         "interests": "No interests picked.",
-        "timeline": "Nothing yet."
+        "timeline": "Nothing yet.",
+        "feedback": "No feedback sent.",
+        "support": "No support tickets."
       },
       "columns": {
         "offer": "Offer",
@@ -979,7 +987,12 @@
         "decided": "Decided",
         "interest": "Interest",
         "mainCategory": "Main category",
-        "event": "Event"
+        "event": "Event",
+        "ticket": "Ticket",
+        "subject": "Subject",
+        "lastActivity": "Last activity",
+        "message": "Message",
+        "reviewed": "Reviewed"
       },
       "redemptionStatus": {
         "claimed": "Waiting for scan",
@@ -2968,5 +2981,187 @@
     "my-redemptions": "My redemptions",
     "subscribe-success": "Subscribed",
     "partner-apply-success": "Partner application sent"
+  },
+  "feedback": {
+    "title": "Feedback & Support",
+    "description": "What members send from the app. Support: problems and questions, one ticket each, answered here (in the app, as a notification and by email). Feedback: one-way ideas and reports, no reply needed.",
+    "loadFailed": "Couldn't load the messages",
+    "notFound": "This ticket wasn't found.",
+    "empty": "No tickets here.",
+    "emptyNeedsReply": "All caught up: nothing needs a reply.",
+    "search": "Search subject, message, member or FB-number",
+    "unread": "Unread",
+    "unassigned": "Unassigned",
+    "nobody": "nobody",
+    "needsReply": "Needs reply",
+    "hasPictures": "Has pictures",
+    "you": "Team",
+    "team": "Support team",
+    "system": "System",
+    "picture": "Picture from the member",
+    "internalNote": "Internal note · only admins see this",
+    "conversation": "Conversation",
+    "settings": "Ticket",
+    "saveChanges": "Save changes",
+    "saved": "Ticket saved",
+    "replySent": "Reply sent to the member",
+    "noteSaved": "Note added",
+    "member": "Member",
+    "sentFrom": "Sent from",
+    "app": {
+      "title": "Feedback",
+      "views": {
+        "new": "New",
+        "reviewed": "Reviewed",
+        "all": "All"
+      },
+      "search": "Search message or member",
+      "allTypes": "All kinds",
+      "allPlatforms": "iOS and Android",
+      "types": {
+        "issue": "Issue",
+        "improvement": "Improvement",
+        "general": "General"
+      },
+      "columns": {
+        "type": "Kind",
+        "message": "Message",
+        "member": "Member",
+        "from": "Sent from",
+        "received": "Received",
+        "reviewed": "Reviewed"
+      },
+      "loadFailed": "Couldn't load the feedback",
+      "empty": "No feedback here.",
+      "emptyNew": "All caught up: no new feedback.",
+      "markReviewed": "Mark reviewed",
+      "markPage": "Mark all on this page reviewed",
+      "marked": "Marked reviewed",
+      "markedMany": "{count, plural, one {# marked reviewed} other {# marked reviewed}}",
+      "unmarked": "Back in New",
+      "reviewed": "Reviewed",
+      "reviewedBy": "{name}",
+      "undo": "Not reviewed (back to New)",
+      "dialog": {
+        "title": "Feedback",
+        "received": "Received",
+        "status": "Review",
+        "notReviewed": "Not reviewed yet",
+        "platform": "Platform",
+        "appVersion": "App version",
+        "phone": "Phone",
+        "language": "App language"
+      }
+    },
+    "otherTickets": "{count, plural, one {Their other ticket} other {Their other # tickets}}",
+    "tiles": {
+      "needsReply": "Need a reply",
+      "new": "New",
+      "waiting": "Waiting for member",
+      "resolved": "Resolved"
+    },
+    "views": {
+      "all": "All",
+      "needsReply": "Needs reply",
+      "unread": "Unread",
+      "mine": "Mine",
+      "new": "New",
+      "in_progress": "In progress",
+      "waiting_member": "Waiting for member",
+      "resolved": "Resolved",
+      "closed": "Closed"
+    },
+    "filters": {
+      "allCategories": "All topics",
+      "allPriorities": "Any priority",
+      "anyone": "Anyone",
+      "me": "Assigned to me",
+      "unassigned": "Unassigned"
+    },
+    "columns": {
+      "ticket": "Ticket",
+      "subject": "Subject",
+      "member": "Member",
+      "category": "Topic",
+      "priority": "Priority",
+      "status": "Status",
+      "assigned": "Assigned to",
+      "lastActivity": "Last activity"
+    },
+    "status": {
+      "new": "New",
+      "in_progress": "In progress",
+      "waiting_member": "Waiting for member",
+      "resolved": "Resolved",
+      "closed": "Closed"
+    },
+    "priority": {
+      "low": "Low",
+      "normal": "Normal",
+      "high": "High",
+      "urgent": "Urgent"
+    },
+    "category": {
+      "bug": "Something isn't working",
+      "payment": "Payment",
+      "account": "Account / sign-in",
+      "card": "Card / membership",
+      "offer": "Offer",
+      "partner": "Partner / branch",
+      "suggestion": "Suggestion",
+      "complaint": "Complaint",
+      "other": "Other"
+    },
+    "fields": {
+      "email": "Email",
+      "phone": "Mobile",
+      "card": "Card",
+      "memberStatus": "Status",
+      "memberSince": "Member since"
+    },
+    "composer": {
+      "reply": "Reply to member",
+      "note": "Internal note",
+      "replyHint": "{name} gets this in the app (Help & Support → My messages), as a notification and by email.",
+      "noteHint": "Only admins see notes. Nothing is sent to the member.",
+      "replyPlaceholder": "Write your reply…",
+      "notePlaceholder": "What you found, what to do next…",
+      "after": "After sending, the ticket is",
+      "send": "Send reply",
+      "saveNote": "Add note",
+      "closed": "This ticket is closed. Change its status to reply again."
+    },
+    "delivery": {
+      "read": "Read {when}",
+      "push": "Push: {status}",
+      "email": "Email: {status}",
+      "states": {
+        "sent": "sent",
+        "failed": "failed",
+        "no_device": "no phone with notifications",
+        "pending": "sending",
+        "no_email": "no email",
+        "not_configured": "email not set up",
+        "skipped": "not sent"
+      }
+    },
+    "activity": {
+      "title": "Activity",
+      "changed": "{by} changed {what}: {from} → {to}",
+      "reopened": "The member wrote again: reopened",
+      "created": "{name} sent it",
+      "status": "status",
+      "priority": "priority",
+      "category": "topic",
+      "assigned": "assignment"
+    },
+    "tabs": {
+      "support": "Support",
+      "feedback": "Feedback",
+      "supportCount": "{count, plural, one {# needs a reply} other {# need a reply}}",
+      "feedbackCount": "{count} new"
+    },
+    "appVersionLabel": "app",
+    "descriptionFeedbackOnly": "Ideas and reports members send from the app: an issue, an improvement or general feedback. No reply needed: read them and mark them reviewed."
   }
 }
