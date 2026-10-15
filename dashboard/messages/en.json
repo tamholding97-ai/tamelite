@@ -97,7 +97,9 @@
     "dragToReorder": "Drag to reorder",
     "save": "Save",
     "backTo": "Back to {name}",
-    "confirm": "Confirm"
+    "confirm": "Confirm",
+    "searchList": "Search…",
+    "noMatches": "No matches"
   },
   "auth": {
     "title": "Sign in",
@@ -2644,7 +2646,7 @@
     "title": "Partner Promotions",
     "description": "Pictures that promote a partner in the app. Each shows from its start date to its end date (both included); the day after the end it becomes inactive by itself.",
     "add": "Add promotion",
-    "addTitle": "Add a partner promotion",
+    "addTitle": "Add a promotion",
     "editTitle": "Edit the promotion of {name}",
     "added": "Promotion of {name} added",
     "saved": "Promotion of {name} saved",
@@ -2689,20 +2691,29 @@
       "pictureHint": "A wide picture (about 2:1) works best. JPG, PNG or WebP, up to 10 MB.",
       "pictureRequired": "Choose a picture",
       "partner": "Partner",
-      "partnerHint": "Only active partners.",
+      "partnerHint": "Active partners only, or “Other (not a partner)” at the end of the list.",
       "choosePartner": "Choose a partner",
       "startsOn": "Start date",
       "startsOnHint": "Shown in the app from this day.",
       "endsOn": "End date",
       "endsOnHint": "Last day shown. The day after, it becomes inactive by itself.",
       "endBeforeStart": "The end date can't be before the start date",
-      "isActive": "Active (shown in the app between its dates)"
+      "isActive": "Active (shown in the app between its dates)",
+      "otherOption": "Other (not a partner)",
+      "otherHint": "Not for a partner: e.g. a TAM Elite announcement or an event. The title shows instead of a partner name; tapping opens the link (no link: nothing opens).",
+      "titleEn": "Title (English)",
+      "titleAr": "Title (Arabic)",
+      "link": "Link (optional)",
+      "linkHint": "A web page opened when it's tapped, starting with https://",
+      "linkInvalid": "A full link starting with https://"
     },
     "removeDialog": {
       "title": "Delete the promotion of {name}?",
       "body": "It stops showing in the app and leaves this list. It's kept in the database.",
       "submit": "Delete"
-    }
+    },
+    "otherBadge": "Other",
+    "noLink": "No link"
   },
   "locations": {
     "title": "Popular Locations",

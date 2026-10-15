@@ -16,9 +16,14 @@ import { savePicture } from "@/services/attachments.service";
 import { useErrorMessage } from "@/hooks/use-error-message";
 import { useCreatePromotion, usePromotionPartners, useUpdatePromotion } from "../hooks/use-promotions";
 
-const EMPTY = { partnerId: "", startsOn: "", endsOn: "", isActive: true };
+const EMPTY = { partnerId: "", titleEn: "", titleAr: "", linkUrl: "", startsOn: "", endsOn: "", isActive: true };
+// The partner choice for a promotion that isn't for a partner
+const OTHER = "other";
 
-/** Add (promotion = null) or edit a partner promotion: picture, active partner, start and end dates. */
+/**
+ * Add (promotion = null) or edit a promotion: picture, an active partner (or "Other": not for a partner,
+ * with a title in both languages and an optional link opened on tap), start and end dates.
+ */
 export function PromotionDialog({ open, promotion, onClose }) {
   const t = useTranslations();
   const errorMessage = useErrorMessage();
@@ -34,16 +39,26 @@ export function PromotionDialog({ open, promotion, onClose }) {
   const schema = z
     .object({
       partnerId: z.string().min(1, t("promotions.fields.choosePartner")),
+      titleEn: z.string().trim().max(80, t("validation.maxLength", { max: 80 })),
+      titleAr: z.string().trim().max(80, t("validation.maxLength", { max: 80 })),
+      linkUrl: z
+        .string()
+        .trim()
+        .max(500, t("validation.maxLength", { max: 500 }))
+        .refine((u) => u === "" || /^https:\/\/\S+\.\S+$/.test(u), t("promotions.fields.linkInvalid")),
       startsOn: z.string().min(1, t("validation.required")),
       endsOn: z.string().min(1, t("validation.required")),
       isActive: z.boolean(),
     })
-    .refine((v) => !v.startsOn || !v.endsOn || v.endsOn >= v.startsOn, { path: ["endsOn"], message: t("promotions.fields.endBeforeStart") });
+    .refine((v) => !v.startsOn || !v.endsOn || v.endsOn >= v.startsOn, { path: ["endsOn"], message: t("promotions.fields.endBeforeStart") })
+    .refine((v) => v.partnerId !== OTHER || v.titleEn, { path: ["titleEn"], message: t("validation.required") })
+    .refine((v) => v.partnerId !== OTHER || v.titleAr, { path: ["titleAr"], message: t("validation.required") });
 
   const {
     register,
     handleSubmit,
     reset,
+    watch,
     setError,
     formState: { errors },
   } = useForm({ resolver: zodResolver(schema), defaultValues: EMPTY });
@@ -52,7 +67,19 @@ export function PromotionDialog({ open, promotion, onClose }) {
     if (!open) return;
     setPicture({});
     setPictureError(null);
-    reset(promotion ? { partnerId: promotion.partner.id, startsOn: promotion.startsOn, endsOn: promotion.endsOn, isActive: promotion.isActive } : EMPTY);
+    reset(
+      promotion
+        ? {
+            partnerId: promotion.partner?.id ?? OTHER,
+            titleEn: promotion.titleEn ?? "",
+            titleAr: promotion.titleAr ?? "",
+            linkUrl: promotion.linkUrl ?? "",
+            startsOn: promotion.startsOn,
+            endsOn: promotion.endsOn,
+            isActive: promotion.isActive,
+          }
+        : EMPTY,
+    );
   }, [open, promotion, reset]);
 
   const close = () => {
@@ -60,23 +87,35 @@ export function PromotionDialog({ open, promotion, onClose }) {
     onClose();
   };
 
-  // The active partners; when editing, its partner stays in the list even if it's inactive now
+  // The active partners; when editing, its partner stays in the list even if it's inactive now. Last: "Other".
   const options = [...(partners?.items ?? [])];
-  if (promotion && !options.some((p) => p.id === promotion.partner.id)) {
+  if (promotion?.partner && !options.some((p) => p.id === promotion.partner.id)) {
     options.unshift({ id: promotion.partner.id, name: `${promotion.partner.name} (${t("promotions.partnerInactive")})` });
   }
+  options.push({ id: OTHER, name: t("promotions.fields.otherOption") });
+  const isOther = watch("partnerId") === OTHER;
 
   const onSubmit = (values) => {
     // A picture is required: a new one, or the one it has
     const hasPicture = picture.file || (promotion?.picture && !picture.remove);
     if (!hasPicture) return setPictureError(t("promotions.fields.pictureRequired"));
-    mutation.mutate(promotion ? { id: promotion.id, ...values } : values, {
+    const other = values.partnerId === OTHER;
+    const payload = {
+      partnerId: other ? null : values.partnerId,
+      titleEn: other ? values.titleEn : null,
+      titleAr: other ? values.titleAr : null,
+      linkUrl: other ? values.linkUrl || null : null,
+      startsOn: values.startsOn,
+      endsOn: values.endsOn,
+      isActive: values.isActive,
+    };
+    mutation.mutate(promotion ? { id: promotion.id, ...payload } : payload, {
       onSuccess: async (saved) => {
         setSavingPicture(true);
         try {
           await savePicture({ ownerType: "promotion", ownerId: saved.id, purpose: "cover", current: promotion?.picture, choice: picture });
           await queryClient.invalidateQueries({ queryKey: ["promotions"] });
-          toast.success(t(promotion ? "promotions.saved" : "promotions.added", { name: saved.partner.name }));
+          toast.success(t(promotion ? "promotions.saved" : "promotions.added", { name: saved.name }));
           close();
         } catch (error) {
           setError("root", { message: t("pictures.saveFailed", { reason: errorMessage(error) }) });
@@ -93,7 +132,7 @@ export function PromotionDialog({ open, promotion, onClose }) {
   };
 
   return (
-    <Dialog open={open} onClose={close} title={promotion ? t("promotions.editTitle", { name: promotion.partner.name }) : t("promotions.addTitle")} closeLabel={t("common.close")} wide>
+    <Dialog open={open} onClose={close} title={promotion ? t("promotions.editTitle", { name: promotion.name }) : t("promotions.addTitle")} closeLabel={t("common.close")} wide>
       <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
           <ImagePicker
@@ -125,6 +164,23 @@ export function PromotionDialog({ open, promotion, onClose }) {
             ))}
           </Select>
         </Field>
+
+        {isOther && (
+          <div className="border-line bg-paper/40 flex flex-col gap-4 rounded-xl border p-4">
+            <p className="text-muted text-[13px]">{t("promotions.fields.otherHint")}</p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label={t("promotions.fields.titleEn")} htmlFor="promo-title-en" error={errors.titleEn?.message}>
+                <Input id="promo-title-en" dir="ltr" maxLength={80} placeholder="Ramadan Nights" aria-invalid={!!errors.titleEn} {...register("titleEn")} />
+              </Field>
+              <Field label={t("promotions.fields.titleAr")} htmlFor="promo-title-ar" error={errors.titleAr?.message}>
+                <Input id="promo-title-ar" dir="rtl" lang="ar" maxLength={80} aria-invalid={!!errors.titleAr} {...register("titleAr")} />
+              </Field>
+            </div>
+            <Field label={t("promotions.fields.link")} htmlFor="promo-link" hint={t("promotions.fields.linkHint")} error={errors.linkUrl?.message}>
+              <Input id="promo-link" dir="ltr" type="url" placeholder="https://tamelite.com/events" aria-invalid={!!errors.linkUrl} {...register("linkUrl")} />
+            </Field>
+          </div>
+        )}
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t("promotions.fields.startsOn")} htmlFor="promo-start" hint={t("promotions.fields.startsOnHint")} error={errors.startsOn?.message}>

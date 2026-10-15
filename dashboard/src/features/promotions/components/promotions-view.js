@@ -49,7 +49,7 @@ export function PromotionsView() {
     update.mutate(
       { id: promotion.id, isActive },
       {
-        onSuccess: () => toast.success(t(isActive ? "promotions.activated" : "promotions.deactivated", { name: promotion.partner.name })),
+        onSuccess: () => toast.success(t(isActive ? "promotions.activated" : "promotions.deactivated", { name: promotion.name })),
         onError: (err) => toast.error(errorMessage(err)),
       },
     );
@@ -60,7 +60,7 @@ export function PromotionsView() {
   const confirmRemove = () =>
     remove.mutate(removing.id, {
       onSuccess: () => {
-        toast.success(t("promotions.removed", { name: removing.partner.name }));
+        toast.success(t("promotions.removed", { name: removing.name }));
         closeRemove();
       },
       onError: (err) => toast.error(errorMessage(err)),
@@ -162,10 +162,28 @@ export function PromotionsView() {
                       )}
                     </Td>
                     <Td>
-                      <Link href={`/partners/${p.partner.id}`} className="text-ink hover:text-brand font-medium hover:underline">
-                        {p.partner.name}
-                      </Link>
-                      {!p.partner.isActive && <p className="text-warning text-[13px]">{t("promotions.partnerInactiveHint")}</p>}
+                      {p.partner ? (
+                        <>
+                          <Link href={`/partners/${p.partner.id}`} className="text-ink hover:text-brand font-medium hover:underline">
+                            {p.partner.name}
+                          </Link>
+                          {!p.partner.isActive && <p className="text-warning text-[13px]">{t("promotions.partnerInactiveHint")}</p>}
+                        </>
+                      ) : (
+                        <>
+                          <p className="text-ink flex flex-wrap items-center gap-2 font-medium">
+                            {p.name}
+                            <Badge tone="neutral">{t("promotions.otherBadge")}</Badge>
+                          </p>
+                          {p.linkUrl ? (
+                            <a href={p.linkUrl} target="_blank" rel="noreferrer" className="text-brand block max-w-64 truncate text-[12.5px] hover:underline" dir="ltr">
+                              {p.linkUrl.replace(/^https:\/\//, "")}
+                            </a>
+                          ) : (
+                            <p className="text-muted text-[12.5px]">{t("promotions.noLink")}</p>
+                          )}
+                        </>
+                      )}
                     </Td>
                     <Td className="whitespace-nowrap text-[13px]">{day(p.startsOn)}</Td>
                     <Td className="whitespace-nowrap text-[13px]">{day(p.endsOn)}</Td>
@@ -183,7 +201,7 @@ export function PromotionsView() {
                     </Td>
                     <Td>
                       <div className="flex justify-end gap-1">
-                        <Button variant="ghost" size="icon" onClick={() => setEditing(p)} aria-label={t("promotions.editLabel", { name: p.partner.name })}>
+                        <Button variant="ghost" size="icon" onClick={() => setEditing(p)} aria-label={t("promotions.editLabel", { name: p.name })}>
                           <Pencil className="size-4" />
                         </Button>
                         {p.isActive ? (
@@ -192,7 +210,7 @@ export function PromotionsView() {
                             size="icon"
                             onClick={() => setActive(p, false)}
                             loading={update.isPending && update.variables?.id === p.id}
-                            aria-label={t("promotions.deactivateLabel", { name: p.partner.name })}
+                            aria-label={t("promotions.deactivateLabel", { name: p.name })}
                             className="text-warning hover:bg-warning-soft"
                           >
                             <PowerOff className="size-4" />
@@ -205,7 +223,7 @@ export function PromotionsView() {
                             loading={update.isPending && update.variables?.id === p.id}
                             disabled={p.state === "ended"}
                             tooltip={p.state === "ended" ? t("promotions.endedHint") : undefined}
-                            aria-label={t("promotions.activateLabel", { name: p.partner.name })}
+                            aria-label={t("promotions.activateLabel", { name: p.name })}
                           >
                             <RotateCcw className="size-4" />
                           </Button>
@@ -214,7 +232,7 @@ export function PromotionsView() {
                           variant="ghost"
                           size="icon"
                           onClick={() => setRemoving(p)}
-                          aria-label={t("promotions.removeLabel", { name: p.partner.name })}
+                          aria-label={t("promotions.removeLabel", { name: p.name })}
                           className="text-danger hover:bg-danger-soft"
                         >
                           <Trash2 className="size-4" />
@@ -243,7 +261,7 @@ export function PromotionsView() {
       <PromotionDialog open={editing !== undefined} promotion={editing ?? null} onClose={() => setEditing(undefined)} />
 
       {removing && (
-        <Dialog open onClose={closeRemove} title={t("promotions.removeDialog.title", { name: removing.partner.name })} description={t("promotions.removeDialog.body")} closeLabel={t("common.close")}>
+        <Dialog open onClose={closeRemove} title={t("promotions.removeDialog.title", { name: removing.name })} description={t("promotions.removeDialog.body")} closeLabel={t("common.close")}>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={closeRemove} disabled={remove.isPending}>
               {t("common.cancel")}
