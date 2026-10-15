@@ -87,7 +87,7 @@ export function publicRoute<P extends Params = Params>(fn: (ctx: PublicContext<P
     let ctx: PublicContext<P> | null = null;
     try {
       ctx = await baseContext(req, context);
-      if (!options.skipVersionCheck) assertSupportedApp(ctx.client);
+      if (!options.skipVersionCheck) await assertSupportedApp(ctx.client);
       return await fn(ctx);
     } catch (error) {
       return toErrorResponse(error, req, ctx, null, options);
@@ -102,7 +102,7 @@ export function route<P extends Params = Params>(fn: (ctx: Context<P>) => Promis
     let memberId: string | null = null;
     try {
       ctx = await baseContext(req, context);
-      if (!options.skipVersionCheck) assertSupportedApp(ctx.client);
+      if (!options.skipVersionCheck) await assertSupportedApp(ctx.client);
       const member = await authenticate(req);
       memberId = member.id;
       // A runaway app loop or a stolen token can't hammer the API: 300 requests a minute per member

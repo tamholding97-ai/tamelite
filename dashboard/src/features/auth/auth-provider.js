@@ -103,9 +103,12 @@ export function AuthProvider({ children }) {
     [user],
   );
 
+  // The Super Admin section (App versions…) is for the super admin role only, whatever the permissions
+  const isSuperAdmin = user?.role?.key === "super_admin";
+
   const value = useMemo(
-    () => ({ user, status, login, logout, refresh, can, changePassword }),
-    [user, status, login, logout, refresh, can, changePassword],
+    () => ({ user, status, login, logout, refresh, can, isSuperAdmin, changePassword }),
+    [user, status, login, logout, refresh, can, isSuperAdmin, changePassword],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

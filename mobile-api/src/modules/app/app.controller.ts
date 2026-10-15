@@ -9,9 +9,10 @@ import { reportActivity, reportUsage } from "./app.service";
 import { reportActivityBody, reportErrorBody, reportUsageBody } from "./app.validation";
 
 // GET /api/v1/app/version  (public) - call at app start with X-Platform + X-App-Version:
-// { updateRequired, updateAvailable, minVersion, latestVersion, storeUrl, apiVersion }
+// { updateRequired, updateAvailable, minVersion, latestVersion, storeUrl, message, apiVersion }
+// (set by the super admin in the dashboard: Super Admin -> App versions)
 export const version = publicRoute(
-  async ({ client }) => ok(versionStatus(client.platform ?? "android", client.appVersion)),
+  async ({ client, locale }) => ok(await versionStatus(client.platform ?? "android", client.appVersion, locale)),
   { skipVersionCheck: true, empty: null },
 );
 

@@ -18,7 +18,8 @@
       "marketing": "Marketing",
       "finance": "Finance",
       "admin": "Admin",
-      "system": "System"
+      "system": "System",
+      "superAdmin": "Super Admin"
     },
     "items": {
       "overview": "Overview",
@@ -55,7 +56,8 @@
       "offerUse": "Offer Use",
       "locationReport": "Location Report",
       "feedback": "Feedback",
-      "feedbackSupport": "Feedback & Support"
+      "feedbackSupport": "Feedback & Support",
+      "appVersions": "App versions"
     },
     "titles": {
       "overview": "Platform Overview"
@@ -549,7 +551,8 @@
   },
   "forbidden": {
     "title": "You don't have access to this page",
-    "description": "Ask an admin with permission to manage roles to give your role access."
+    "description": "Ask an admin with permission to manage roles to give your role access.",
+    "superAdminOnly": "Only the Super Admin can open this page."
   },
   "brand": {
     "name": "TAM Elite",
@@ -2272,12 +2275,17 @@
       "closedBranch": "(closed)",
       "noBranches": "This partner has no branches yet. Add them on the Partners page.",
       "partnerHint": "The offer shows in the categories of the partner's branches it's valid at.",
-      "termsHint": "One point per box, up to 20. Press Enter for the next point.",
+      "termsHint": "Each point in English and Arabic, up to 20. Press Enter for the next point.",
       "addTerm": "Add point",
       "termPoint": "Point {n}",
       "removeTerm": "Remove point {n}",
       "termTooLong": "Each point can be up to {max} characters",
-      "termsTooMany": "Up to {max} points"
+      "termsTooMany": "Up to {max} points",
+      "terms": "Terms and conditions",
+      "english": "English",
+      "arabic": "Arabic",
+      "termPointIn": "Point {n}, {language}",
+      "termBothLanguages": "Write point {n} in both English and Arabic"
     },
     "endedChangeDate": "This offer has ended. Set a new end date and tick Active to show it again.",
     "filters": {
@@ -3163,5 +3171,70 @@
     },
     "appVersionLabel": "app",
     "descriptionFeedbackOnly": "Ideas and reports members send from the app: an issue, an improvement or general feedback. No reply needed: read them and mark them reviewed."
+  },
+  "appVersions": {
+    "title": "App versions",
+    "description": "When a new version of the app is out in the App Store or Play Store, set it here. The app checks this when it opens: older than the minimum must update, older than the latest sees “Update available”. It reaches the apps within half a minute.",
+    "loadFailed": "Couldn't load the app versions",
+    "savedBy": "Set by {name} · {when}",
+    "notSaved": "Not set here yet",
+    "notSavedHint": "Until this is saved once, the Mobile API's server settings are used for this platform.",
+    "save": "Save",
+    "saved": "{platform} versions saved. The app gets them within half a minute.",
+    "fields": {
+      "latest": "Latest version",
+      "min": "Minimum version",
+      "storeUrl": "Store link",
+      "messageEn": "Note with the update (English)",
+      "messageAr": "Note with the update (Arabic)"
+    },
+    "hints": {
+      "latest": "The newest version in the store. Older apps see “Update available” and can carry on.",
+      "min": "Older apps must update before they can be used. Leave empty to let every version in.",
+      "store": {
+        "android": "The app's Google Play page.",
+        "ios": "The app's App Store page."
+      },
+      "message": "Optional, up to 300 characters: what's new or why to update."
+    },
+    "impact": {
+      "mustUpdate": "Older than {version}: {devices, plural, one {# phone} other {# phones}} ({members, plural, one {# member} other {# members}}). They'll have to update before using the app.",
+      "noneOlder": "No phone runs a version older than {version}.",
+      "canUpdate": "{devices, plural, one {# phone} other {# phones}} will see “Update available” ({version})."
+    },
+    "errors": {
+      "version": "Use numbers and dots, like 2.4.1",
+      "minAfterLatest": "The minimum can't be newer than the latest version",
+      "storeUrl": "A full link starting with https://",
+      "message": "Up to 300 characters"
+    },
+    "confirm": {
+      "title": "Save the {platform} versions?",
+      "blocks": "Older than {version}: {devices, plural, one {# phone} other {# phones}} ({members, plural, one {# member} other {# members}}). They won't be able to use the app until they update. This reaches the apps within half a minute.",
+      "blocksNone": "Apps older than {version} will have to update. No phone runs one right now.",
+      "plain": "The app gets the new versions within half a minute."
+    },
+    "usage": {
+      "title": "Phones by app version (last 90 days)",
+      "empty": "No phones have used the app in the last 90 days.",
+      "version": "Version",
+      "devices": "Phones",
+      "members": "Members",
+      "lastSeen": "Last used",
+      "state": "Status",
+      "unknown": "Not reported"
+    },
+    "states": {
+      "mustUpdate": "Must update",
+      "canUpdate": "Can update",
+      "upToDate": "Up to date"
+    },
+    "history": {
+      "title": "Changes",
+      "empty": "No changes yet.",
+      "when": "When",
+      "platform": "Platform",
+      "by": "By"
+    }
   }
 }

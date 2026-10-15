@@ -31,14 +31,19 @@ export interface TwoFactorChallenge {
   expiresInSeconds: number;
 }
 
-/** Returned by register, login, Google sign-in and refresh. */
+/** Returned by register, login, OTP, Google, two-factor verify and refresh. */
 export interface AuthTokens {
   tokenType: "Bearer";
   accessToken: string;
   /** Seconds until the access token expires */
   expiresIn: number;
   refreshToken: string;
+  /** When the refresh token expires, by the server's clock */
   refreshTokenExpiresAt: string;
+  /** Seconds until the refresh token expires (a countdown: no clock needed) */
+  refreshTokenExpiresIn: number;
+  /** The server's time when these tokens were issued (ISO 8601 UTC): the app's time source */
+  serverTime: string;
 }
 
 export interface AuthResult extends AuthTokens {

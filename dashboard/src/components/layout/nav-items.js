@@ -1,12 +1,13 @@
 import {
   Award, BarChart3, Bell, Image, WalletCards, Bug, ClipboardList, FolderTree, Building2, CalendarClock, CreditCard, Crown, DollarSign, IdCard, Inbox, KeyRound, Layers, LayoutGrid, Link2,
-  LockKeyhole, Map as MapIcon, MapPin, MapPinned, Megaphone, MessageSquare, Percent, Receipt, SearchCheck, Settings, Tag, TicketCheck, Timer, TrendingUp, UserCog,
+  LockKeyhole, Map as MapIcon, Smartphone, MapPin, MapPinned, Megaphone, MessageSquare, Percent, Receipt, SearchCheck, Settings, Tag, TicketCheck, Timer, TrendingUp, UserCog,
 } from "lucide-react";
 import { FEEDBACK_NAV_KEY } from "@/lib/features";
 
 // Sidebar structure from the Figma design, plus the Admin group (admins, roles, permissions).
 // `group` -> messages nav.groups.<group>, `key` -> messages nav.items.<key>
 // `permission` -> hidden unless the signed-in user has it (see useAuth().can)
+// `superAdmin` -> only the super admin role sees it (the Super Admin section)
 export const NAV_GROUPS = [
   {
     group: "platform",
@@ -85,6 +86,11 @@ export const NAV_GROUPS = [
       { key: "roles", href: "/roles", icon: KeyRound, permission: "roles.view" },
       { key: "permissions", href: "/permissions", icon: LockKeyhole, permission: "roles.view" },
     ],
+  },
+  {
+    // Only the super admin: settings where a mistake affects every member at once
+    group: "superAdmin",
+    items: [{ key: "appVersions", href: "/app-versions", icon: Smartphone, superAdmin: true }],
   },
   {
     group: "system",
