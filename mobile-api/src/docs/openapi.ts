@@ -300,6 +300,8 @@ const tokensExample = {
   expiresIn: 900,
   refreshToken: "q8Zb0Q3tV1…",
   refreshTokenExpiresAt: "2026-10-24T10:15:00.000Z",
+  refreshTokenExpiresIn: 604800,
+  serverTime: "2026-10-17T10:15:00.000Z",
 };
 
 const authResultExample = { ...tokensExample, mustChangePassword: false, member: profileExample };
@@ -774,10 +776,22 @@ export const openApiSpec = {
       "The path version (`/api/v1`) is the API contract: v1 never changes in a breaking way; a breaking change ships as",
       "`/api/v2` while v1 keeps serving older apps until they're below the minimum version.",
       "",
-      "**Tokens:** sign-in returns a short-lived `accessToken` (send it as `Authorization: Bearer …`) and a long-lived",
-      "`refreshToken`. When a request fails with 401 `TOKEN_EXPIRED`, call `/auth/refresh` with the refresh token, store",
-      "the new pair, and retry. Every refresh returns a **new** refresh token and the old one stops working; if refresh",
-      "fails with 401, send the member to the sign-in screen.",
+      "**Tokens and sessions:**",
+      "",
+      "- Sign-in (login, OTP, Google, two-factor verify, register) and `/auth/refresh` return an `accessToken` (send it as",
+      "  `Authorization: Bearer …`, valid `expiresIn` seconds: 15 minutes) and a `refreshToken` (valid 7 days from the last",
+      "  sign-in or refresh: a member who opens the app at least once a week stays signed in).",
+      "- **Rotation:** every refresh returns a **new** refresh token and the old one stops working. Keep only the newest. Sending",
+      "  an old one again counts as stolen: `REFRESH_TOKEN_REUSED` and that whole sign-in ends. With several web tabs, let one",
+      "  refresh and the others pick up the stored new tokens.",
+      "- **When to refresh:** when a request fails with 401 `TOKEN_EXPIRED` (refresh once, then retry once; requests failing",
+      "  together share one refresh), or just before the access token's `exp`, judged by the **server's** clock.",
+      "- **Time:** never compare the server's times with the device clock (it can be wrong by hours). Use `serverTime` from",
+      "  the token responses (or the `Date` header on any response, readable from the web too) to know how far off the",
+      "  device is, or use the countdowns `expiresIn` / `refreshTokenExpiresIn`.",
+      "- **The session ends only when `/auth/refresh` answers 401:** `REFRESH_TOKEN_EXPIRED`, `REFRESH_TOKEN_INVALID`,",
+      "  `REFRESH_TOKEN_REUSED` or a blocked account (`ACCOUNT_SUSPENDED`…). Then send the member to sign in. Time-outs and",
+      "  lost connections never end it: keep the tokens and try again later.",
       "",
       "**Temporary passwords:** members added by an admin sign in with a temporary password and get",
       "`mustChangePassword: true`; the app should show the change-password screen before anything else.",
@@ -1137,7 +1151,7 @@ export const openApiSpec = {
       },
       Tokens: {
         type: "object",
-        required: ["tokenType", "accessToken", "expiresIn", "refreshToken", "refreshTokenExpiresAt"],
+        required: ["tokenType", "accessToken", "expiresIn", "refreshToken", "refreshTokenExpiresAt", "refreshTokenExpiresIn", "serverTime"],
         properties: {
           tokenType: { type: "string", enum: ["Bearer"] },
           accessToken: { type: "string", description: "Send as `Authorization: Bearer <accessToken>`" },
@@ -1147,8 +1161,17 @@ export const openApiSpec = {
             type: "string",
             format: "date-time",
             description:
-              "After this the member must sign in again: 7 days, renewed on every refresh. The refresh token is replaced on every use " +
+              "After this the member must sign in again: 7 days, renewed on every refresh. By the **server's** clock: don't compare it with " +
+              "the device clock (use `refreshTokenExpiresIn` or `serverTime`). The refresh token is replaced on every use " +
               "(keep only the newest); keep both tokens in encrypted storage (Keychain / Keystore, e.g. flutter_secure_storage), never plain preferences",
+          },
+          refreshTokenExpiresIn: { type: "integer", example: 604800, description: "Seconds until the refresh token expires (604800 = 7 days): a countdown, no clock needed" },
+          serverTime: {
+            type: "string",
+            format: "date-time",
+            description:
+              "The server's time when these tokens were issued (ISO 8601 UTC). The app's time source: device clock offset = serverTime - device time " +
+              "at receipt; judge the access token's `exp` with it. (The `Date` response header gives the same on every response, also readable from the web.)",
           },
         },
       },
@@ -1523,15 +1546,16 @@ export const openApiSpec = {
         tags: ["Auth"],
         summary: "Get new tokens with the refresh token",
         description:
-          "Call when a request fails with 401 `TOKEN_EXPIRED`. Returns a new access token **and a new refresh token**; the old refresh token stops " +
-          "working. If this fails with 401, the member must sign in again.",
+          "Call when a request fails with 401 `TOKEN_EXPIRED` (once, then retry the request once), or just before the access token expires by the " +
+          "server's clock. Returns a new access token **and a new refresh token** (another 7 days); the old refresh token stops working. " +
+          "Only a 401 from here ends the session (sign in again); a time-out or lost connection doesn't: keep the tokens and retry later.",
         requestBody: jsonBody({ type: "object", required: ["refreshToken"], properties: { refreshToken: { type: "string" } } }, { refreshToken: "q8Zb0Q3tV1…" }),
         responses: {
           200: ok("New tokens", { $ref: "#/components/schemas/Tokens" }, tokensExample),
           400: errors(400, [VALIDATION, BAD_JSON]),
           401: errors(401, [
             ["REFRESH_TOKEN_INVALID", "Unknown or signed-out refresh token"],
-            ["REFRESH_TOKEN_EXPIRED", "The session is older than REFRESH_TOKEN_DAYS"],
+            ["REFRESH_TOKEN_EXPIRED", "No sign-in or refresh for 7 days (REFRESH_TOKEN_DAYS)"],
             ["REFRESH_TOKEN_REUSED", "An old refresh token was used again; the whole sign-in was revoked for safety"],
             ...NOT_ACTIVE,
           ]),
@@ -1716,9 +1740,10 @@ export const openApiSpec = {
                 updateRequired: { type: "boolean" },
                 updateAvailable: { type: "boolean" },
                 storeUrl: { type: "string", nullable: true },
+                message: { type: "string", nullable: true, description: "A note from the team with the update (what's new / why), in the app's language; show it in the update dialog when there is one" },
               },
             },
-            { platform: "android", version: "1.0.0", apiVersion: "v1", minVersion: "1.0.0", latestVersion: "1.2.0", updateRequired: false, updateAvailable: true, storeUrl: "https://play.google.com/store/apps/details?id=…" },
+            { platform: "android", version: "1.0.0", apiVersion: "v1", minVersion: "1.0.0", latestVersion: "1.2.0", updateRequired: false, updateAvailable: true, storeUrl: "https://play.google.com/store/apps/details?id=…", message: "Faster offers and a new map view." },
           ),
         },
       },

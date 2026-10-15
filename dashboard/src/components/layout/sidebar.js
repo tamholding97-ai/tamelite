@@ -12,14 +12,14 @@ import { NAV_GROUPS } from "./nav-items";
 export function Sidebar({ open, collapsed, onToggleCollapse, onNavigate }) {
   const t = useTranslations("nav");
   const pathname = usePathname();
-  const { logout, can } = useAuth();
+  const { logout, can, isSuperAdmin } = useAuth();
   // The drawer on small screens always shows full labels
   const compact = collapsed && !open;
   // The Feedback & Support badge: feedback from the app not marked reviewed yet (the same query as the
   // page's Feedback tab, so marking one reviewed updates both)
   const { data: feedback } = useAppFeedbackList({ view: "new", page: 1, pageSize: 1 }, { enabled: can("feedback.manage") });
   const badges = { feedback: feedback?.counts.new ?? 0 };
-  const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((item) => can(item.permission)) })).filter(
+  const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((item) => (item.superAdmin ? isSuperAdmin : can(item.permission))) })).filter(
     (g) => g.items.length > 0,
   );
 

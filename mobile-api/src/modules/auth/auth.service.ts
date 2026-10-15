@@ -222,6 +222,8 @@ async function issueTokens(
     q,
   );
   const access = await signAccessToken(memberId, familyId);
+  const now = Date.now();
+  const refreshExpires = new Date(session.expires_at);
   return {
     sessionId: session.id,
     familyId,
@@ -229,7 +231,9 @@ async function issueTokens(
     accessToken: access.token,
     expiresIn: access.expiresIn,
     refreshToken,
-    refreshTokenExpiresAt: new Date(session.expires_at).toISOString(),
+    refreshTokenExpiresAt: refreshExpires.toISOString(),
+    refreshTokenExpiresIn: Math.max(0, Math.round((refreshExpires.getTime() - now) / 1000)),
+    serverTime: new Date(now).toISOString(),
   };
 }
 

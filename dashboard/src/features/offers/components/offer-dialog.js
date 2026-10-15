@@ -12,7 +12,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { GalleryPicker } from "@/components/ui/gallery-picker";
 import { ImagePicker } from "@/components/ui/image-picker";
-import { PointsField } from "@/components/ui/points-field";
+import { BilingualPointsField } from "@/components/ui/bilingual-points-field";
 import { controlClass, Input, Select } from "@/components/ui/input";
 import { useErrorMessage } from "@/hooks/use-error-message";
 import { cn } from "@/lib/cn";
@@ -39,7 +39,11 @@ const EMPTY = {
 };
 
 const toPrice = (v) => (v === "" ? null : Number(v));
-const points = (list) => list.map((p) => p.trim()).filter(Boolean);
+// Terms rows (English and Arabic together) without the empty ones, as the two lists the API takes
+function bothPoints(en, ar) {
+  const rows = Array.from({ length: Math.max(en.length, ar.length) }, (_, i) => [(en[i] ?? "").trim(), (ar[i] ?? "").trim()]).filter(([e, a]) => e || a);
+  return { termsEn: rows.map(([e]) => e), termsAr: rows.map(([, a]) => a) };
+}
 
 /**
  * Add (offer = null) or edit an offer: its partner (the offer is in the categories of the partner's
@@ -104,6 +108,16 @@ export function OfferDialog({ open, offer, defaults, lockPartner = null, onClose
       branchIds: z.array(z.string()),
     })
     .superRefine((v, ctx) => {
+      // Each point in both languages (the two lists stay in step: point 3 in English is point 3 in Arabic)
+      const half = Array.from({ length: Math.max(v.termsEn.length, v.termsAr.length) }, (_, i) => i).find(
+        (i) => !(v.termsEn[i] ?? "").trim() !== !(v.termsAr[i] ?? "").trim(),
+      );
+      if (half !== undefined)
+        ctx.addIssue({
+          code: "custom",
+          path: ["termsEn"],
+          message: t("offers.fields.termBothLanguages", { n: half + 1 }),
+        });
       if (!v.allBranches && v.branchIds.length === 0)
         ctx.addIssue({
           code: "custom",
@@ -172,11 +186,6 @@ export function OfferDialog({ open, offer, defaults, lockPartner = null, onClose
     "termsEn",
     "termsAr",
   ]);
-  const termsProps = {
-    addLabel: t("offers.fields.addTerm"),
-    pointLabel: (n) => t("offers.fields.termPoint", { n }),
-    removeLabel: (n) => t("offers.fields.removeTerm", { n }),
-  };
 
   // Partners to choose from: active ones, plus the offer's current one
   const partnerOptions = [...(partners ?? [])];
@@ -198,8 +207,8 @@ export function OfferDialog({ open, offer, defaults, lockPartner = null, onClose
     setCardError(null);
     const payload = {
       ...values,
-      termsEn: points(values.termsEn),
-      termsAr: points(values.termsAr),
+      // Rows with neither language are dropped (a half-filled one is stopped by the check above)
+      ...bothPoints(values.termsEn, values.termsAr),
       originalPrice: toPrice(values.originalPrice),
       cardPrices: cardPricesPayload(cardRows, values.originalPrice),
       validFrom: values.validFrom || null,
@@ -289,25 +298,23 @@ export function OfferDialog({ open, offer, defaults, lockPartner = null, onClose
           <Field label={t("offers.fields.descriptionAr")} htmlFor="offer-desc-ar" error={errors.descriptionAr?.message}>
             <textarea id="offer-desc-ar" dir="rtl" lang="ar" rows={3} className={textarea} {...register("descriptionAr")} />
           </Field>
-          <PointsField
-            label={t("offers.fields.termsEn")}
+          <BilingualPointsField
+            label={t("offers.fields.terms")}
             hint={t("offers.fields.termsHint")}
-            value={termsEn}
-            onChange={(v) => setValue("termsEn", v, { shouldValidate: Boolean(errors.termsEn) })}
-            error={errors.termsEn?.message}
-            dir="ltr"
-            placeholder="Dine-in only"
-            {...termsProps}
-          />
-          <PointsField
-            label={t("offers.fields.termsAr")}
-            hint={t("offers.fields.termsHint")}
-            value={termsAr}
-            onChange={(v) => setValue("termsAr", v, { shouldValidate: Boolean(errors.termsAr) })}
-            error={errors.termsAr?.message}
-            dir="rtl"
-            lang="ar"
-            {...termsProps}
+            en={termsEn}
+            ar={termsAr}
+            onChange={(en, ar) => {
+              const again = Boolean(errors.termsEn || errors.termsAr);
+              setValue("termsEn", en, { shouldValidate: again });
+              setValue("termsAr", ar, { shouldValidate: again });
+            }}
+            error={errors.termsEn?.message ?? errors.termsAr?.message}
+            labels={{ en: t("offers.fields.english"), ar: t("offers.fields.arabic") }}
+            addLabel={t("offers.fields.addTerm")}
+            pointLabel={(n, language) => t("offers.fields.termPointIn", { n, language })}
+            removeLabel={(n) => t("offers.fields.removeTerm", { n })}
+            placeholders={{ en: "Dine-in only", ar: "داخل المطعم فقط" }}
+            className="sm:col-span-2"
           />
         </div>
 
