@@ -2102,11 +2102,13 @@ export const openApiSpec = {
     "/api/v1/promotions": {
       get: {
         tags: ["Partners"],
-        summary: "Partner promotions",
+        summary: "Promotions",
         description:
-          "Promotion pictures the super admin adds in the dashboard (Partner Promotions), each for one partner. Only live ones: " +
-          "active, today (server date) between `startsOn` and `endsOn` (both included), the partner active, with a picture. " +
-          "Scheduled, ended and inactive ones are never sent. Tapping one opens the partner: `GET /partners/{partnerId}`.",
+          "Promotion pictures the super admin adds in the dashboard (Partner Promotions). Only live ones: active, today (server date) " +
+          "between `startsOn` and `endsOn` (both included), its partner active, with a picture. Scheduled, ended and inactive ones are " +
+          "never sent. Two types: `partner` (tapping opens the partner: `GET /partners/{partnerId}`) and `other`, not for a partner " +
+          "(a TAM Elite announcement, an event): `partnerId` and `partnerLogo` are null; tapping opens `linkUrl` (in the browser), or " +
+          "nothing when it's null. Show `title` as its name.",
         security: [{ bearerAuth: [] }],
         parameters: [...PAGE_PARAMS],
         responses: {
@@ -2121,11 +2123,14 @@ export const openApiSpec = {
                     type: "object",
                     properties: {
                       id: { type: "string", format: "uuid" },
+                      type: { type: "string", enum: ["partner", "other"] },
+                      title: { type: "string", description: "The partner's name, or an `other` promotion's title (in the app's language)" },
                       image: { type: "string", description: "Picture URL (WebP, up to about 1600 px wide)" },
                       imageMedium: { type: "string", description: "Smaller copy (about 900 px)" },
-                      partnerId: { type: "string", format: "uuid" },
-                      partnerName: { type: "string" },
-                      partnerLogo: { type: "string", nullable: true, description: "Logo URL" },
+                      partnerId: { type: "string", format: "uuid", nullable: true, description: "null for `other`" },
+                      partnerName: { type: "string", description: "Same as `title` (kept for older apps)" },
+                      partnerLogo: { type: "string", nullable: true, description: "Logo URL (null for `other`)" },
+                      linkUrl: { type: "string", nullable: true, description: "`other` only: open on tap; null: nothing opens" },
                       startsOn: { type: "string", format: "date" },
                       endsOn: { type: "string", format: "date" },
                     },
@@ -2142,11 +2147,14 @@ export const openApiSpec = {
               items: [
                 {
                   id: "7d2c1b0a-0000-4000-8000-000000000001",
+                  type: "partner",
+                  title: "&deli",
                   image: "https://media.tamelite.com/promotions/2026/10/promo-large.webp",
                   imageMedium: "https://media.tamelite.com/promotions/2026/10/promo-medium.webp",
                   partnerId: "49890625-9be9-490d-a8e3-7e16137ee908",
                   partnerName: "&deli",
                   partnerLogo: "https://media.tamelite.com/partners/2026/09/logo-small.webp",
+                  linkUrl: null,
                   startsOn: "2026-10-01",
                   endsOn: "2026-10-31",
                 },

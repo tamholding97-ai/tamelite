@@ -10,16 +10,31 @@ export const PROMOTION_SORTS = ["partner", "picture", "startsOn", "endsOn", "sta
 
 export const listPromotionsQuery = z.object({
   state: optionalQuery(z.enum(PROMOTION_STATES)),
-  partnerId: optionalQuery(z.string().uuid()),
+  // A partner's id, or "other" (promotions not for a partner)
+  partnerId: optionalQuery(z.union([z.string().uuid(), z.literal("other")])),
   page: queryWithDefault(z.coerce.number().int().min(1), 1),
   pageSize: queryWithDefault(z.coerce.number().int().min(1).max(PAGE_SIZE_MAX), 20),
   sortBy: queryWithDefault(z.enum(PROMOTION_SORTS), "state"),
   sortDir: queryWithDefault(z.enum(["asc", "desc"]), "asc"),
 });
 
-export const createPromotionBody = z.object({
-  /** An active partner */
-  partnerId: z.string().uuid("Choose a partner"),
+const title = z.string().trim().min(1).max(80).nullable().optional();
+
+const promotionFields = z.object({
+  /** An active partner, or null: "Other" (not for a partner: a title instead, and an optional link) */
+  partnerId: z.string().uuid("Choose a partner").nullable(),
+  /** "Other" only: shown instead of a partner's name (both languages) */
+  titleEn: title,
+  titleAr: title,
+  /** "Other" only: opened when the promotion is tapped (none: nothing opens) */
+  linkUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .url("A full link")
+    .refine((u) => u.startsWith("https://"), "The link starts with https://")
+    .nullable()
+    .optional(),
   /** Shown in the app from this day (server date) */
   startsOn: isoDate,
   /** Shown up to and including this day; the day after, it becomes inactive by itself */
@@ -27,9 +42,14 @@ export const createPromotionBody = z.object({
   isActive: z.boolean().default(true),
 });
 
-export const updatePromotionBody = createPromotionBody
-  .partial()
-  .refine((v) => Object.keys(v).length > 0, "Nothing to update");
+export const createPromotionBody = promotionFields.superRefine((v, ctx) => {
+  if (v.partnerId === null && (!v.titleEn || !v.titleAr)) {
+    ctx.addIssue({ code: "custom", path: [v.titleEn ? "titleAr" : "titleEn"], message: "Add the title in English and Arabic" });
+  }
+});
+
+/** Any of the fields; switching to or from "Other" is checked against the saved promotion */
+export const updatePromotionBody = promotionFields.partial().refine((v) => Object.keys(v).length > 0, "Nothing to update");
 
 export type ListPromotionsQuery = z.infer<typeof listPromotionsQuery>;
 export type CreatePromotionBody = z.infer<typeof createPromotionBody>;

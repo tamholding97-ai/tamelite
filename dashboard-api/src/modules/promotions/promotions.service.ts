@@ -10,13 +10,19 @@ import type { CreatePromotionBody, ListPromotionsQuery, UpdatePromotionBody } fr
 // after the end it becomes inactive by itself ("ended", the hourly job). The super admin can make it
 // inactive at any time. Never deleted: "delete" marks it removed and it leaves the list.
 // The app gets only live ones: active, in its dates, its partner active, with a picture.
+// "Other" promotions (partner_id NULL) aren't for a partner: a title (both languages) instead of its
+// name, and an optional link opened on tap.
 
 interface PromotionRow {
   id: string;
-  partner_id: string;
-  partner_name_en: string;
-  partner_name_ar: string;
+  partner_id: string | null;
+  partner_name_en: string | null;
+  partner_name_ar: string | null;
+  /** true for "Other" ones (no partner to be inactive) */
   partner_active: boolean;
+  title_en: string | null;
+  title_ar: string | null;
+  link_url: string | null;
   starts_on: string;
   ends_on: string;
   status: "active" | "inactive";
@@ -37,15 +43,15 @@ const STATE = `CASE
     ELSE 'live' END`;
 
 const SELECT = `
-  SELECT pr.id, pr.partner_id, p.name_en AS partner_name_en, p.name_ar AS partner_name_ar, p.status = 'active' AS partner_active,
-         pr.starts_on::text, pr.ends_on::text, pr.status, pr.inactive_reason, ${STATE} AS state, pr.created_at, pr.updated_at,
+  SELECT pr.id, pr.partner_id, p.name_en AS partner_name_en, p.name_ar AS partner_name_ar, COALESCE(p.status = 'active', true) AS partner_active,
+         pr.title_en, pr.title_ar, pr.link_url, pr.starts_on::text, pr.ends_on::text, pr.status, pr.inactive_reason, ${STATE} AS state, pr.created_at, pr.updated_at,
          u.name AS updated_by_name
   FROM partner_promotions pr
-  JOIN partners p ON p.id = pr.partner_id
+  LEFT JOIN partners p ON p.id = pr.partner_id
   LEFT JOIN users u ON u.id = COALESCE(pr.updated_by, pr.created_by)`;
 
 const SORT_SQL: Record<ListPromotionsQuery["sortBy"], string> = {
-  partner: "lower(p.name_en)",
+  partner: "lower(COALESCE(p.name_en, pr.title_en))",
   picture: `EXISTS (SELECT 1 FROM attachments a WHERE a.owner_type = 'promotion' AND a.owner_id = pr.id AND a.status = 'active')`,
   startsOn: "pr.starts_on",
   endsOn: "pr.ends_on",
@@ -63,13 +69,24 @@ async function present(rows: PromotionRow[], locale: Locale) {
       "promotion",
       rows.map((r) => r.id),
     ),
-    picturesFor("partner", [...new Set(rows.map((r) => r.partner_id))]),
+    picturesFor("partner", [...new Set(rows.flatMap((r) => (r.partner_id ? [r.partner_id] : [])))]),
   ]);
   return rows.map((r) => {
     const picture = pictures.get(r.id)?.cover ?? null;
+    const partner = r.partner_id
+      ? { id: r.partner_id, name: pick(r.partner_name_en ?? "", r.partner_name_ar ?? "", locale), isActive: r.partner_active, logo: logos.get(r.partner_id)?.logo ?? null }
+      : null;
     return {
       id: r.id,
-      partner: { id: r.partner_id, name: pick(r.partner_name_en, r.partner_name_ar, locale), isActive: r.partner_active, logo: logos.get(r.partner_id)?.logo ?? null },
+      /** partner: for a partner · other: not for a partner (a title and an optional link) */
+      type: partner ? ("partner" as const) : ("other" as const),
+      /** What to call it: the partner's name, or the title */
+      name: partner ? partner.name : pick(r.title_en ?? "", r.title_ar ?? "", locale),
+      /** null for "Other" */
+      partner,
+      titleEn: r.title_en,
+      titleAr: r.title_ar,
+      linkUrl: r.link_url,
       /** The promotion's picture (null until uploaded: then it isn't shown in the app) */
       picture,
       startsOn: r.starts_on,
@@ -94,7 +111,8 @@ export async function getPromotions(filters: ListPromotionsQuery, locale: Locale
     values.push(filters.state);
     where.push(`${STATE} = $${values.length}`);
   }
-  if (filters.partnerId) {
+  if (filters.partnerId === "other") where.push("pr.partner_id IS NULL");
+  else if (filters.partnerId) {
     values.push(filters.partnerId);
     where.push(`pr.partner_id = $${values.length}`);
   }
@@ -143,7 +161,21 @@ export async function getPromotionPartners(locale: Locale) {
   return { items: rows.map((r) => ({ id: r.id, name: pick(r.name_en, r.name_ar, locale) })) };
 }
 
-async function check(values: { partnerId: string; startsOn: string; endsOn: string; isActive: boolean }, current: PromotionRow | null) {
+interface Values {
+  partnerId: string | null;
+  titleEn: string | null;
+  titleAr: string | null;
+  linkUrl: string | null;
+  startsOn: string;
+  endsOn: string;
+  isActive: boolean;
+}
+
+async function check(values: Values, current: PromotionRow | null) {
+  // "Other": both titles (a partner one has none: they're dropped below)
+  if (values.partnerId === null && (!values.titleEn || !values.titleAr)) {
+    throw new AppError("VALIDATION_ERROR", "Add the title in English and Arabic");
+  }
   if (values.endsOn < values.startsOn) throw new AppError("PROMOTION_DATES_INVALID", "The end date can't be before the start date");
   const today = (await queryOne<{ d: string }>(`SELECT CURRENT_DATE::text AS d`))!.d;
   // An ended promotion can't be on: it would go off again straight away
@@ -151,19 +183,23 @@ async function check(values: { partnerId: string; startsOn: string; endsOn: stri
     throw new AppError("PROMOTION_ENDED", "The end date has passed. Choose a later end date to make it active.");
   }
   // A new partner (or the partner changed) must be active; the current one may stay even if made inactive since
-  if (!current || current.partner_id !== values.partnerId) {
+  if (values.partnerId && (!current || current.partner_id !== values.partnerId)) {
     const partner = await queryOne<{ active: boolean }>(`SELECT status = 'active' AS active FROM partners WHERE id = $1`, [values.partnerId]);
     if (!partner) throw new AppError("PARTNER_NOT_FOUND", "Partner not found");
     if (!partner.active) throw new AppError("PARTNER_INACTIVE", "This partner is inactive. Choose an active partner.");
   }
 }
 
+/** A partner promotion keeps no title or link; an "Other" one keeps its own */
+const otherFields = (v: Values) => (v.partnerId ? [null, null, null] : [v.titleEn, v.titleAr, v.linkUrl]);
+
 export async function addPromotion(input: CreatePromotionBody, userId: string, locale: Locale) {
-  await check(input, null);
+  const values: Values = { ...input, titleEn: input.titleEn ?? null, titleAr: input.titleAr ?? null, linkUrl: input.linkUrl ?? null };
+  await check(values, null);
   const row = await queryOne<{ id: string }>(
-    `INSERT INTO partner_promotions (partner_id, starts_on, ends_on, status, inactive_reason, created_by, updated_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $6) RETURNING id`,
-    [input.partnerId, input.startsOn, input.endsOn, input.isActive ? "active" : "inactive", input.isActive ? null : "manual", userId],
+    `INSERT INTO partner_promotions (partner_id, title_en, title_ar, link_url, starts_on, ends_on, status, inactive_reason, created_by, updated_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9) RETURNING id`,
+    [values.partnerId, ...otherFields(values), values.startsOn, values.endsOn, values.isActive ? "active" : "inactive", values.isActive ? null : "manual", userId],
   );
   return getPromotion(row!.id, locale);
 }
@@ -171,8 +207,11 @@ export async function addPromotion(input: CreatePromotionBody, userId: string, l
 export async function editPromotion(id: string, changes: UpdatePromotionBody, userId: string, locale: Locale) {
   const current = await findRow(id);
   if (!current) throw notFound();
-  const values = {
-    partnerId: changes.partnerId ?? current.partner_id,
+  const values: Values = {
+    partnerId: changes.partnerId !== undefined ? changes.partnerId : current.partner_id,
+    titleEn: changes.titleEn !== undefined ? changes.titleEn : current.title_en,
+    titleAr: changes.titleAr !== undefined ? changes.titleAr : current.title_ar,
+    linkUrl: changes.linkUrl !== undefined ? changes.linkUrl : current.link_url,
     startsOn: changes.startsOn ?? current.starts_on,
     endsOn: changes.endsOn ?? current.ends_on,
     isActive: changes.isActive ?? (current.status === "active" && current.state !== "ended"),
@@ -181,8 +220,9 @@ export async function editPromotion(id: string, changes: UpdatePromotionBody, us
   // Off: by the super admin ("manual"), or it stays "ended" when only its other fields changed
   const reason = values.isActive ? null : changes.isActive === false || current.inactive_reason !== "ended" ? "manual" : "ended";
   await db.query(
-    `UPDATE partner_promotions SET partner_id = $2, starts_on = $3, ends_on = $4, status = $5, inactive_reason = $6, updated_by = $7 WHERE id = $1`,
-    [id, values.partnerId, values.startsOn, values.endsOn, values.isActive ? "active" : "inactive", reason, userId],
+    `UPDATE partner_promotions SET partner_id = $2, title_en = $3, title_ar = $4, link_url = $5, starts_on = $6, ends_on = $7, status = $8,
+       inactive_reason = $9, updated_by = $10 WHERE id = $1`,
+    [id, values.partnerId, ...otherFields(values), values.startsOn, values.endsOn, values.isActive ? "active" : "inactive", reason, userId],
   );
   return getPromotion(id, locale);
 }
