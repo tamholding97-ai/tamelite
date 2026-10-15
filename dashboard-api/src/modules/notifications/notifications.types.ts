@@ -7,7 +7,8 @@ export type NotificationKind =
   | "new_offers"
   | "expiring_offer"
   | "partner_news"
-  | "partner_application";
+  | "partner_application"
+  | "support_reply";
 
 /** The notification types the super admin switches on / off (and members, for the ones they may) */
 export type NotificationTypeKey = "new_offers" | "expiring_savings" | "partner_news" | "account" | "announcements";
@@ -19,6 +20,8 @@ export const KIND_TYPE: Record<Exclude<NotificationKind, "admin_message">, Notif
   renewal_reminder: "account",
   membership_expired: "account",
   partner_application: "account",
+  // A reply from the support team (Feedback & Support)
+  support_reply: "account",
   new_offers: "new_offers",
   expiring_offer: "expiring_savings",
   partner_news: "partner_news",

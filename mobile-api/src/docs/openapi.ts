@@ -18,6 +18,76 @@ function errors(status: 400 | 401, list: [string, string][]) {
   };
 }
 
+const FEEDBACK_ATTACHMENT = {
+  type: "object",
+  properties: {
+    attachmentId: { type: "string", format: "uuid" },
+    url: { type: "string", description: "Full size, signed (1 hour)" },
+    previewUrl: { type: "string", description: "Small, signed (1 hour)" },
+    width: { type: "integer" },
+    height: { type: "integer" },
+  },
+};
+const FEEDBACK_TICKET = {
+  type: "object",
+  properties: {
+    id: { type: "string", format: "uuid" },
+    ticket: { type: "string", example: "FB-1048", description: "The reference to quote" },
+    subject: { type: "string" },
+    category: { type: "object", properties: { key: { type: "string" }, name: { type: "string" } } },
+    status: { type: "string", enum: ["new", "in_progress", "waiting_member", "resolved", "closed"] },
+    statusName: { type: "string", example: "Waiting for your reply", description: "The status in the member's language" },
+    unread: { type: "boolean", description: "A reply from the team not opened yet" },
+    lastMessage: { type: "string", nullable: true },
+    lastMessageAt: { type: "string", format: "date-time" },
+    createdAt: { type: "string", format: "date-time" },
+    canReply: { type: "boolean", description: "false when closed: send a new ticket" },
+  },
+};
+const FEEDBACK_TICKET_DETAIL = {
+  allOf: [
+    FEEDBACK_TICKET,
+    {
+      type: "object",
+      properties: {
+        messages: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string", format: "uuid" },
+              sender: { type: "string", enum: ["member", "team", "system"] },
+              body: { type: "string" },
+              at: { type: "string", format: "date-time" },
+              attachments: {
+                type: "array",
+                items: { type: "object", properties: { id: { type: "string" }, url: { type: "string" }, previewUrl: { type: "string" }, width: { type: "integer" }, height: { type: "integer" } } },
+              },
+            },
+          },
+        },
+      },
+    },
+  ],
+};
+const FEEDBACK_EXAMPLE = {
+  id: "e9b92b42-bc59-43cc-bb97-3f64ee38dab0",
+  ticket: "FB-1048",
+  subject: "Unable to complete payment",
+  category: { key: "payment", name: "Payment" },
+  status: "waiting_member",
+  statusName: "Waiting for your reply",
+  unread: false,
+  lastMessage: "Your bank declined the payment; please try another card.",
+  lastMessageAt: "2026-10-14T10:40:00.000Z",
+  createdAt: "2026-10-14T10:24:00.000Z",
+  canReply: true,
+  messages: [
+    { id: "1b…", sender: "member", body: "Payment fails every time I try to renew my card.", at: "2026-10-14T10:24:00.000Z", attachments: [] },
+    { id: "2c…", sender: "team", body: "Your bank declined the payment; please try another card.", at: "2026-10-14T10:40:00.000Z", attachments: [] },
+  ],
+};
+
 const ok = (description: string, schema: object, example?: object) => ({
   description,
   content: {
@@ -738,6 +808,8 @@ export const openApiSpec = {
     { name: "App", description: "Version check and error reports from the app" },
     { name: "Card", description: "The member's personalised card: their own photos on the front and back, or the card type's default artwork" },
     { name: "Help & Support", description: "The questions and the Contact Support screen (managed in the dashboard)" },
+    { name: "Support tickets", description: "The member writes to the support team (Help & Support -> Contact Support): one ticket per issue, follow-ups on the same ticket, the team replies in the app, by push and by email" },
+    { name: "Feedback", description: "One-way feedback (Help & Support -> Send feedback): an issue, an improvement idea or general feedback. No reply; the team reads it in the dashboard" },
     { name: "Offers & My List", description: "A category's offers, one offer, and the member's liked offers (the heart)" },
     { name: "Redeem", description: "Redeem Offer: a one-time QR (or the member's card QR) scanned by the partner's staff in the partner app" },
     {
@@ -3270,6 +3342,174 @@ export const openApiSpec = {
               ],
             }),
           400: errors(400, [["NOTIFICATION_TYPE_NOT_FOUND", "Not a switch members have (unknown, always sent, or switched off)"], VALIDATION]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/feedback": {
+      post: {
+        tags: ["Feedback"],
+        summary: "Send feedback (no reply)",
+        description:
+          "One-way: report an issue, suggest an improvement or general feedback. Nothing comes back but `received`: show a thank-you. " +
+          "The platform, app version, device and language come from the usual headers (X-Platform, X-App-Version, X-Device-Id, " +
+          "Accept-Language). Up to 5 an hour.",
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody(
+          {
+            type: "object",
+            required: ["type", "message"],
+            properties: {
+              type: { type: "string", enum: ["issue", "improvement", "general"], description: "Report an issue / Suggest an improvement / General feedback" },
+              message: { type: "string", minLength: 10, maxLength: 1000 },
+            },
+          },
+          { type: "improvement", message: "It would be great to filter offers by distance." },
+        ),
+        responses: {
+          200: ok("Received", { type: "object", properties: { id: { type: "string", format: "uuid" }, received: { type: "boolean", example: true } } }, { id: "3f0c1a9e-6b8d-4f57-9a43-1d2e5c7b8a90", received: true }),
+          400: errors(400, [["VALIDATION_ERROR", "Missing type, or the message is under 10 or over 1000 characters"], TOO_MANY]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/support/categories": {
+      get: {
+        tags: ["Support tickets"],
+        summary: "What a message can be about",
+        description: "The topics for the \"What is it about?\" choice, in the member's language. Send `key` as `category`.",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: ok(
+            "Topics",
+            { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { key: { type: "string" }, name: { type: "string" } } } } } },
+            { items: [{ key: "bug", name: "Something isn't working" }, { key: "payment", name: "Payment" }, { key: "suggestion", name: "Suggestion" }] },
+          ),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/support/attachments": {
+      post: {
+        tags: ["Support tickets"],
+        summary: "Upload a screenshot (before sending)",
+        description:
+          "`multipart/form-data` with `file` (JPG, PNG, HEIC or WebP, under 10 MB). Kept private. Send the returned `attachmentId` in " +
+          "`attachmentIds` with the message (up to 3 per message). Links are signed and last 1 hour. Up to 30 uploads an hour.",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: { "multipart/form-data": { schema: { type: "object", required: ["file"], properties: { file: { type: "string", format: "binary" } } } } },
+        },
+        responses: {
+          201: ok("Uploaded", FEEDBACK_ATTACHMENT, {
+            attachmentId: "8cb095ec-f9b5-472c-98eb-ee550db3df87",
+            url: "https://api.example.com/api/v1/support-files/8cb095ec-f9b5-472c-98eb-ee550db3df87/original?expires=1792000000&sig=…",
+            previewUrl: "https://api.example.com/api/v1/support-files/8cb095ec-f9b5-472c-98eb-ee550db3df87/preview?expires=1792000000&sig=…",
+            width: 900,
+            height: 1600,
+          }),
+          400: errors(400, [["FILE_NOT_IMAGE", "Not a picture we can use"], ["FILE_TOO_LARGE", "Over 10 MB"], VALIDATION, TOO_MANY]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/support/tickets": {
+      post: {
+        tags: ["Support tickets"],
+        summary: "Write to support (a new ticket)",
+        description:
+          "Each new issue is a new ticket (e.g. `FB-1048`); follow-ups on the same issue go to `POST /support/tickets/{id}/messages`. " +
+          "The member gets an acknowledgement email (when they have an email). The support team answers in the dashboard: the reply " +
+          "appears here, in the notifications inbox (kind `support_reply`, `data: { screen: \"support\", ticketId }`), by push " +
+          "and by email. The member is the one signed in, never a field. Up to 10 new tickets a day.",
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody(
+          {
+            type: "object",
+            required: ["category", "subject", "message"],
+            properties: {
+              category: { type: "string", enum: ["bug", "payment", "account", "card", "offer", "partner", "suggestion", "complaint", "other"] },
+              subject: { type: "string", minLength: 3, maxLength: 150 },
+              message: { type: "string", maxLength: 5000 },
+              attachmentIds: { type: "array", maxItems: 3, items: { type: "string", format: "uuid" }, description: "From POST /support/attachments" },
+            },
+          },
+          { category: "payment", subject: "Unable to complete payment", message: "Payment fails every time I try to renew my card.", attachmentIds: [] },
+        ),
+        responses: {
+          201: ok("The new ticket with its messages", FEEDBACK_TICKET_DETAIL, FEEDBACK_EXAMPLE),
+          400: errors(400, [["ATTACHMENT_NOT_FOUND", "A picture id isn't the member's, or was already sent"], VALIDATION, TOO_MANY]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+      get: {
+        tags: ["Support tickets"],
+        summary: "My messages (tickets)",
+        description: "The member's tickets, latest activity first. `unread`: tickets with a reply the member hasn't opened (a badge on \"My messages\").",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "page", in: "query", schema: { type: "integer", default: 1 } },
+          { name: "pageSize", in: "query", schema: { type: "integer", default: 10, maximum: 100 } },
+        ],
+        responses: {
+          200: ok("Tickets", {
+            type: "object",
+            properties: {
+              items: { type: "array", items: FEEDBACK_TICKET },
+              total: { type: "integer" },
+              page: { type: "integer" },
+              pageSize: { type: "integer" },
+              hasMore: { type: "boolean" },
+              unread: { type: "integer" },
+            },
+          }),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/support/tickets/{id}": {
+      get: {
+        tags: ["Support tickets"],
+        summary: "One ticket and its conversation",
+        description:
+          "Opening it marks the team's replies read. `messages[].sender`: `member`, `team` or `system`, oldest first. " +
+          "Picture links last 1 hour: load the ticket again for fresh ones.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+        responses: {
+          200: ok("The ticket", FEEDBACK_TICKET_DETAIL, FEEDBACK_EXAMPLE),
+          400: errors(400, [["FEEDBACK_NOT_FOUND", "Not one of the member's tickets"]]),
+          401: errors(401, TOKEN_ERRORS),
+        },
+      },
+    },
+    "/api/v1/support/tickets/{id}/messages": {
+      post: {
+        tags: ["Support tickets"],
+        summary: "Write again on a ticket",
+        description:
+          "A follow-up on the same issue (more details, an answer to the team, more pictures). Writing on a `resolved` ticket opens " +
+          "it again; a `closed` one takes no more messages (`canReply: false`): send a new ticket instead.",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+        requestBody: jsonBody(
+          {
+            type: "object",
+            required: ["message"],
+            properties: { message: { type: "string", maxLength: 5000 }, attachmentIds: { type: "array", maxItems: 3, items: { type: "string", format: "uuid" } } },
+          },
+          { message: "It shows error 402 at the last step.", attachmentIds: [] },
+        ),
+        responses: {
+          201: ok("The ticket with its messages", FEEDBACK_TICKET_DETAIL),
+          400: errors(400, [
+            ["FEEDBACK_NOT_FOUND", "Not one of the member's tickets"],
+            ["FEEDBACK_CLOSED", "Closed: send a new ticket"],
+            ["ATTACHMENT_NOT_FOUND", "A picture id isn't valid"],
+            VALIDATION,
+            TOO_MANY,
+          ]),
           401: errors(401, TOKEN_ERRORS),
         },
       },

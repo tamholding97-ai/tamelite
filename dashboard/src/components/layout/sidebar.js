@@ -5,6 +5,7 @@ import { ChevronLeft, LogOut } from "lucide-react";
 import { Link, usePathname } from "@/i18n/navigation";
 import { useAuth } from "@/features/auth/auth-provider";
 import { cn } from "@/lib/cn";
+import { useAppFeedbackList } from "@/features/feedback/hooks/use-feedback";
 import { BrandMark } from "./brand-mark";
 import { NAV_GROUPS } from "./nav-items";
 
@@ -14,6 +15,10 @@ export function Sidebar({ open, collapsed, onToggleCollapse, onNavigate }) {
   const { logout, can } = useAuth();
   // The drawer on small screens always shows full labels
   const compact = collapsed && !open;
+  // The Feedback & Support badge: feedback from the app not marked reviewed yet (the same query as the
+  // page's Feedback tab, so marking one reviewed updates both)
+  const { data: feedback } = useAppFeedbackList({ view: "new", page: 1, pageSize: 1 }, { enabled: can("feedback.manage") });
+  const badges = { feedback: feedback?.counts.new ?? 0 };
   const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((item) => can(item.permission)) })).filter(
     (g) => g.items.length > 0,
   );
@@ -50,7 +55,8 @@ export function Sidebar({ open, collapsed, onToggleCollapse, onNavigate }) {
               {t(`groups.${group}`)}
             </p>
             <ul className="flex flex-col gap-0.5">
-              {items.map(({ key, href, icon: Icon }) => {
+              {items.map(({ key, href, icon: Icon, badge }) => {
+                const count = badge ? badges[badge] : 0;
                 const active = pathname === href || pathname.startsWith(`${href}/`);
                 const label = t(`items.${key}`);
                 return (
@@ -68,8 +74,16 @@ export function Sidebar({ open, collapsed, onToggleCollapse, onNavigate }) {
                         compact && "lg:justify-center lg:px-0",
                       )}
                     >
-                      <Icon className="size-[17px] shrink-0" aria-hidden />
+                      <span className="relative shrink-0">
+                        <Icon className="size-[17px]" aria-hidden />
+                        {count > 0 && compact && <span className="bg-gold absolute -end-1 -top-1 hidden size-2 rounded-full lg:block" aria-hidden />}
+                      </span>
                       <span className={cn("truncate", compact && "lg:sr-only")}>{label}</span>
+                      {count > 0 && (
+                        <span className={cn("bg-gold ms-auto rounded-full px-1.5 text-[11px] leading-5 font-bold text-white tabular-nums", compact && "lg:hidden")} aria-label={t("badge", { count })}>
+                          {count > 99 ? "99+" : count}
+                        </span>
+                      )}
                     </Link>
                   </li>
                 );

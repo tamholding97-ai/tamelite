@@ -1,7 +1,8 @@
 import {
-  Award, BarChart3, Bell, Image, WalletCards, Bug, ClipboardList, FolderTree, Building2, CalendarClock, CreditCard, Crown, DollarSign, IdCard, KeyRound, Layers, LayoutGrid, Link2,
+  Award, BarChart3, Bell, Image, WalletCards, Bug, ClipboardList, FolderTree, Building2, CalendarClock, CreditCard, Crown, DollarSign, IdCard, Inbox, KeyRound, Layers, LayoutGrid, Link2,
   LockKeyhole, Map as MapIcon, MapPin, MapPinned, Megaphone, MessageSquare, Percent, Receipt, SearchCheck, Settings, Tag, TicketCheck, Timer, TrendingUp, UserCog,
 } from "lucide-react";
+import { FEEDBACK_NAV_KEY } from "@/lib/features";
 
 // Sidebar structure from the Figma design, plus the Admin group (admins, roles, permissions).
 // `group` -> messages nav.groups.<group>, `key` -> messages nav.items.<key>
@@ -14,6 +15,8 @@ export const NAV_GROUPS = [
       { key: "cardRequests", href: "/card-requests", icon: CreditCard, permission: "cardRequests.view" },
       { key: "members", href: "/members", icon: IdCard, permission: "members.view" },
       { key: "support", href: "/support", icon: MessageSquare, permission: "support.manage" },
+      // Members' feedback (and support tickets, when switched on): a badge with how much feedback isn't reviewed yet
+      { key: FEEDBACK_NAV_KEY, href: "/feedback", icon: Inbox, permission: "feedback.manage", badge: "feedback" },
       { key: "notifications", href: "/notifications", icon: Bell, permission: "notifications.send" },
     ],
   },

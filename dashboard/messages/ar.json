@@ -53,11 +53,14 @@
       "popularLocations": "المواقع الشائعة",
       "searchInsights": "تحليلات البحث",
       "offerUse": "استخدام العروض",
-      "locationReport": "تقرير المواقع"
+      "locationReport": "تقرير المواقع",
+      "feedback": "الملاحظات",
+      "feedbackSupport": "الملاحظات والدعم"
     },
     "titles": {
       "overview": "نظرة عامة على المنصة"
-    }
+    },
+    "badge": "{count} ملاحظات جديدة"
   },
   "common": {
     "loading": "جارٍ التحميل…",
@@ -518,7 +521,8 @@
       "categories": "الفئات",
       "reports": "التقارير",
       "partners": "الشركاء",
-      "offers": "العروض"
+      "offers": "العروض",
+      "feedback": "الملاحظات والدعم"
     }
   },
   "settings": {
@@ -916,7 +920,9 @@
         "sessions": "جلسات التطبيق",
         "applications": "طلبات الشراكة",
         "interests": "الاهتمامات التي اختارها",
-        "timeline": "كل شيء، الأحدث أولًا"
+        "timeline": "كل شيء، الأحدث أولًا",
+        "feedback": "الملاحظات",
+        "support": "تذاكر الدعم"
       },
       "empty": {
         "redemptions": "لم يستخدم أي عرض بعد.",
@@ -935,7 +941,9 @@
         "sessions": "لا توجد جلسات بعد.",
         "applications": "لا توجد طلبات شراكة.",
         "interests": "لم يختر اهتمامات.",
-        "timeline": "لا شيء بعد."
+        "timeline": "لا شيء بعد.",
+        "feedback": "لم يرسل ملاحظات.",
+        "support": "لا تذاكر دعم."
       },
       "columns": {
         "offer": "العرض",
@@ -979,7 +987,12 @@
         "decided": "تاريخ القرار",
         "interest": "الاهتمام",
         "mainCategory": "الفئة الرئيسية",
-        "event": "الحدث"
+        "event": "الحدث",
+        "ticket": "التذكرة",
+        "subject": "الموضوع",
+        "lastActivity": "آخر نشاط",
+        "message": "الرسالة",
+        "reviewed": "تمت المراجعة"
       },
       "redemptionStatus": {
         "claimed": "بانتظار المسح",
@@ -2968,5 +2981,187 @@
     "my-redemptions": "استخداماتي",
     "subscribe-success": "تم الاشتراك",
     "partner-apply-success": "تم إرسال طلب الشراكة"
+  },
+  "feedback": {
+    "title": "الملاحظات والدعم",
+    "description": "ما يرسله الأعضاء من التطبيق. الدعم: المشاكل والأسئلة، كل منها في تذكرة يُرد عليها هنا (في التطبيق وكإشعار وبالبريد). الملاحظات: أفكار وبلاغات باتجاه واحد لا تحتاج إلى رد.",
+    "loadFailed": "تعذّر تحميل الرسائل",
+    "notFound": "لم يتم العثور على هذه التذكرة.",
+    "empty": "لا تذاكر هنا.",
+    "emptyNeedsReply": "لا شيء بحاجة إلى رد.",
+    "search": "ابحث في الموضوع أو الرسالة أو العضو أو رقم FB",
+    "unread": "غير مقروءة",
+    "unassigned": "غير مُسندة",
+    "nobody": "لا أحد",
+    "needsReply": "بحاجة إلى رد",
+    "hasPictures": "تحتوي صورًا",
+    "you": "الفريق",
+    "team": "فريق الدعم",
+    "system": "النظام",
+    "picture": "صورة من العضو",
+    "internalNote": "ملاحظة داخلية · يراها المشرفون فقط",
+    "conversation": "المحادثة",
+    "settings": "التذكرة",
+    "saveChanges": "حفظ التغييرات",
+    "saved": "تم حفظ التذكرة",
+    "replySent": "تم إرسال الرد إلى العضو",
+    "noteSaved": "تمت إضافة الملاحظة",
+    "member": "العضو",
+    "sentFrom": "أُرسلت من",
+    "app": {
+      "title": "الملاحظات",
+      "views": {
+        "new": "جديدة",
+        "reviewed": "تمت مراجعتها",
+        "all": "الكل"
+      },
+      "search": "ابحث في الرسالة أو العضو",
+      "allTypes": "كل الأنواع",
+      "allPlatforms": "iOS وAndroid",
+      "types": {
+        "issue": "مشكلة",
+        "improvement": "اقتراح تحسين",
+        "general": "عامة"
+      },
+      "columns": {
+        "type": "النوع",
+        "message": "الرسالة",
+        "member": "العضو",
+        "from": "أُرسلت من",
+        "received": "وصلت",
+        "reviewed": "المراجعة"
+      },
+      "loadFailed": "تعذّر تحميل الملاحظات",
+      "empty": "لا ملاحظات هنا.",
+      "emptyNew": "لا ملاحظات جديدة.",
+      "markReviewed": "تمت المراجعة",
+      "markPage": "تعليم كل ما في الصفحة كمُراجَع",
+      "marked": "تم التعليم كمُراجَعة",
+      "markedMany": "تم تعليم {count} كمُراجَعة",
+      "unmarked": "أُعيدت إلى الجديدة",
+      "reviewed": "تمت المراجعة",
+      "reviewedBy": "{name}",
+      "undo": "لم تُراجع (إعادة إلى الجديدة)",
+      "dialog": {
+        "title": "ملاحظة",
+        "received": "وصلت",
+        "status": "المراجعة",
+        "notReviewed": "لم تُراجع بعد",
+        "platform": "المنصة",
+        "appVersion": "إصدار التطبيق",
+        "phone": "الهاتف",
+        "language": "لغة التطبيق"
+      }
+    },
+    "otherTickets": "{count, plural, one {تذكرته الأخرى} two {تذكرتاه الأخريان} few {تذاكره الأخرى (#)} many {تذاكره الأخرى (#)} other {تذاكره الأخرى (#)}}",
+    "tiles": {
+      "needsReply": "بحاجة إلى رد",
+      "new": "جديدة",
+      "waiting": "بانتظار العضو",
+      "resolved": "تم الحل"
+    },
+    "views": {
+      "all": "الكل",
+      "needsReply": "بحاجة إلى رد",
+      "unread": "غير مقروءة",
+      "mine": "المسندة إليّ",
+      "new": "جديدة",
+      "in_progress": "قيد المعالجة",
+      "waiting_member": "بانتظار العضو",
+      "resolved": "تم الحل",
+      "closed": "مغلقة"
+    },
+    "filters": {
+      "allCategories": "كل المواضيع",
+      "allPriorities": "أي أولوية",
+      "anyone": "أي مشرف",
+      "me": "المسندة إليّ",
+      "unassigned": "غير مُسندة"
+    },
+    "columns": {
+      "ticket": "التذكرة",
+      "subject": "الموضوع",
+      "member": "العضو",
+      "category": "النوع",
+      "priority": "الأولوية",
+      "status": "الحالة",
+      "assigned": "مُسندة إلى",
+      "lastActivity": "آخر نشاط"
+    },
+    "status": {
+      "new": "جديدة",
+      "in_progress": "قيد المعالجة",
+      "waiting_member": "بانتظار العضو",
+      "resolved": "تم الحل",
+      "closed": "مغلقة"
+    },
+    "priority": {
+      "low": "منخفضة",
+      "normal": "عادية",
+      "high": "مرتفعة",
+      "urgent": "عاجلة"
+    },
+    "category": {
+      "bug": "شيء لا يعمل",
+      "payment": "الدفع",
+      "account": "الحساب / الدخول",
+      "card": "البطاقة / العضوية",
+      "offer": "عرض",
+      "partner": "شريك / فرع",
+      "suggestion": "اقتراح",
+      "complaint": "شكوى",
+      "other": "أخرى"
+    },
+    "fields": {
+      "email": "البريد الإلكتروني",
+      "phone": "الجوال",
+      "card": "البطاقة",
+      "memberStatus": "الحالة",
+      "memberSince": "عضو منذ"
+    },
+    "composer": {
+      "reply": "الرد على العضو",
+      "note": "ملاحظة داخلية",
+      "replyHint": "يصل هذا إلى {name} في التطبيق (المساعدة والدعم ← رسائلي) وكإشعار وبالبريد الإلكتروني.",
+      "noteHint": "يرى المشرفون فقط الملاحظات. لا يُرسل شيء إلى العضو.",
+      "replyPlaceholder": "اكتب ردك…",
+      "notePlaceholder": "ما وجدته، والخطوة التالية…",
+      "after": "بعد الإرسال تصبح التذكرة",
+      "send": "إرسال الرد",
+      "saveNote": "إضافة ملاحظة",
+      "closed": "هذه التذكرة مغلقة. غيّر حالتها للرد مجددًا."
+    },
+    "delivery": {
+      "read": "قُرئت {when}",
+      "push": "الإشعار: {status}",
+      "email": "البريد: {status}",
+      "states": {
+        "sent": "أُرسل",
+        "failed": "فشل",
+        "no_device": "لا هاتف للإشعارات",
+        "pending": "قيد الإرسال",
+        "no_email": "لا بريد",
+        "not_configured": "البريد غير مُعد",
+        "skipped": "لم يُرسل"
+      }
+    },
+    "activity": {
+      "title": "النشاط",
+      "changed": "غيّر {by} {what}: {from} ← {to}",
+      "reopened": "كتب العضو مجددًا: أُعيد فتحها",
+      "created": "أرسلها {name}",
+      "status": "الحالة",
+      "priority": "الأولوية",
+      "category": "النوع",
+      "assigned": "الإسناد"
+    },
+    "tabs": {
+      "support": "الدعم",
+      "feedback": "الملاحظات",
+      "supportCount": "{count} بحاجة إلى رد",
+      "feedbackCount": "{count} جديدة"
+    },
+    "appVersionLabel": "التطبيق",
+    "descriptionFeedbackOnly": "الأفكار والبلاغات التي يرسلها الأعضاء من التطبيق: مشكلة أو اقتراح تحسين أو ملاحظة عامة. لا تحتاج إلى رد: اقرأها وعلّمها كمُراجَعة."
   }
 }

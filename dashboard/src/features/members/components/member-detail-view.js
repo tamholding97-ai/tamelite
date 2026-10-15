@@ -21,6 +21,9 @@ import { CardTypeBadge } from "@/features/card-requests/components/card-badges";
 import { useMemberProfile, useMemberSection } from "../hooks/use-members";
 import { CardDownloadDialog } from "./card-download-dialog";
 import { MemberCard3D } from "./member-card-3d";
+import { StatusBadge as TicketStatus } from "@/features/feedback/components/feedback-bits";
+import { FeedbackTypeBadge } from "@/features/feedback/components/app-feedback-tab";
+import { FEATURES } from "@/lib/features";
 
 const STATUS_TONES = { active: "success", waiting: "warning", suspended: "danger", expired: "warning", deactivated: "neutral", deleted: "neutral" };
 
@@ -29,7 +32,7 @@ const TABS = [
   { key: "redemptions", icon: Receipt, sections: ["redemptions"] },
   { key: "membership", icon: CreditCard, sections: ["memberships", "requests", "cardRequests"] },
   { key: "liked", icon: Heart, sections: ["interests", "likedOffers", "likedBranches", "likedPartners"] },
-  { key: "activity", icon: History, sections: ["activity", "searches", "scans", "notifications"] },
+  { key: "activity", icon: History, sections: [...(FEATURES.supportTickets ? ["support"] : []), "feedback", "activity", "searches", "scans", "notifications"] },
   { key: "devices", icon: Smartphone, sections: ["signIns", "devices", "sessions"] },
   { key: "applications", icon: IdCard, sections: ["applications"] },
   // Everything above in one list, newest first (the other tabs stay as they are)
@@ -42,7 +45,7 @@ const TAB_COUNT = {
   redemptions: (c) => c.redemptions,
   membership: (c) => c.memberships + c.requests + c.cardRequests,
   liked: (c) => c.interests + c.likedOffers + c.likedBranches + c.likedPartners,
-  activity: (c) => c.activity + c.searches + c.scans + c.notifications,
+  activity: (c) => (FEATURES.supportTickets ? (c.support ?? 0) : 0) + (c.feedback ?? 0) + c.activity + c.searches + c.scans + c.notifications,
   devices: (c) => c.signIns + c.devices + c.sessions,
   applications: (c) => c.applications,
   timeline: (c) => c.activity + c.searches + c.scans + c.notifications + c.signIns + c.sessions + c.redemptions,
@@ -366,6 +369,19 @@ function SectionTable({ memberId, section, showTitle }) {
       ["appVersion", (r) => r.appVersion ?? "—"],
       ["duration", (r) => t("durationMinutes", { minutes: Math.round((r.durationSeconds ?? 0) / 60) })],
       ["when", (r) => when(r.startedAt)],
+    ],
+    support: [
+      ["ticket", (r) => <Link href={`/feedback/${r.id}`} className="text-brand font-mono hover:underline">{r.ticket}</Link>],
+      ["subject", (r) => <span className="font-medium">{r.subject}</span>],
+      ["status", (r) => <TicketStatus status={r.status} />],
+      ["lastActivity", (r) => when(r.lastMessageAt)],
+    ],
+    feedback: [
+      ["kind", (r) => <FeedbackTypeBadge type={r.type} />],
+      ["message", (r) => <span className="block max-w-md whitespace-pre-line">{r.message}</span>],
+      ["platform", (r) => [r.platform, r.appVersion && `v${r.appVersion}`].filter(Boolean).join(" · ") || "—"],
+      ["reviewed", (r) => (r.reviewed ? t("yes") : t("no"))],
+      ["when", (r) => <span className="whitespace-nowrap">{when(r.at)}</span>],
     ],
     timeline: [
       ["when", (r) => <span className="whitespace-nowrap">{when(r.at)}</span>],

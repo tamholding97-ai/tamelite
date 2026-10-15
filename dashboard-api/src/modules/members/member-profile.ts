@@ -43,7 +43,9 @@ export async function getMemberProfile(id: string, locale: Locale) {
          (SELECT count(*)::int FROM member_usage_events WHERE member_id = $1) AS activity,
          (SELECT count(*)::int FROM qr_scans WHERE member_id = $1) AS scans,
          (SELECT count(*)::int FROM partner_applications WHERE member_id = $1) AS applications,
-         (SELECT count(*)::int FROM card_requests WHERE member_id = $1) AS card_requests`,
+         (SELECT count(*)::int FROM card_requests WHERE member_id = $1) AS card_requests,
+         (SELECT count(*)::int FROM feedback_tickets WHERE member_id = $1) AS support,
+         (SELECT count(*)::int FROM app_feedback WHERE member_id = $1) AS feedback`,
       [id],
     ),
     queryOne<{ kind: string; card_type_key: string; amount: string; created_at: Date; expires_at: Date | null }>(
@@ -98,6 +100,8 @@ export async function getMemberProfile(id: string, locale: Locale) {
       scans: n("scans"),
       applications: n("applications"),
       cardRequests: n("card_requests"),
+      support: n("support"),
+      feedback: n("feedback"),
     },
   };
 }
@@ -358,6 +362,37 @@ const SECTIONS: Record<string, Section> = {
       requestedBy: r.requested_by,
       requestedAt: d(r.requested_at),
       reviewedAt: d(r.reviewed_at),
+    }),
+  },
+  // Their support tickets, latest activity first
+  support: {
+    select: `t.id, t.number, t.subject, t.category, t.status, t.priority, t.last_message_at, t.created_at`,
+    from: `feedback_tickets t WHERE t.member_id = $1`,
+    order: `t.last_message_at DESC`,
+    present: (r) => ({
+      id: r.id,
+      ticket: `FB-${r.number}`,
+      subject: r.subject,
+      category: r.category,
+      status: r.status,
+      priority: r.priority,
+      lastMessageAt: d(r.last_message_at),
+      at: d(r.created_at),
+    }),
+  },
+  // Their one-way feedback from the app (issue / improvement / general), newest first
+  feedback: {
+    select: `f.id, f.type, f.message, f.platform, f.app_version, f.reviewed_at, f.created_at`,
+    from: `app_feedback f WHERE f.member_id = $1`,
+    order: `f.created_at DESC`,
+    present: (r) => ({
+      id: r.id,
+      type: r.type,
+      message: r.message,
+      platform: r.platform,
+      appVersion: r.app_version,
+      reviewed: !!r.reviewed_at,
+      at: d(r.created_at),
     }),
   },
   // Everything the member did, one list, newest first (for support: "what happened before it failed?")
