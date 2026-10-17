@@ -56,7 +56,8 @@ export function MembersView() {
   // Like Card Requests: "All" leaves out deactivated members, which only managers can list
   const statusTabs = ["", "active", "waiting", "suspended", "expired", ...(canManage ? ["deactivated", "deleted"] : [])];
 
-  const [status, setStatus] = useState("");
+  // Opens on Active members
+  const [status, setStatus] = useState("active");
   const [segment, setSegment] = useState("");
   const [sort, setSort] = useState({ by: "createdAt", dir: "asc" }); // oldest first, like Card Requests
   const [editing, setEditing] = useState(null);

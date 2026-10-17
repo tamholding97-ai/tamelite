@@ -28,7 +28,8 @@ export function PromotionsView() {
   const t = useTranslations();
   const format = useFormatter();
   const errorMessage = useErrorMessage();
-  const [state, setState] = useState("");
+  // Opens on Live: what members see in the app now
+  const [state, setState] = useState("live");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   // Every column sorts; by default live first, then scheduled, inactive, ended
@@ -118,7 +119,7 @@ export function PromotionsView() {
             icon={ImageIcon}
             title={t("promotions.empty")}
             description={t("promotions.emptyHint")}
-            action={state === "" ? <Button onClick={() => setEditing(null)}>{t("promotions.add")}</Button> : undefined}
+            action={state === "" || state === "live" ? <Button onClick={() => setEditing(null)}>{t("promotions.add")}</Button> : undefined}
           />
         ) : (
           <>
