@@ -29,7 +29,8 @@ export function CardRequestsView() {
   // Deleted requests are kept in the database; only managers can list them
   const statusTabs = ["", "pending", "approved", "rejected", ...(canManage ? ["deleted"] : [])];
 
-  const [status, setStatus] = useState("");
+  // Opens on Pending: the requests waiting for a decision
+  const [status, setStatus] = useState("pending");
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
