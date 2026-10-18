@@ -4,7 +4,8 @@ import { db, queryOne, type Queryable } from "@/lib/db";
 // read them: upper / lower case and extra spaces don't count, so "Coffee  Shop" and "coffee shop" are
 // the same name. The English and the Arabic name are each checked.
 
-const key = (sql: string) => `lower(regexp_replace(btrim(${sql}), '\\s+', ' ', 'g'))`;
+// Any run of white space (tabs, line breaks too) becomes one space, then the ends are trimmed
+const key = (sql: string) => `btrim(lower(regexp_replace(${sql}, '\\s+', ' ', 'g')))`;
 
 type Table = "categories" | "partners" | "popular_locations";
 
