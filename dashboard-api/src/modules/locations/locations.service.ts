@@ -1,6 +1,7 @@
 import type { Locale } from "@/config/constants";
 import { db, isUniqueViolation, queryOne, queryRows } from "@/lib/db";
 import { AppError } from "@/lib/errors";
+import { sameName } from "@/lib/names";
 import { picturesFor } from "@/modules/attachments/attachments.service";
 import { isUuid, likePattern } from "@/utils/validation";
 import type { CreateLocationBody, ListLocationsQuery, UpdateLocationBody } from "./locations.validation";
@@ -185,7 +186,13 @@ export async function getLocationOptions(locale: Locale) {
   return { items: rows.map((r) => ({ id: r.id, name: pick(r.name_en, r.name_ar, locale) })) };
 }
 
+/** No two popular locations with the same English or Arabic name (removed ones don't count). */
+async function checkName(names: { en: string; ar: string }, exceptId: string | null) {
+  if (await sameName("popular_locations", names, { exceptId, scope: "status <> 'removed'" })) throw nameTaken();
+}
+
 export async function addLocation(input: CreateLocationBody, userId: string, locale: Locale) {
+  await checkName({ en: input.nameEn, ar: input.nameAr }, null);
   let id: string;
   try {
     const row = await queryOne<{ id: string }>(
@@ -203,6 +210,9 @@ export async function addLocation(input: CreateLocationBody, userId: string, loc
 export async function editLocation(id: string, changes: UpdateLocationBody, userId: string, locale: Locale) {
   const current = await findRow(id);
   if (!current) throw notFound();
+  if (changes.nameEn !== undefined || changes.nameAr !== undefined) {
+    await checkName({ en: changes.nameEn ?? current.name_en, ar: changes.nameAr ?? current.name_ar }, id);
+  }
   try {
     await db.query(`UPDATE popular_locations SET name_en = $2, name_ar = $3, status = $4, updated_by = $5 WHERE id = $1`, [
       id,

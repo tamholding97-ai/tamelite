@@ -279,13 +279,19 @@
     "PROMOTION_ENDED": "The end date has passed. Choose a later end date to make it active.",
     "LOCATION_NOT_FOUND": "This popular location doesn't exist anymore.",
     "LOCATION_INACTIVE": "This popular location is inactive. Choose an active one.",
-    "LOCATION_ALREADY_EXISTS": "A popular location with this name already exists.",
+    "LOCATION_ALREADY_EXISTS": "A popular location with this name already exists (English or Arabic). Upper and lower case don't count as different.",
     "CARD_TYPES_ORDER_INVALID": "The list changed meanwhile. Reload the page and try again.",
     "OFFER_CARD_TYPES_REQUIRED": "Choose at least one card type for this offer.",
     "OFFER_CARD_PRICE_REQUIRED": "Give the discount for each card type that's ticked.",
     "SVG_NOT_VALID": "This file isn't an SVG we can read. Export the card side from your design tool as SVG.",
     "SVG_UNSAFE": "The SVG has scripts or links to other files. Export it again with pictures embedded and without scripts.",
-    "SVG_LAYERS_INVALID": "The SVG needs two separate layers: one named \"background\" (the artwork) and one named \"details\" (the fixed details), not one inside the other."
+    "SVG_LAYERS_INVALID": "The SVG needs two separate layers: one named \"background\" (the artwork) and one named \"details\" (the fixed details), not one inside the other.",
+    "STORE_URL_WRONG_PLATFORM": "The store link doesn't match the platform (Play Store for Android, App Store for iOS).",
+    "MIN_VERSION_TOO_HIGH": "No phone runs this minimum version yet: everyone would be stopped. Check for a typo.",
+    "VERSION_LOWERED": "A version goes down or is cleared: confirm it again.",
+    "CATEGORY_NAME_TAKEN": "A category with this name already exists here (active or inactive). Upper and lower case don't count as different. Use another name, or reactivate the existing one.",
+    "PARTNER_NAME_TAKEN": "A partner with this name already exists (active or inactive). Upper and lower case don't count as different. Use another name, or link the existing partner.",
+    "PROMOTION_PARTNER_HAS_ACTIVE": "This partner already has an active promotion."
   },
   "overview": {
     "loadFailed": "Overview didn't load",
@@ -2713,7 +2719,12 @@
       "submit": "Delete"
     },
     "otherBadge": "Other",
-    "noLink": "No link"
+    "noLink": "No link",
+    "otherActive": {
+      "title": "This partner already has an active promotion",
+      "body": "{partner} already has a promotion that is live now or scheduled. Add another one anyway?",
+      "confirm": "Add anyway"
+    }
   },
   "locations": {
     "title": "Popular Locations",
@@ -3217,7 +3228,12 @@
       "version": "Use numbers and dots, like 2.4.1",
       "minAfterLatest": "The minimum can't be newer than the latest version",
       "storeUrl": "A full link starting with https://",
-      "message": "Up to 300 characters"
+      "message": "Up to 300 characters",
+      "storeUrlPlatform": {
+        "android": "Use the Play Store link (https://play.google.com/…)",
+        "ios": "Use the App Store link (https://apps.apple.com/…)"
+      },
+      "minTooHigh": "No phone runs this version yet (the newest is {newest}): everyone would be stopped. Check for a typo."
     },
     "confirm": {
       "title": "Save the {platform} versions?",
@@ -3245,7 +3261,25 @@
       "empty": "No changes yet.",
       "when": "When",
       "platform": "Platform",
-      "by": "By"
-    }
+      "by": "By",
+      "live": "Live now"
+    },
+    "edit": "Edit",
+    "cancel": "Cancel",
+    "locked": "Locked. Press Edit to change these.",
+    "typeToConfirm": "Type {version} to confirm",
+    "password": {
+      "label": "Your password",
+      "hint": "Asked on every change, so versions can't be changed by mistake or from a computer left signed in."
+    },
+    "lower": {
+      "title": "Lower or clear a version?",
+      "body": "This goes back to an older version, or clears one. Apps between the two versions stop being told to update. Continue only if that's what you meant.",
+      "confirm": "Yes, lower it"
+    },
+    "restore": "Restore",
+    "restoreTitle": "Restore the {platform} versions from {when}?",
+    "restoreBody": "Latest {latest}, minimum {min}. The app gets them within half a minute.",
+    "restored": "{platform} versions restored"
   }
 }

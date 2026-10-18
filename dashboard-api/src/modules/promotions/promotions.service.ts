@@ -194,8 +194,23 @@ async function check(values: Values, current: PromotionRow | null) {
 const otherFields = (v: Values) => (v.partnerId ? [null, null, null] : [v.titleEn, v.titleAr, v.linkUrl]);
 
 export async function addPromotion(input: CreatePromotionBody, userId: string, locale: Locale) {
-  const values: Values = { ...input, titleEn: input.titleEn ?? null, titleAr: input.titleAr ?? null, linkUrl: input.linkUrl ?? null };
+  const { confirmOtherActive, ...fields } = input;
+  const values: Values = { ...fields, titleEn: fields.titleEn ?? null, titleAr: fields.titleAr ?? null, linkUrl: fields.linkUrl ?? null };
   await check(values, null);
+  // The partner already has a live or scheduled promotion: the dashboard warns, and adds only once confirmed
+  if (values.partnerId && !confirmOtherActive) {
+    const other = await queryOne<{ count: number; starts_on: string; ends_on: string }>(
+      `SELECT count(*) OVER ()::int AS count, starts_on::text, ends_on::text FROM partner_promotions
+       WHERE partner_id = $1 AND status = 'active' AND ends_on >= CURRENT_DATE ORDER BY starts_on LIMIT 1`,
+      [values.partnerId],
+    );
+    if (other) {
+      throw new AppError(
+        "PROMOTION_PARTNER_HAS_ACTIVE",
+        `This partner already has ${other.count === 1 ? "an active promotion" : `${other.count} active promotions`} (${other.starts_on} to ${other.ends_on}). Confirm to add another.`,
+      );
+    }
+  }
   const row = await queryOne<{ id: string }>(
     `INSERT INTO partner_promotions (partner_id, title_en, title_ar, link_url, starts_on, ends_on, status, inactive_reason, created_by, updated_by)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9) RETURNING id`,

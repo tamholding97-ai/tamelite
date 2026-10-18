@@ -2,6 +2,7 @@ import type { Locale } from "@/config/constants";
 import { withTransaction } from "@/lib/db";
 import { DEFAULT_ICON, iconSvg, isIconKey, listIcons, pickIcon } from "@/lib/category-icons";
 import { AppError } from "@/lib/errors";
+import { sameName } from "@/lib/names";
 import { picturesFor } from "@/modules/attachments/attachments.service";
 import { isUuid } from "@/utils/validation";
 import {
@@ -208,10 +209,19 @@ async function checkPlacement(input: { id?: string; parentId: string | null; res
   }
 }
 
+/** No two categories with the same name in one place: among the main categories, or under one main category. */
+async function checkName(names: { en: string; ar: string }, parentId: string | null, exceptId: string | null, tx: Parameters<typeof sameName>[3]) {
+  const taken = await sameName("categories", names, { exceptId, scope: "parent_id IS NOT DISTINCT FROM $4::uuid", scopeParams: [parentId] }, tx);
+  if (!taken) return;
+  const where = parentId ? "in this main category" : "among the main categories";
+  throw new AppError("CATEGORY_NAME_TAKEN", `A category with this ${taken === "en" ? "English" : "Arabic"} name already exists ${where} (active or not)`);
+}
+
 export async function addCategory(input: CreateCategoryBody, userId: string, locale: Locale) {
   const id = await withTransaction(async (tx) => {
     await lockCategories(tx);
     await checkPlacement({ parentId: input.parentId, restricted: input.restricted, cardTypes: input.cardTypes });
+    await checkName({ en: input.nameEn, ar: input.nameAr }, input.parentId, null, tx);
     // Main categories have sub-categories (sub-categories never do), and get an icon
     const newId = await insertCategory(
       {
@@ -243,6 +253,10 @@ export async function editCategory(id: string, changes: UpdateCategoryBody, user
     const cardTypes = changes.cardTypes ?? current.card_types;
     if (changes.parentId !== undefined || changes.restricted !== undefined || changes.cardTypes !== undefined) {
       await checkPlacement({ id, parentId, restricted, cardTypes });
+    }
+    // A new name, or a move to another parent: still unique where it ends up
+    if (changes.nameEn !== undefined || changes.nameAr !== undefined || changes.parentId !== undefined) {
+      await checkName({ en: changes.nameEn ?? current.name_en, ar: changes.nameAr ?? current.name_ar }, parentId, id, tx);
     }
     // "No sub-categories" only while none are active under it; a main category always can have them
     const rows = await listCategoryRows(tx);

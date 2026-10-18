@@ -4,7 +4,10 @@ import { apiFetch } from "@/lib/api-client";
 export const appVersionsService = {
   // { platforms: [{ platform, saved, minVersion, latestVersion, storeUrl, messageEn, messageAr, updatedAt, updatedBy, usage }], history }
   get: () => apiFetch("/api/v1/app-versions"),
-  // { minVersion, latestVersion, storeUrl, messageEn, messageAr } -> the same as get
+  // { minVersion, latestVersion, storeUrl, messageEn, messageAr, password, allowLower? } -> the same as get
   save: (platform, payload) =>
     apiFetch(`/api/v1/app-versions/${platform}`, { method: "PUT", body: payload }),
+  // Puts an earlier save back: { password, allowLower? } -> the same as get
+  restore: (changeId, payload) =>
+    apiFetch(`/api/v1/app-versions/history/${changeId}/restore`, { method: "POST", body: payload }),
 };

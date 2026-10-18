@@ -42,7 +42,12 @@ const promotionFields = z.object({
   isActive: z.boolean().default(true),
 });
 
-export const createPromotionBody = promotionFields.superRefine((v, ctx) => {
+export const createPromotionBody = promotionFields
+  .extend({
+    /** Sent after the dashboard's warning: add it although the partner already has a live or scheduled promotion */
+    confirmOtherActive: z.boolean().optional(),
+  })
+  .superRefine((v, ctx) => {
   if (v.partnerId === null && (!v.titleEn || !v.titleAr)) {
     ctx.addIssue({ code: "custom", path: [v.titleEn ? "titleAr" : "titleEn"], message: "Add the title in English and Arabic" });
   }

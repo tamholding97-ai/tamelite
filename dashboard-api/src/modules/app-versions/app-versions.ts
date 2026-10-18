@@ -2,6 +2,8 @@ import { z } from "zod";
 import { SUPER_ADMIN_ROLE } from "@/config/constants";
 import { queryOne, queryRows, withTransaction } from "@/lib/db";
 import { AppError, Errors } from "@/lib/errors";
+import { verifyPassword } from "@/lib/password";
+import { hitRateLimit, resetRateLimit } from "@/lib/rate-limit";
 import { ok } from "@/lib/response";
 import { parseBody, route } from "@/middleware/route";
 import type { AuthUser } from "@/modules/auth/auth.types";
@@ -12,6 +14,11 @@ import type { AuthUser } from "@/modules/auth/auth.types";
 // GET /app/version (within 30 seconds). Super admin only: a wrong minimum locks everyone out. Each save
 // is kept (app_version_changes). With it, which app versions members' phones run, so the super admin
 // sees who a new minimum would stop.
+//
+// Guarded against mistakes: every save (and restore) needs the super admin's password; a minimum newer
+// than any version members' phones run is refused (it would stop everyone, usually a typo); the store
+// link must be the platform's store; and lowering or clearing a version needs `allowLower` (the
+// dashboard asks a second time).
 
 const PLATFORMS = ["android", "ios"] as const;
 type Platform = (typeof PLATFORMS)[number];
@@ -26,6 +33,7 @@ const version = z
   .regex(/^\d{1,4}(\.\d{1,4}){0,3}$/, "Use numbers and dots, like 2.4.1")
   .nullable();
 const text = z.string().trim().max(300).nullable();
+const password = z.string().min(1, "Enter your password").max(200);
 const saveBody = z
   .object({
     minVersion: version,
@@ -39,6 +47,10 @@ const saveBody = z
       .nullable(),
     messageEn: text,
     messageAr: text,
+    /** The super admin's password, asked on every save */
+    password,
+    /** Set after the dashboard's second confirmation: a version goes down or is cleared */
+    allowLower: z.boolean().optional(),
   })
   .transform((b) => ({
     ...b,
@@ -129,16 +141,64 @@ export const overviewRoute = route(async ({ user }) => {
   return ok(await overview());
 });
 
-// PUT /api/v1/app-versions/:platform { minVersion, latestVersion, storeUrl, messageEn, messageAr } -> the overview
-export const saveRoute = route<{ platform: string }>(async ({ req, params, user }) => {
-  superAdminOnly(user);
-  if (!PLATFORMS.includes(params.platform as Platform)) throw new AppError("VALIDATION_ERROR", "Platform is android or ios");
-  const b = await parseBody(req, saveBody);
+const STORES: Record<Platform, RegExp> = {
+  android: /^https:\/\/play\.google\.com\//,
+  ios: /^https:\/\/(apps|itunes)\.apple\.com\//,
+};
+
+/** The admin's password again. 5 wrong ones in a row lock it for 15 minutes; a right one starts over. */
+async function checkPassword(user: AuthUser, given: string) {
+  const key = `app-versions-password:${user.id}`;
+  if (hitRateLimit(key, 5, 15 * 60_000)) throw new AppError("TOO_MANY_ATTEMPTS", "Too many wrong passwords. Try again in 15 minutes");
+  const row = await queryOne<{ password_hash: string | null }>(`SELECT password_hash FROM users WHERE id = $1`, [user.id]);
+  if (!(await verifyPassword(given, row?.password_hash))) throw new AppError("CURRENT_PASSWORD_INCORRECT", "Your password is incorrect");
+  resetRateLimit(key);
+}
+
+interface Values {
+  minVersion: string | null;
+  latestVersion: string | null;
+  storeUrl: string | null;
+  messageEn: string | null;
+  messageAr: string | null;
+}
+
+/** Checks a platform's new versions against mistakes, then saves them (and keeps the change). */
+async function apply(platform: Platform, b: Values, user: AuthUser, allowLower: boolean) {
   if (b.minVersion && b.latestVersion && compareVersions(b.minVersion, b.latestVersion) > 0) {
     throw new AppError("VALIDATION_ERROR", "The minimum version can't be newer than the latest version");
   }
+  if (b.storeUrl && !STORES[platform].test(b.storeUrl)) {
+    throw new AppError(
+      "STORE_URL_WRONG_PLATFORM",
+      platform === "android" ? "Use the Play Store link (https://play.google.com/…)" : "Use the App Store link (https://apps.apple.com/…)",
+    );
+  }
+  // A minimum above every version phones run stops everyone: almost always a typo (21.0 for 2.1.0)
+  if (b.minVersion) {
+    const seen = await queryRows<{ version: string }>(
+      `SELECT DISTINCT app_version AS version FROM member_devices
+       WHERE platform = $1 AND app_version ~ '^[0-9]+(\\.[0-9]+)*$' AND last_seen_at > now() - interval '90 days'`,
+      [platform],
+    );
+    const newest = seen
+      .map((r) => r.version)
+      .sort(compareVersions)
+      .at(-1);
+    if (newest && compareVersions(b.minVersion, newest) > 0) {
+      throw new AppError("MIN_VERSION_TOO_HIGH", `No phone runs ${b.minVersion} or newer yet (the newest is ${newest}): everyone would be stopped`);
+    }
+  }
+  const current = await queryOne<{ min_version: string | null; latest_version: string | null }>(
+    `SELECT min_version, latest_version FROM app_versions WHERE platform = $1`,
+    [platform],
+  );
+  const lower = (was: string | null | undefined, now: string | null) => Boolean(was) && (!now || compareVersions(now, was!) < 0);
+  if (!allowLower && (lower(current?.min_version, b.minVersion) || lower(current?.latest_version, b.latestVersion))) {
+    throw new AppError("VERSION_LOWERED", "A version goes down or is cleared: confirm it again");
+  }
   await withTransaction(async (tx) => {
-    const values = [params.platform, b.minVersion, b.latestVersion, b.storeUrl, b.messageEn, b.messageAr, user.id];
+    const values = [platform, b.minVersion, b.latestVersion, b.storeUrl, b.messageEn, b.messageAr, user.id];
     await queryOne(
       `UPDATE app_versions SET min_version = $2, latest_version = $3, store_url = $4, message_en = $5, message_ar = $6, updated_by = $7, updated_at = now()
        WHERE platform = $1`,
@@ -151,5 +211,37 @@ export const saveRoute = route<{ platform: string }>(async ({ req, params, user 
       tx,
     );
   });
+}
+
+// PUT /api/v1/app-versions/:platform { minVersion, latestVersion, storeUrl, messageEn, messageAr, password, allowLower? } -> the overview
+export const saveRoute = route<{ platform: string }>(async ({ req, params, user }) => {
+  superAdminOnly(user);
+  if (!PLATFORMS.includes(params.platform as Platform)) throw new AppError("VALIDATION_ERROR", "Platform is android or ios");
+  const { password: given, allowLower, ...values } = await parseBody(req, saveBody);
+  await checkPassword(user, given);
+  await apply(params.platform as Platform, values, user, Boolean(allowLower));
+  return ok(await overview());
+});
+
+const restoreBody = z.object({ password, allowLower: z.boolean().optional() });
+
+// POST /api/v1/app-versions/history/:id/restore { password, allowLower? } -> the overview   puts an earlier save back
+export const restoreRoute = route<{ id: string }>(async ({ req, params, user }) => {
+  superAdminOnly(user);
+  const b = await parseBody(req, restoreBody);
+  const row = /^[0-9a-f-]{36}$/i.test(params.id)
+    ? await queryOne<{ platform: Platform; min_version: string | null; latest_version: string | null; store_url: string | null; message_en: string | null; message_ar: string | null }>(
+        `SELECT platform, min_version, latest_version, store_url, message_en, message_ar FROM app_version_changes WHERE id = $1`,
+        [params.id],
+      )
+    : null;
+  if (!row) throw new AppError("NOT_FOUND", "This change doesn't exist");
+  await checkPassword(user, b.password);
+  await apply(
+    row.platform,
+    { minVersion: row.min_version, latestVersion: row.latest_version, storeUrl: row.store_url, messageEn: row.message_en, messageAr: row.message_ar },
+    user,
+    Boolean(b.allowLower),
+  );
   return ok(await overview());
 });

@@ -14,3 +14,11 @@ export function useSaveAppVersion() {
     onSuccess: (data) => queryClient.setQueryData(["app-versions"], data),
   });
 }
+
+export function useRestoreAppVersion() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...payload }) => appVersionsService.restore(id, payload),
+    onSuccess: (data) => queryClient.setQueryData(["app-versions"], data),
+  });
+}
