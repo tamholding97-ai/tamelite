@@ -1,5 +1,6 @@
 import type { Locale } from "@/config/constants";
 import { AppError } from "@/lib/errors";
+import { sameName } from "@/lib/names";
 import { picturesFor } from "@/modules/attachments/attachments.service";
 import { categoryLookup } from "@/modules/categories/categories.service";
 import { isUuid } from "@/utils/validation";
@@ -94,10 +95,17 @@ export async function getPartner(id: string, locale: Locale) {
 const needsBranch = () =>
   new AppError("PARTNER_NEEDS_BRANCH", "This partner has no active branch. A branch becomes active with its first offer, and then the partner does too.");
 
+/** No two partners with the same name (upper / lower case and spaces don't count). */
+export async function checkPartnerName(names: { en?: string | null; ar?: string | null }, exceptId: string | null = null) {
+  const taken = await sameName("partners", names, { exceptId });
+  if (taken) throw new AppError("PARTNER_NAME_TAKEN", `A partner with this ${taken === "en" ? "English" : "Arabic"} name already exists (active or not)`);
+}
+
 export async function addPartner(input: CreatePartnerBody, userId: string, locale: Locale) {
   // A new partner has no branches yet, so it starts inactive
   if (input.isActive) throw needsBranch();
   checkCategory(await categoryLookup(locale), input.categoryId);
+  await checkPartnerName({ en: input.nameEn, ar: input.nameAr });
   return getPartner(await insertPartner(input, userId), locale);
 }
 
@@ -106,6 +114,9 @@ export async function editPartner(id: string, changes: UpdatePartnerBody, userId
   if (!current) throw notFound();
   // Active only with at least one active branch (what members visit)
   if (changes.isActive === true && current.status !== "active" && current.branch_count === 0) throw needsBranch();
+  if (changes.nameEn !== undefined || changes.nameAr !== undefined) {
+    await checkPartnerName({ en: changes.nameEn ?? current.name_en, ar: changes.nameAr ?? current.name_ar }, id);
+  }
   const newCategory = changes.categoryId && changes.categoryId !== current.category_id ? changes.categoryId : null;
   const categories = newCategory ? await categoryLookup(locale) : null;
   if (newCategory) checkCategory(categories!, newCategory);

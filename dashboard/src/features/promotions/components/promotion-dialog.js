@@ -8,6 +8,7 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { ImagePicker } from "@/components/ui/image-picker";
@@ -35,6 +36,7 @@ export function PromotionDialog({ open, promotion, onClose }) {
   const [picture, setPicture] = useState({});
   const [pictureError, setPictureError] = useState(null);
   const [savingPicture, setSavingPicture] = useState(false);
+  const [confirm, confirmDialog] = useConfirm();
 
   const schema = z
     .object({
@@ -109,6 +111,10 @@ export function PromotionDialog({ open, promotion, onClose }) {
       endsOn: values.endsOn,
       isActive: values.isActive,
     };
+    save(payload, values);
+  };
+
+  const save = (payload, values) =>
     mutation.mutate(promotion ? { id: promotion.id, ...payload } : payload, {
       onSuccess: async (saved) => {
         setSavingPicture(true);
@@ -123,13 +129,24 @@ export function PromotionDialog({ open, promotion, onClose }) {
           setSavingPicture(false);
         }
       },
-      onError: (error) =>
+      onError: async (error) => {
+        // The partner already has a live or scheduled promotion: warn, and add only if confirmed
+        if (error.code === "PROMOTION_PARTNER_HAS_ACTIVE") {
+          const partner = options.find((o) => o.id === values.partnerId)?.name ?? "";
+          const ok = await confirm({
+            title: t("promotions.otherActive.title"),
+            description: t("promotions.otherActive.body", { partner }),
+            confirmLabel: t("promotions.otherActive.confirm"),
+          });
+          if (ok) save({ ...payload, confirmOtherActive: true }, values);
+          return;
+        }
         setError(
           error.code === "PROMOTION_DATES_INVALID" || error.code === "PROMOTION_ENDED" ? "endsOn" : ["PARTNER_INACTIVE", "PARTNER_NOT_FOUND"].includes(error.code) ? "partnerId" : "root",
           { message: errorMessage(error) },
-        ),
+        );
+      },
     });
-  };
 
   return (
     <Dialog open={open} onClose={close} title={promotion ? t("promotions.editTitle", { name: promotion.name }) : t("promotions.addTitle")} closeLabel={t("common.close")} wide>
@@ -210,6 +227,7 @@ export function PromotionDialog({ open, promotion, onClose }) {
           </Button>
         </div>
       </form>
+      {confirmDialog}
     </Dialog>
   );
 }

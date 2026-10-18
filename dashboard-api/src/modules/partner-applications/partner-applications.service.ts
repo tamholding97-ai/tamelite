@@ -5,6 +5,7 @@ import { sendMail } from "@/lib/mailer";
 import { categoryLookup } from "@/modules/categories/categories.service";
 import { notifyMember } from "@/modules/notifications/notifications.service";
 import { findPartner } from "@/modules/partners/partners.repository";
+import { checkPartnerName } from "@/modules/partners/partners.service";
 import { isUuid } from "@/utils/validation";
 import {
   applicationCounts,
@@ -132,6 +133,11 @@ async function sendApprovedEmail(id: string) {
 /** Approve: a new inactive partner is made from it (or `partnerId` links an existing partner). */
 export async function approveApplication(id: string, input: ApproveBody, userId: string, locale: Locale) {
   if (input.partnerId && !(await findPartner(input.partnerId))) throw new AppError("PARTNER_NOT_FOUND", "Partner not found");
+  // A new partner from it can't take an existing partner's name: link that partner instead
+  if (!input.partnerId) {
+    const a = await queryOne<{ business_name: string }>(`SELECT business_name FROM partner_applications WHERE id = $1`, [id]);
+    if (a) await checkPartnerName({ en: a.business_name, ar: a.business_name });
+  }
   await decide(id, userId, async (a, tx) => ({
     status: "approved",
     note: input.note,
