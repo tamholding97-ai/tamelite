@@ -2,8 +2,7 @@ import { z } from "zod";
 import { SUPER_ADMIN_ROLE } from "@/config/constants";
 import { queryOne, queryRows, withTransaction } from "@/lib/db";
 import { AppError, Errors } from "@/lib/errors";
-import { verifyPassword } from "@/lib/password";
-import { hitRateLimit, resetRateLimit } from "@/lib/rate-limit";
+import { confirmPassword } from "@/lib/confirm-password";
 import { ok } from "@/lib/response";
 import { parseBody, route } from "@/middleware/route";
 import type { AuthUser } from "@/modules/auth/auth.types";
@@ -146,14 +145,7 @@ const STORES: Record<Platform, RegExp> = {
   ios: /^https:\/\/(apps|itunes)\.apple\.com\//,
 };
 
-/** The admin's password again. 5 wrong ones in a row lock it for 15 minutes; a right one starts over. */
-async function checkPassword(user: AuthUser, given: string) {
-  const key = `app-versions-password:${user.id}`;
-  if (hitRateLimit(key, 5, 15 * 60_000)) throw new AppError("TOO_MANY_ATTEMPTS", "Too many wrong passwords. Try again in 15 minutes");
-  const row = await queryOne<{ password_hash: string | null }>(`SELECT password_hash FROM users WHERE id = $1`, [user.id]);
-  if (!(await verifyPassword(given, row?.password_hash))) throw new AppError("CURRENT_PASSWORD_INCORRECT", "Your password is incorrect");
-  resetRateLimit(key);
-}
+const checkPassword = (user: AuthUser, given: string) => confirmPassword(user.id, given, "app-versions");
 
 interface Values {
   minVersion: string | null;

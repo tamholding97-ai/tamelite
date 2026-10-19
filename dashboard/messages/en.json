@@ -99,7 +99,12 @@
     "backTo": "Back to {name}",
     "confirm": "Confirm",
     "searchList": "Search…",
-    "noMatches": "No matches"
+    "noMatches": "No matches",
+    "passwordConfirm": {
+      "label": "Your password",
+      "hint": "Asked for this change, so it can't happen by mistake or from a computer left signed in.",
+      "type": "Type {value} to confirm"
+    }
   },
   "auth": {
     "title": "Sign in",
@@ -291,7 +296,10 @@
     "VERSION_LOWERED": "A version goes down or is cleared: confirm it again.",
     "CATEGORY_NAME_TAKEN": "A category with this name already exists here (active or inactive). Upper and lower case don't count as different. Use another name, or reactivate the existing one.",
     "PARTNER_NAME_TAKEN": "A partner with this name already exists (active or inactive). Upper and lower case don't count as different. Use another name, or link the existing partner.",
-    "PROMOTION_PARTNER_HAS_ACTIVE": "This partner already has an active promotion."
+    "PROMOTION_PARTNER_HAS_ACTIVE": "This partner already has an active promotion.",
+    "SUPPORT_EMAIL_SUPER_ADMIN_ONLY": "Only the super admin can change the support email.",
+    "SUPPORT_EMAIL_MISMATCH": "The two emails aren't the same.",
+    "SUPPORT_EMAIL_DOMAIN_CHANGED": "The email moves to another domain: confirm it again."
   },
   "overview": {
     "loadFailed": "Overview didn't load",
@@ -2431,7 +2439,10 @@
       "deleteTitle": "Delete this question?",
       "deleteText": "It disappears from the app (it's kept in the database).",
       "delete": "Delete",
-      "deleted": "Question deleted"
+      "deleted": "Question deleted",
+      "moved": "Order saved",
+      "undo": "Undo",
+      "undone": "Order put back"
     },
     "contact": {
       "title": "Contact Support screen",
@@ -2442,14 +2453,38 @@
       "titleAr": "Title (Arabic)",
       "textEn": "Text (English)",
       "textAr": "Text (Arabic)",
-      "tipsEn": "\"For a faster reply\" tips (English)",
-      "tipsAr": "\"For a faster reply\" tips (Arabic)",
       "addTip": "Add tip",
-      "tip": "Tip {n}",
       "removeTip": "Remove tip {n}",
       "emailInvalid": "Enter a valid email",
       "titleRequired": "Write the title in both languages",
-      "saved": "Contact Support saved"
+      "saved": "Contact Support saved",
+      "edit": "Edit",
+      "locked": "Locked. Press Edit to change it.",
+      "lastChanged": "Last changed by {name} · {when}",
+      "emailSuperAdminOnly": "Only the super admin can change the email.",
+      "emailAgain": "The new email again",
+      "emailAgainHint": "Type it (not paste) to make sure it's right.",
+      "emailMismatch": "The two emails aren't the same.",
+      "saveTitle": "Save the Contact Support screen?",
+      "saveBody": "The app shows the new texts right away.",
+      "saveEmailBody": "Members' emails will go to {email} from now on. The app shows it right away.",
+      "domainTitle": "Move the email to another domain?",
+      "domainBody": "The email changes from @{from} to @{to}. If that's a typo, members' emails will be lost. Continue only if it's right.",
+      "domainConfirm": "Yes, it's right",
+      "history": "Changes",
+      "historyWhen": "When",
+      "historyBy": "By",
+      "live": "Live now",
+      "restore": "Restore",
+      "restoreTitle": "Restore the Contact Support screen from {when}?",
+      "restoreBody": "The email {email} and the texts from then. The app shows them right away.",
+      "restored": "Contact Support screen restored",
+      "tips": "\"For a faster reply\" tips",
+      "tipsHint": "Each tip in English and Arabic; the app shows the one in its language.",
+      "english": "English",
+      "arabic": "Arabic",
+      "tipIn": "Tip {n} in {language}",
+      "tipBothLanguages": "Write each tip in English and Arabic."
     }
   },
   "trending": {
@@ -3267,11 +3302,6 @@
     "edit": "Edit",
     "cancel": "Cancel",
     "locked": "Locked. Press Edit to change these.",
-    "typeToConfirm": "Type {version} to confirm",
-    "password": {
-      "label": "Your password",
-      "hint": "Asked on every change, so versions can't be changed by mistake or from a computer left signed in."
-    },
     "lower": {
       "title": "Lower or clear a version?",
       "body": "This goes back to an older version, or clears one. Apps between the two versions stop being told to update. Continue only if that's what you meant.",

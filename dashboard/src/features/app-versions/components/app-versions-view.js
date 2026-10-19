@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useFormatter, useNow, useTranslations } from "next-intl";
 import {
   AlertCircle,
@@ -16,8 +16,8 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
-import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
+import { PasswordDialog } from "@/components/ui/password-dialog";
 import { controlClass, Input } from "@/components/ui/input";
 import { Panel } from "@/components/ui/panel";
 import { Spinner } from "@/components/ui/spinner";
@@ -403,7 +403,7 @@ function PlatformPanel({ settings }) {
         open={Boolean(ask)}
         title={t("confirm.title", { platform: NAMES[s.platform] })}
         description={ask?.description}
-        typeVersion={ask?.typeVersion}
+        typeValue={ask?.typeVersion}
         error={ask?.error}
         pending={save.isPending}
         confirmLabel={t("save")}
@@ -589,87 +589,5 @@ function History({ items }) {
       />
       {confirmDialog}
     </Panel>
-  );
-}
-
-/**
- * Saving or restoring versions: the super admin's password every time, and (raising the minimum)
- * the new minimum typed again, since it stops older apps.
- */
-function PasswordDialog({
-  open,
-  title,
-  description,
-  typeVersion,
-  error,
-  pending,
-  confirmLabel,
-  onClose,
-  onSubmit,
-}) {
-  const t = useTranslations("appVersions");
-  const tc = useTranslations("common");
-  const [password, setPassword] = useState("");
-  const [typed, setTyped] = useState("");
-  useEffect(() => {
-    if (open) {
-      setPassword("");
-      setTyped("");
-    }
-  }, [open]);
-  const ready = password && (!typeVersion || typed.trim() === typeVersion);
-  return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      title={title}
-      description={description}
-      closeLabel={tc("close")}
-    >
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (ready && !pending) onSubmit(password);
-        }}
-        className="flex flex-col gap-4"
-      >
-        {typeVersion && (
-          <Field label={t("typeToConfirm", { version: typeVersion })} htmlFor="av-type">
-            <Input
-              id="av-type"
-              dir="ltr"
-              autoComplete="off"
-              value={typed}
-              onChange={(e) => setTyped(e.target.value)}
-              placeholder={typeVersion}
-            />
-          </Field>
-        )}
-        <Field
-          label={t("password.label")}
-          htmlFor="av-password"
-          hint={t("password.hint")}
-          error={error}
-        >
-          <Input
-            id="av-password"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            aria-invalid={Boolean(error)}
-          />
-        </Field>
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>
-            {tc("cancel")}
-          </Button>
-          <Button type="submit" disabled={!ready || pending}>
-            {pending && <Spinner />}
-            {confirmLabel}
-          </Button>
-        </div>
-      </form>
-    </Dialog>
   );
 }
