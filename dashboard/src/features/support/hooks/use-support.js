@@ -25,5 +25,10 @@ export function useSupportContact() {
 
 export function useSaveSupportContact() {
   const queryClient = useQueryClient();
-  return useMutation({ mutationFn: supportService.saveContact, onSuccess: () => queryClient.invalidateQueries({ queryKey: ["support-contact"] }) });
+  return useMutation({ mutationFn: supportService.saveContact, onSuccess: (data) => queryClient.setQueryData(["support-contact"], data) });
+}
+
+export function useRestoreSupportContact() {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn: supportService.restoreContact, onSuccess: (data) => queryClient.setQueryData(["support-contact"], data) });
 }

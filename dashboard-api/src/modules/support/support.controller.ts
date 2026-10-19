@@ -1,7 +1,7 @@
 import { created, ok } from "@/lib/response";
 import { parseBody, route } from "@/middleware/route";
-import { addArticle, editArticle, getArticles, getContact, removeArticle, reorderArticles, saveContact } from "./support.service";
-import { articleBody, contactBody, reorderBody, updateArticleBody } from "./support.validation";
+import { addArticle, editArticle, getArticles, getContact, removeArticle, reorderArticles, restoreContact, saveContact } from "./support.service";
+import { articleBody, contactBody, deleteArticleBody, reorderBody, restoreContactBody, updateArticleBody } from "./support.validation";
 
 const manage = { permission: "support.manage" };
 
@@ -17,14 +17,24 @@ export const updateArticle = route<{ id: string }>(
   manage,
 );
 
-// DELETE /api/v1/support/articles/:id -> deleted (kept in the database)
-export const deleteArticle = route<{ id: string }>(async ({ params, user }) => ok(await removeArticle(params.id, user.id)), manage);
+// DELETE /api/v1/support/articles/:id  { password } -> deleted (kept in the database)
+export const deleteArticle = route<{ id: string }>(
+  async ({ req, params, user }) => ok(await removeArticle(params.id, user.id, (await parseBody(req, deleteArticleBody)).password)),
+  manage,
+);
 
 // PUT /api/v1/support/articles/order  { ids: [...] } -> the list in its new order
 export const orderArticles = route(async ({ req, locale }) => ok(await reorderArticles((await parseBody(req, reorderBody)).ids, locale)), manage);
 
-// GET /api/v1/support/contact -> the Contact Support screen
+// GET /api/v1/support/contact -> the Contact Support screen, who changed it last, and its history
 export const contact = route(async () => ok(await getContact()), manage);
 
-// PUT /api/v1/support/contact  { email, titleEn, titleAr, textEn, textAr, tipsEn: [], tipsAr: [] }
-export const updateContact = route(async ({ req, user }) => ok(await saveContact(await parseBody(req, contactBody), user.id)), manage);
+// PUT /api/v1/support/contact  { email, titleEn, titleAr, textEn, textAr, tipsEn: [], tipsAr: [], password, emailConfirm?, allowDomainChange? }
+// A new email: super admin only, typed twice; another domain needs allowDomainChange.
+export const updateContact = route(async ({ req, user }) => ok(await saveContact(await parseBody(req, contactBody), user)), manage);
+
+// POST /api/v1/support/contact/history/:id/restore  { password, allowDomainChange? } -> the box, now as it was then
+export const restoreContactRoute = route<{ id: string }>(
+  async ({ req, params, user }) => ok(await restoreContact(params.id, await parseBody(req, restoreContactBody), user)),
+  manage,
+);
