@@ -6,6 +6,7 @@ import { AlertCircle, ArrowDown, ArrowUp, HelpCircle, Lock, Pencil, Plus, Rotate
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
+import { BilingualPointsField } from "@/components/ui/bilingual-points-field";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
 import { Dialog } from "@/components/ui/dialog";
@@ -13,7 +14,6 @@ import { Field } from "@/components/ui/field";
 import { Input, controlClass } from "@/components/ui/input";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { PasswordDialog } from "@/components/ui/password-dialog";
-import { PointsField } from "@/components/ui/points-field";
 import { DragHandle, useRowDrag } from "@/components/ui/row-drag";
 import { Spinner } from "@/components/ui/spinner";
 import { StateMessage } from "@/components/ui/state-message";
@@ -291,8 +291,9 @@ function ContactPanel() {
   }
   const set = (key) => (e) => setV((s) => ({ ...s, [key]: e.target.value }));
   const emailChanged = v.email.trim().toLowerCase() !== data.email;
-  const clean = (list) => list.map((p) => p.trim()).filter(Boolean);
-  const payload = () => ({ ...v, email: v.email.trim().toLowerCase(), tipsEn: clean(v.tipsEn), tipsAr: clean(v.tipsAr) });
+  const tipRows = () =>
+    Array.from({ length: Math.max(v.tipsEn.length, v.tipsAr.length) }, (_, i) => [(v.tipsEn[i] ?? "").trim(), (v.tipsAr[i] ?? "").trim()]).filter(([en, ar]) => en || ar);
+  const payload = () => ({ ...v, email: v.email.trim().toLowerCase(), tipsEn: tipRows().map((r) => r[0]), tipsAr: tipRows().map((r) => r[1]) });
 
   const cancel = () => {
     setV(fromData(data));
@@ -306,6 +307,9 @@ function ContactPanel() {
     if (!/^\S+@\S+\.\S+$/.test(v.email.trim())) return setError(t("contact.emailInvalid"));
     if (emailChanged && emailConfirm.trim().toLowerCase() !== v.email.trim().toLowerCase()) return setError(t("contact.emailMismatch"));
     if (!v.titleEn.trim() || !v.titleAr.trim()) return setError(t("contact.titleRequired"));
+    // Each tip in both languages (the app shows the one in its language)
+    const rows = Math.max(v.tipsEn.length, v.tipsAr.length);
+    for (let i = 0; i < rows; i++) if (Boolean((v.tipsEn[i] ?? "").trim()) !== Boolean((v.tipsAr[i] ?? "").trim())) return setError(t("contact.tipBothLanguages"));
     setAsk({});
   };
   const send = (password, allowDomainChange = false) =>
@@ -332,12 +336,6 @@ function ContactPanel() {
       },
     );
 
-  const tipProps = {
-    addLabel: t("contact.addTip"),
-    pointLabel: (n) => t("contact.tip", { n }),
-    removeLabel: (n) => t("contact.removeTip", { n }),
-    max: 10,
-  };
   return (
     <Panel>
       <PanelHeader
@@ -388,8 +386,20 @@ function ContactPanel() {
             <Field label={t("contact.textAr")} htmlFor="support-text-ar">
               <textarea id="support-text-ar" dir="rtl" lang="ar" rows={3} maxLength={500} className={textarea} value={v.textAr} onChange={set("textAr")} />
             </Field>
-            <PointsField label={t("contact.tipsEn")} value={v.tipsEn} onChange={(tipsEn) => setV((s) => ({ ...s, tipsEn }))} dir="ltr" {...tipProps} />
-            <PointsField label={t("contact.tipsAr")} value={v.tipsAr} onChange={(tipsAr) => setV((s) => ({ ...s, tipsAr }))} dir="rtl" lang="ar" {...tipProps} />
+            <BilingualPointsField
+              label={t("contact.tips")}
+              hint={t("contact.tipsHint")}
+              en={v.tipsEn}
+              ar={v.tipsAr}
+              onChange={(tipsEn, tipsAr) => setV((s) => ({ ...s, tipsEn, tipsAr }))}
+              max={10}
+              labels={{ en: t("contact.english"), ar: t("contact.arabic") }}
+              addLabel={t("contact.addTip")}
+              pointLabel={(n, language) => t("contact.tipIn", { n, language })}
+              removeLabel={(n) => t("contact.removeTip", { n })}
+              placeholders={{ en: "Write from the email on your account.", ar: "راسلنا من البريد المسجل في حسابك." }}
+              className="sm:col-span-2"
+            />
           </div>
         </fieldset>
         {error && (

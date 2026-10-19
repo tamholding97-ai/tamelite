@@ -2453,10 +2453,7 @@
       "titleAr": "Title (Arabic)",
       "textEn": "Text (English)",
       "textAr": "Text (Arabic)",
-      "tipsEn": "\"For a faster reply\" tips (English)",
-      "tipsAr": "\"For a faster reply\" tips (Arabic)",
       "addTip": "Add tip",
-      "tip": "Tip {n}",
       "removeTip": "Remove tip {n}",
       "emailInvalid": "Enter a valid email",
       "titleRequired": "Write the title in both languages",
@@ -2481,7 +2478,13 @@
       "restore": "Restore",
       "restoreTitle": "Restore the Contact Support screen from {when}?",
       "restoreBody": "The email {email} and the texts from then. The app shows them right away.",
-      "restored": "Contact Support screen restored"
+      "restored": "Contact Support screen restored",
+      "tips": "\"For a faster reply\" tips",
+      "tipsHint": "Each tip in English and Arabic; the app shows the one in its language.",
+      "english": "English",
+      "arabic": "Arabic",
+      "tipIn": "Tip {n} in {language}",
+      "tipBothLanguages": "Write each tip in English and Arabic."
     }
   },
   "trending": {
