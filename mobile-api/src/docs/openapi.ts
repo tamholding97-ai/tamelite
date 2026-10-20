@@ -736,7 +736,7 @@ export const openApiSpec = {
     title: "TAM Elite Mobile API",
     version: "1.0.0",
     description: [
-      "API for the TAM Elite Flutter app. Every response uses the same envelope (root README §25):",
+      "API for the TAM Elite Flutter app. Every response uses the same envelope (docs/api-standard.md):",
       "",
       "- Success: `{ \"success\": true, \"data\": … }` with HTTP 200 (201 when something is created).",
       "- Error: `{ \"success\": false, \"message\": \"…\", \"code\": \"ERROR_CODE\" }`. The app should branch on `code`, never on `message`.",

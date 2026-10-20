@@ -39,7 +39,7 @@ Built from the TAM Elite Figma design: grouped, collapsible sidebar; Platform Ov
 
 ### Permissions
 
-Access follows User → Role → Permissions (root README §11). `GET /api/v1/auth/me` returns the signed-in admin's `permissions` array, and `useAuth().can(key)` checks it:
+Access follows User → Role → Permissions (README: Sign-in and permissions). `GET /api/v1/auth/me` returns the signed-in admin's `permissions` array, and `useAuth().can(key)` checks it:
 
 | Where | Permission |
 | --- | --- |

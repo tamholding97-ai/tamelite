@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import type { Locale } from "@/config/constants";
 
 /**
- * Response language: `Accept-Language` (root README §10). Anything that isn't Arabic gets English.
+ * Response language: `Accept-Language` (README: English and Arabic). Anything that isn't Arabic gets English.
  */
 export function getLocale(req: NextRequest): Locale {
   const header = req.headers.get("accept-language") || "";

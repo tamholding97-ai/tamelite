@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-// The one response envelope for every endpoint (root README §25.8).
+// The one response envelope for every endpoint (docs/api-standard.md).
 
 export function ok<T>(data: T, status: 200 | 201 = 200) {
   return NextResponse.json({ success: true, data }, { status });

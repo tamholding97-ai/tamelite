@@ -96,7 +96,7 @@ Every protected endpoint needs `Authorization: Bearer <accessToken>` from login.
 | `GET /trending-categories` · `PUT /trending-categories/{categoryId}` `{ mode: pinned / hidden / auto }` · `PUT /trending-categories/order` | `categories.manage` | Trending Categories: the last 30 days' opens, likes and score; pin (in order) or hide |
 | `POST /jobs/membership` | `members.manage` | Run the hourly membership job now (expiry, reminders) |
 
-Errors follow the root README: `400` with a `code` for every normal error (`VALIDATION_ERROR`, `PERMISSION_DENIED`, `INVALID_CREDENTIALS`, `EMAIL_ALREADY_EXISTS`, `CARD_REQUEST_ALREADY_REVIEWED`, …), `401` only for `AUTH_REQUIRED`, `TOKEN_INVALID`, `TOKEN_EXPIRED` and `ACCOUNT_SUSPENDED` (session of a suspended admin), `500 INTERNAL_SERVER_ERROR` with details only in the server log. Every error response is also written to `api_error_logs` (`source = 'dashboard_api'`, with category, admin, path and, for database errors and bugs, the internal detail and stack); see the Mobile API README §2a for the categories and example queries.
+Errors follow docs/api-standard.md: `400` with a `code` for every normal error (`VALIDATION_ERROR`, `PERMISSION_DENIED`, `INVALID_CREDENTIALS`, `EMAIL_ALREADY_EXISTS`, `CARD_REQUEST_ALREADY_REVIEWED`, …), `401` only for `AUTH_REQUIRED`, `TOKEN_INVALID`, `TOKEN_EXPIRED` and `ACCOUNT_SUSPENDED` (session of a suspended admin), `500 INTERNAL_SERVER_ERROR` with details only in the server log. Every error response is also written to `api_error_logs` (`source = 'dashboard_api'`, with category, admin, path and, for database errors and bugs, the internal detail and stack); see the Mobile API README §2a for the categories and example queries.
 
 ### Push notifications
 

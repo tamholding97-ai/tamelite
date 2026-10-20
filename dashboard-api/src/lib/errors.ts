@@ -1,5 +1,5 @@
 /**
- * An expected API error. Per the root README §25:
+ * An expected API error. Per docs/api-standard.md:
  *   400 -> every normal application error (validation, not found, conflicts, permissions…)
  *   401 -> authentication / access-token problems only
  * Clients branch on `code`, never on `message`.
