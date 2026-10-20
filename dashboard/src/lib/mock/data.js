@@ -1,5 +1,5 @@
 // In-memory fixture data for mock mode. Shapes mirror what dashboard-api will return.
-// Bilingual fields use the `_en` / `_ar` convention from the root README; the mock
+// Bilingual fields use the `_en` / `_ar` convention (README: English and Arabic); the mock
 // server resolves them from Accept-Language exactly like the real API will.
 
 export const DEMO_CREDENTIALS = { email: "superadmin@tamelite.com", password: "password123" };

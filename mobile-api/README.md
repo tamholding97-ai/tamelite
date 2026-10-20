@@ -130,7 +130,7 @@ src/middleware/          ← route wrapper (errors → envelope, language), bear
 src/docs/openapi.ts      ← the OpenAPI spec behind /api/docs — update it with the routes
 ```
 
-Every response follows the root [README §25](../README.md#25-api-response-standard): `{ "success": true, "data": … }`, or `{ "success": false, "message", "code" }`. The app branches on `code`; `message` is already in the app's language.
+Every response follows the [API standard](../docs/api-standard.md): `{ "success": true, "data": … }`, or `{ "success": false, "message", "code" }`. The app branches on `code`; `message` is already in the app's language.
 
 - **POST / PATCH errors:** HTTP **400**.
 - **GET errors:** HTTP **200** with `success: false` and empty `data` (`null` for the profile, `[]` for devices, an empty page for the inbox), so a screen shows its empty state instead of crashing. Check `success`.

@@ -1,5 +1,5 @@
 // Fixed-window limiter kept in this process's memory.
-// Fine for one instance; with several instances behind a load balancer move this to Redis (root README §14).
+// Fine for one instance; with several instances behind a load balancer move this to Redis or the database (README: known gaps).
 const windows = new Map<string, { count: number; resetAt: number }>();
 
 export function hitRateLimit(key: string, limit: number, windowMs: number): boolean {

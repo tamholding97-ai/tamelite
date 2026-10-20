@@ -1,4 +1,4 @@
-// A tiny in-browser stand-in for dashboard-api. It follows the root README contract:
+// A tiny in-browser stand-in for dashboard-api. It follows the API contract (docs/api-standard.md):
 //   200/201 -> { success: true, data }
 //   400     -> { success: false, message, code }   (all normal errors)
 //   401     -> { success: false, message, code }   (token problems only)
@@ -41,7 +41,7 @@ function requireAuth(token) {
 const currentUser = (token) => db.users.find((u) => u.id === token.split(".")[1]);
 const permissionsOf = (user) => db.rolePermissions[user?.roleId] ?? [];
 
-// Authorization is the API's job (root README §11); a missing permission is a normal 400 error.
+// Authorization is the API's job (README: Sign-in and permissions); a missing permission is a normal 400 error.
 function requirePermission(token, permission) {
   const needed = Array.isArray(permission) ? permission : [permission];
   const granted = permissionsOf(currentUser(token));

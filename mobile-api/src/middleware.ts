@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-// Runs before every /api request: secure headers (root README §16), and CORS for the app's web
+// Runs before every /api request: secure headers (README: Security), and CORS for the app's web
 // version (a browser only lets a page call the API when the API allows the page's address). Allowed
 // addresses: CORS_ORIGINS, comma-separated (e.g. https://app.tamelite.com); never "*", since the app
 // sends a bearer token. The phone apps aren't browsers and don't need it. The Swagger UI page gets a

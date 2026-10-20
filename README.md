@@ -1,1011 +1,319 @@
-# Temelite — Technical Architecture
+# TAM Elite
 
-## 1. Project Overview
+TAM Elite is a membership card programme. Members get a digital card in the mobile app and use it at
+partner businesses (restaurants, shops, clinics…) to get discounts. Partner staff confirm each use by
+scanning a QR code with the partner app. The TAM Elite team runs everything from the admin dashboard.
 
-Temelite is a web and API-based platform consisting of:
-
-- **Next.js Dashboard**
-- **Next.js Dashboard API**
-- **Next.js Mobile API**
-- **PostgreSQL Database**
-- **Shared packages**
-- **English and Arabic language support**
-
-The Flutter Android/iOS application is maintained separately and communicates with the **Mobile API**.
+This repository holds the **admin dashboard**, the **two APIs** and the **database**. The two Flutter
+apps (member app and partner app) are kept in separate repositories and talk to the Mobile API.
 
 ---
 
-## 2. Project Structure
+## Contents
 
-```
-temelite/
-│
-├── dashboard/              # Next.js Dashboard
-│
-├── dashboard-api/          # Next.js API for Dashboard
-│
-├── mobile-api/             # Next.js API for Flutter App
-│
-├── database/               # Database migrations and seeds
-│   ├── migrations/
-│   └── seeds/
-│
-├── packages/               # Shared code
-│   ├── types/
-│   ├── validation/
-│   └── utils/
-│
-├── docs/
-│
-├── .env.example
-├── .gitignore
-├── docker-compose.yml
-├── package.json
-└── README.md
-```
+1. [The apps](#1-the-apps)
+2. [Folder structure](#2-folder-structure)
+3. [Run it locally](#3-run-it-locally)
+4. [Commands](#4-commands)
+5. [Settings (environment variables)](#5-settings-environment-variables)
+6. [What the system does](#6-what-the-system-does)
+7. [The hourly background job](#7-the-hourly-background-job)
+8. [Sign-in and permissions](#8-sign-in-and-permissions)
+9. [English and Arabic](#9-english-and-arabic)
+10. [API rules](#10-api-rules)
+11. [Security](#11-security)
+12. [Testing](#12-testing)
+13. [Deploying](#13-deploying)
+14. [Git workflow](#14-git-workflow)
+15. [Not built yet / known gaps](#15-not-built-yet--known-gaps)
+16. [More documentation](#16-more-documentation)
 
 ---
 
-## 3. System Architecture
+## 1. The apps
 
 ```
-                    TEMELITE
-                       │
-          ┌────────────┴────────────┐
-          │                         │
-      Dashboard                  APIs
-      Next.js                    Next.js
-          │                         │
-          │             ┌───────────┴───────────┐
-          │             │                       │
-          │       Dashboard API            Mobile API
-          │             │                       │
-          └─────────────┴───────────┬───────────┘
-                                    │
-                               PostgreSQL
+ Admin dashboard (:3000)        Member app (Flutter)     Partner app (Flutter)
+          │                              │                        │
+          ▼                              └───────────┬────────────┘
+ Dashboard API (:4000)                               ▼
+          │                                Mobile API (:4100)
+          └────────────────┬─────────────────────────┘
+                           ▼
+                PostgreSQL (one database)
 ```
 
-### Request Flow
+| App | What it is | Used by | Local address |
+| --- | --- | --- | --- |
+| `dashboard` | Next.js admin website (React, JavaScript) | The TAM Elite team | http://localhost:3000 |
+| `dashboard-api` | Next.js API (TypeScript) for the dashboard, plus the hourly job | The dashboard | http://localhost:4000 |
+| `mobile-api` | Next.js API (TypeScript) for both Flutter apps | Member app, partner app | http://localhost:4100 |
+| `database` | PostgreSQL migrations and seeds | Both APIs | — |
 
-Dashboard:
+**The golden rule:** no app ever connects to the database directly. Every change goes through an API,
+which checks who is asking, their permission and the data.
 
-```
-Browser
-   ↓
-Dashboard
-   ↓
-Dashboard API
-   ↓
-PostgreSQL
-```
-
-Mobile:
+## 2. Folder structure
 
 ```
-Flutter App
-   ↓
-Mobile API
-   ↓
-PostgreSQL
+tamelite/
+├── dashboard/            admin website
+│   ├── src/app/[locale]/(dashboard)/   one folder per page
+│   ├── src/features/<feature>/         the page's views, hooks, dialogs
+│   ├── src/services/                   calls to the Dashboard API
+│   └── messages/en.json, ar.json       all texts, in both languages
+├── dashboard-api/        API for the dashboard
+│   ├── src/app/api/v1/<route>/         thin route files
+│   ├── src/modules/<feature>/          validation, SQL and rules
+│   ├── src/lib/                        database, errors, email, push, images…
+│   └── tests/                          end-to-end tests
+├── mobile-api/           API for the apps (same layout, plus src/docs = Swagger, src/i18n = texts)
+├── database/
+│   ├── migrations/       001 … 081, each with up.sql and down.sql
+│   └── seeds/            roles, permissions, settings, demo data
+├── deploy/hostinger/     server setup, deploy script, PM2 and nginx config, guide
+├── docs/                 API standard, PDFs (backend review, test workbook, redeem flow)
+├── uploads/              public pictures (local development)
+└── uploads-private/      members' card photos (never served directly)
 ```
 
-The Dashboard and Flutter application must **never connect directly to PostgreSQL**.
+`packages/` (types, utils, validation) is reserved for shared code and is empty for now.
 
----
+## 3. Run it locally
 
-## 4. Dashboard
+You need **Node.js 20.9+** and **PostgreSQL 14+** (or Docker, for `npm run db:up`). Commands are for
+PowerShell, from the repository folder.
 
-Technology:
+```powershell
+# 1. Install
+npm install
 
-```
-Next.js
-TypeScript
-React
-```
+# 2. Settings: copy the examples, then fill them in (see section 5)
+Copy-Item dashboard\.env.example dashboard\.env.local
+Copy-Item dashboard-api\.env.example dashboard-api\.env.local
+Copy-Item mobile-api\.env.example mobile-api\.env.local
+#   - JWT_SECRET in both API files: two DIFFERENT long random values
+#   - DATABASE_URL in both API files: the same database
+#   - SEED_ADMIN_PASSWORD in dashboard-api\.env.local
+#   - NEXT_PUBLIC_USE_MOCKS=false in dashboard\.env.local
 
-Suggested structure:
+# 3. Database
+npm run db:up            # only if you use Docker for PostgreSQL
+npm run db:migrate
+npm run db:seed          # roles, permissions, settings, the first super admin and admin
+npm run db:seed:demo     # optional: demo members, partners, offers
 
-```
-dashboard/
-├── src/
-│   ├── app/
-│   ├── components/
-│   ├── features/
-│   ├── hooks/
-│   ├── services/
-│   ├── lib/
-│   ├── types/
-│   └── styles/
-│
-├── public/
-├── messages/
-│   ├── en.json
-│   └── ar.json
-│
-└── package.json
+# 4. Start the three apps (each in its own terminal)
+npm run dev:api          # http://localhost:4000
+npm run dev:mobile       # http://localhost:4100   (API docs: http://localhost:4100/api/docs)
+npm run dev:dashboard    # http://localhost:3000
 ```
 
-The dashboard is responsible only for the user interface and communicating with the Dashboard API.
+Sign in at http://localhost:3000 with `SEED_SUPER_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD`.
 
----
+Without email (SMTP) settings nothing is sent: emails and one-time codes are written to the API's
+terminal instead, which is enough for development.
 
-## 5. Dashboard API
+## 4. Commands
 
-Technology:
+| Command | What it does |
+| --- | --- |
+| `npm run dev:dashboard` / `dev:api` / `dev:mobile` | Start an app in development |
+| `npm run build:dashboard` / `build:api` / `build:mobile` | Production build |
+| `npm run lint:dashboard` | Check the dashboard code |
+| `npm run typecheck:api` / `typecheck:mobile` | TypeScript checks of the APIs |
+| `npm run test:mobile` · `npm test -w dashboard-api` | End-to-end tests (section 12) |
+| `npm run db:migrate` | Apply new migrations |
+| `npm run db:rollback` | Undo the last migration |
+| `npm run db:status` | List which migrations have run |
+| `npm run db:seed` | Roles, permissions, settings, first admins (safe to run again) |
+| `npm run db:seed:demo` / `db:seed:catalog` | Demo data / a catalog of partners and offers |
+| `npm run db:up` / `db:down` | Start / stop PostgreSQL in Docker |
 
-```
-Next.js
-TypeScript
-```
+## 5. Settings (environment variables)
 
-Suggested structure:
+Each app has a `.env.example` that explains every setting. Copy it to `.env.local` (development) or
+`.env.production` (server). **These files hold secrets: they are git-ignored, never commit them or
+share them in chat.**
 
-```
-dashboard-api/
-├── src/
-│   ├── app/
-│   │   └── api/
-│   ├── modules/
-│   │   ├── auth/
-│   │   ├── users/
-│   │   ├── roles/
-│   │   ├── permissions/
-│   │   ├── settings/
-│   │   └── ...
-│   ├── lib/
-│   ├── middleware/
-│   ├── config/
-│   └── utils/
-│
-├── tests/
-└── package.json
-```
+The ones that matter most:
 
-Example:
+| Setting | App | What it does |
+| --- | --- | --- |
+| `DATABASE_URL` | both APIs | The one PostgreSQL database |
+| `JWT_SECRET` | both APIs | Signs sign-in tokens. **Different value in each API** |
+| `CORS_ORIGINS` | both APIs | Websites allowed to call the API |
+| `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | both APIs | Sending email. Empty = written to the log |
+| `UPLOADS_DIR`, `PRIVATE_UPLOADS_DIR`, `MEDIA_BASE_URL` | both APIs | Where pictures are saved and served from. **Same values in both** |
+| `MEMBER_QR_BASE_URL` | both APIs | The member card's QR address. **Same value in both** |
+| `FIREBASE_SERVICE_ACCOUNT_FILE` | dashboard-api | Push notifications. Empty = no push (the in-app inbox still works) |
+| `MEMBERSHIP_JOBS` | dashboard-api | The hourly job, `on` / `off` (section 7) |
+| `ACTIVITY_RETENTION_DAYS` | dashboard-api | Delete old app activity after this many days (0 = keep) |
+| `SEED_*` | dashboard-api | The first admins created by `db:seed` |
+| `ACCESS_TOKEN_MINUTES`, `REFRESH_TOKEN_DAYS` | mobile-api | App sign-in: 15 minutes / 7 days |
+| `GOOGLE_CLIENT_IDS` | mobile-api | Google sign-in. Empty = off |
+| `SMS_PROVIDER` (+ Brevo / Twilio keys) | mobile-api | Codes by SMS |
+| `TWO_FACTOR_ENCRYPTION_KEY` | mobile-api | Protects members' two-step verification. **Back it up: if lost, every member's 2FA stops working** |
+| `PAYMENTS_ENABLED` | mobile-api | `false` until a payment gateway is connected |
+| `SUPPORT_TICKETS_ENABLED` | mobile-api | `false` until the app has the ticket screens |
+| `NEXT_PUBLIC_API_URL` | dashboard | The Dashboard API's address |
+| `NEXT_PUBLIC_USE_MOCKS` | dashboard | `true` = fake data in the browser, no API needed. Use `false` |
 
-```
-/api/v1/auth/login
-/api/v1/users
-/api/v1/users/:id
-/api/v1/roles
-/api/v1/permissions
-/api/v1/settings
-```
+## 6. What the system does
 
----
+| Area | Dashboard pages | What happens |
+| --- | --- | --- |
+| **Members and cards** | Card Requests, Members, Card Types, Periods, Subscription Plans, Card Design | Members request a card in the app (or an admin adds one). Approving creates the member with a one-time temporary password, emails it and notifies the app. Free cards never end; paid cards run for a period (1 month, 3 months, 1 year, lifetime). Every period is kept as history |
+| **What members browse** | Categories, Sub-categories, Trending, Partners, Partner Applications, Offers, Partner Promotions, Popular Locations | Partners with branches and offers per card type. Branches and partners switch themselves off when they have no live offer and back on when one starts. No duplicate names (any case or spacing) |
+| **Using the card** | Redemptions, Redemption Rules | The member shows a QR (valid 5 minutes), partner staff scan it in the partner app and confirm. The member gets a receipt email and the offer is blocked for a while (per card type, 1 month by default). Every scan is recorded |
+| **Talking to members** | Notifications, Feedback, Help & Support | Push + in-app inbox + optional email, to everyone, a card type, one member or a smart group. Feedback from the app. Help articles and contact details |
+| **Running the system** | Overview, Reports, Admins, Roles, Permissions, Settings, App Versions, Error Logs | Numbers and charts, CSV exports, admin accounts and what each role may do, forcing app updates, every error in one place |
+| **Later phases** | Certificates, Campaigns, Payments, Integrations, User Tracking | "Coming soon" pages |
 
-## 6. Mobile API
+The full description of every page, button and status is in the user guide (section 16).
 
-The Mobile API is separate from the Dashboard API and is intended for the Flutter Android/iOS application.
+## 7. The hourly background job
 
-```
-mobile-api/
-├── src/
-│   ├── app/
-│   │   └── api/
-│   ├── modules/
-│   │   ├── auth/
-│   │   ├── profile/
-│   │   ├── users/
-│   │   ├── notifications/
-│   │   ├── settings/
-│   │   └── ...
-│   ├── lib/
-│   ├── middleware/
-│   ├── config/
-│   └── utils/
-│
-├── tests/
-└── package.json
-```
+Runs inside the Dashboard API (started in `dashboard-api/src/instrumentation.ts`): 15 seconds after the
+API starts, then every hour. It is safe to run any number of times. Each run:
 
-Example:
+1. **Ended memberships:** paid cards past their end date go back to the Free card (or `expired` if there
+   is no Free card type).
+2. **Renewal reminders:** 15 days before the end and on the last day (push, inbox, email), once each.
+3. **Offers, branches, partners:** ended offers become inactive; branches and partners switch off / on
+   with their offers.
+4. **Promotions:** past their end date become inactive.
+5. **Offer alerts:** "expiring savings" and "new deals" for members.
+6. **Push retries:** failed pushes are sent again.
+7. **Clean-up:** old app activity is deleted when `ACTIVITY_RETENTION_DAYS` is set.
 
-```
-/api/v1/auth/login
-/api/v1/auth/register
-/api/v1/auth/refresh
-/api/v1/profile
-/api/v1/notifications
-/api/v1/settings
-```
+To run it from outside instead (cron), set `MEMBERSHIP_JOBS=off` and call `POST /api/v1/jobs/membership`.
 
-The Flutter application itself is **not part of the Temelite repository**.
+## 8. Sign-in and permissions
 
----
+| Who | Signs in with | How long |
+| --- | --- | --- |
+| **Admins** (dashboard) | Email + password. New admins are invited by email | 8 hours, then sign in again |
+| **Members** (member app) | Email or mobile + password, a one-time code, or Google; optional two-step verification | 15-minute access token, renewed with a 7-day refresh token |
+| **Partner staff** (partner app) | Email + password (accounts made by admins per partner) | Same as members |
 
-## 7. Database
-
-### PostgreSQL
-
-PostgreSQL will be the primary database.
-
-Both APIs can use the same PostgreSQL database:
-
-```
-Dashboard API ──┐
-                ├── PostgreSQL
-Mobile API ─────┘
-```
-
-Use PostgreSQL for:
-
-- Users
-- Roles
-- Permissions
-- Settings
-- Notifications
-- Business data
-- Audit logs
-- Other relational data
-
-Important database rules:
-
-- Use primary keys.
-- Use foreign keys.
-- Add appropriate indexes.
-- Use unique constraints where required.
-- Use transactions for important multi-step operations.
-- Manage schema changes through migrations.
-
----
-
-## 8. Database Structure
-
-```
-database/
-├── migrations/
-│   ├── 001_initial_schema/
-│   ├── 002_users/
-│   ├── 003_roles/
-│   └── ...
-│
-├── seeds/
-└── README.md
-```
-
-All database changes should be version controlled.
-
-Do not manually modify production databases.
-
----
+- **Permissions:** each admin has a role (Super Admin, Admin, or custom) and each role has permission keys
+  (`members.manage`, `offers.manage`, …). They are checked on the server for every request, not just
+  hidden in the menu.
+- **Sensitive changes ask for the password again:** App Versions, the Contact Support box, deleting help
+  articles. Five wrong tries lock it for 15 minutes.
+- **Stolen app sessions:** refresh tokens change on every use; reusing an old one signs that device out.
 
 ## 9. English and Arabic
 
-Temelite supports:
+- **Dashboard:** every text is in `dashboard/messages/en.json` and `ar.json` (same keys in both). Arabic
+  turns the layout right-to-left. Add every new text to both files.
+- **Data members see:** stored in both languages (`name_en`, `name_ar`…).
+- **Mobile API:** answers in the language of the `Accept-Language` header (texts in
+  `mobile-api/src/i18n/messages.ts`). Push and emails go out in the member's language.
 
-```
-English → en → LTR
-Arabic  → ar → RTL
-```
+## 10. API rules
 
-### Dashboard UI
+- All routes are under **`/api/v1`**.
+- **Every answer has the same shape:**
+  `{ "success": true, "data": … }` or `{ "success": false, "message": "…", "code": "SOME_CODE" }`.
+- `400` for normal errors (validation, not found, not allowed…), `401` only for sign-in / token
+  problems. **Apps decide by `code`, never by `message`.**
+- The full contract, with examples: **[docs/api-standard.md](docs/api-standard.md)**.
+- The Mobile API has interactive docs for the Flutter developers at `/api/docs` (outside production).
+- Every error is saved in the database and shown on the **Error Logs** page.
 
-Store UI translations separately:
+## 11. Security
 
-```
-dashboard/
-└── messages/
-    ├── en.json
-    └── ar.json
-```
+- Passwords stored only as bcrypt hashes; strong passwords required.
+- Separate token secrets for the two APIs: a dashboard token can't be used on the Mobile API.
+- Permissions checked on the server for every request.
+- Every input validated (zod); SQL always parameterised; database `CHECK` rules on every status.
+- Request limits per admin, per member, on sign-in and codes, and in nginx.
+- Secure HTTP headers (no framing, no sniffing, strict content policy, HTTPS only in production).
+- Pictures checked, resized and re-saved; members' photos private, behind expiring links.
+- Records are marked deleted / removed instead of erased where the history matters.
+- A database backup before every deploy.
 
-### Database Content
+## 12. Testing
 
-For content requiring English and Arabic, use either:
+End-to-end tests call a **running** API and create data, so use a **test database**, not a real one.
 
-```
-name_en
-name_ar
-description_en
-description_ar
-```
+| Suite | Tests | Run |
+| --- | --- | --- |
+| Dashboard API | 83 | `$env:API_URL="http://localhost:4000"; $env:TEST_PASSWORD="<SEED_ADMIN_PASSWORD>"; npm test -w dashboard-api` |
+| Mobile API | 69 | Start the API with `CATALOG_CACHE_SECONDS=0`, then `$env:API_URL="http://localhost:4100"; npm run test:mobile` |
 
-or a translation table if more languages may be added later.
+How to set each one up is at the top of each test file (`tests/api.e2e.test.mjs`).
 
-For the current English + Arabic requirement, separate language columns are acceptable for simple content.
+Before every commit: `npm run typecheck:api`, `npm run typecheck:mobile`, `npm run lint:dashboard`.
 
----
+## 13. Deploying
 
-## 10. API Localization
+Production is **one Hostinger VPS** with nginx (HTTPS), PM2 (keeps the three apps running) and
+PostgreSQL. The step-by-step guide is **[deploy/hostinger/README.md](deploy/hostinger/README.md)**.
 
-APIs should support language selection, for example:
-
-```
-Accept-Language: en
-```
-
-or:
-
-```
-Accept-Language: ar
-```
-
-The API should return the appropriate localized content.
-
-The client should not need to understand internal fields such as:
-
-```
-name_en
-name_ar
-```
-
----
-
-## 11. Authentication & Authorization
-
-Authentication and authorization are handled by the backend APIs.
-
-```
-Authentication
-= Who is the user?
-
-Authorization
-= What can the user access?
-```
-
-Use role/permission-based access where required.
-
-Example:
-
-```
-User
-  ↓
-Role
-  ↓
-Permissions
-```
-
-Dashboard and Mobile APIs can have different authorization rules even when they use the same user database.
-
----
-
-## 12. API Versioning
-
-All APIs should use versioning from the beginning:
-
-```
-/api/v1/...
-```
-
-Example:
-
-```
-/api/v1/auth/login
-/api/v1/users
-/api/v1/settings
-```
-
-Breaking changes can later use:
-
-```
-/api/v2/...
-```
-
-This is especially important for the Mobile API because older mobile application versions may continue using an older API.
-
----
-
-## 13. Shared Packages
-
-Shared code should live under:
-
-```
-packages/
-├── types/
-├── validation/
-└── utils/
-```
-
-### types
-
-Shared TypeScript interfaces/types.
-
-### validation
-
-Shared validation schemas.
-
-### utils
-
-Generic reusable utilities.
-
-Only genuinely reusable code should go into `packages`.
-
----
-
-## 14. Redis
-
-Redis is optional initially.
-
-It can later be used for:
-
-- Caching
-- Rate limiting
-- Background jobs
-- Temporary data
-- Frequently accessed data
-
-Architecture:
-
-```
-API
- ├── PostgreSQL
- └── Redis
-```
-
-PostgreSQL remains the primary source of truth.
-
----
-
-## 15. File Storage
-
-Images, documents, videos, and other large files should use object storage rather than PostgreSQL.
-
-```
-API
- ├── PostgreSQL       → data/metadata
- └── Object Storage   → actual files
-```
-
----
-
-## 16. Security
-
-Production APIs should use:
-
-- HTTPS
-- Secure authentication
-- Password hashing
-- Input validation
-- Authorization checks
-- Rate limiting
-- CORS configuration
-- Secure HTTP headers
-- Secret management
-- Audit logging
-
-Never commit secrets to Git.
-
-Use:
-
-```
-.env.example
-```
-
-for documenting required environment variables.
-
----
-
-## 17. Environment Configuration
-
-Each application should have its own environment configuration.
-
-```
-dashboard/.env.local
-dashboard-api/.env.local
-mobile-api/.env.local
-```
-
-Example:
-
-```
-DATABASE_URL=
-REDIS_URL=
-JWT_SECRET=
-API_URL=
-```
-
-Production secrets should be stored in the hosting provider's secret management system.
-
----
-
-## 18. API Response Format
-
-Use a consistent response structure.
-
-### Success
-
-```json
-{
-  "success": true,
-  "data": {}
-}
-```
-
-### Error
-
-```json
-{
-  "success": false,
-  "error": {
-    "code": "USER_NOT_FOUND",
-    "message": "User not found"
-  }
-}
-```
-
-Keep the response format consistent across Dashboard API and Mobile API.
-
----
-
-## 19. Testing
-
-Each application should have its own tests:
-
-```
-dashboard-api/tests/
-mobile-api/tests/
-dashboard/tests/
-```
-
-Focus on:
-
-- Authentication
-- Authorization
-- API endpoints
-- Database operations
-- Critical business logic
-- Important user flows
-
----
-
-## 20. Deployment
-
-The three main applications should be independently deployable:
-
-```
-Dashboard
-    ↓
-Next.js Deployment
-
-Dashboard API
-    ↓
-Next.js Deployment
-
-Mobile API
-    ↓
-Next.js Deployment
-```
-
-Infrastructure:
-
-```
-                 Load Balancer / CDN
-                         │
-            ┌────────────┴────────────┐
-            │                         │
-       Dashboard                    APIs
-                              ┌───────┴───────┐
-                              │               │
-                       Dashboard API      Mobile API
-                              │               │
-                              └───────┬───────┘
-                                      │
-                                 PostgreSQL
-```
-
----
-
-## 21. Scalability
-
-Start simple:
-
-```
-Dashboard
-Dashboard API
-Mobile API
-PostgreSQL
-```
-
-As traffic grows, APIs can be scaled horizontally:
-
-```
-Dashboard API
-├── Instance 1
-├── Instance 2
-└── Instance 3
-
-Mobile API
-├── Instance 1
-├── Instance 2
-└── Instance 3
-```
-
-PostgreSQL, Redis, and object storage can be scaled independently.
-
-APIs should remain stateless where possible.
-
----
-
-## 22. Recommended Technology Stack
-
-| Area | Technology |
+| Address | Goes to |
 | --- | --- |
-| Dashboard | Next.js |
-| Dashboard API | Next.js |
-| Mobile API | Next.js |
-| Language | TypeScript |
-| Database | PostgreSQL |
-| Cache | Redis (optional) |
-| File Storage | Object Storage |
-| API Versioning | `/api/v1` |
-| Languages | English + Arabic |
-| Direction | LTR + RTL |
-| Containers | Docker |
-| Source Control | Git |
+| `admin.<domain>` | Dashboard |
+| `api.<domain>` | Dashboard API (and the pictures at `/media`) |
+| `mobile-api.<domain>` | Mobile API |
+| `app.<domain>` | The member app's web version |
 
----
+**To update the live server** (on the VPS, as the `tamelite` user, in the code folder):
 
-## 23. Final Structure
-
-```
-temelite/
-│
-├── dashboard/              # Next.js Dashboard
-│
-├── dashboard-api/          # Next.js Dashboard API
-│
-├── mobile-api/             # Next.js Mobile API
-│
-├── database/
-│   ├── migrations/
-│   └── seeds/
-│
-├── packages/
-│   ├── types/
-│   ├── validation/
-│   └── utils/
-│
-├── docs/
-│
-├── .env.example
-├── .gitignore
-├── docker-compose.yml
-├── package.json
-└── README.md
+```bash
+bash deploy/hostinger/deploy.sh
 ```
 
-## 24. Final Architecture
+It stops at the first error and, in order: pulls `main`, installs, **backs up the database** (kept 14
+days), runs new migrations, builds the three apps and restarts them. If a build fails the old version
+keeps running, but migrations have already run, so write migrations the old code can live with (add
+columns; don't rename or drop in the same release).
 
-```
-                         TEMELITE
-                            │
-             ┌──────────────┴──────────────┐
-             │                             │
-         Dashboard                        APIs
-         Next.js                         Next.js
-             │                             │
-             │                 ┌───────────┴───────────┐
-             │                 │                       │
-             │          Dashboard API             Mobile API
-             │                 │                       │
-             └─────────────────┴───────────┬───────────┘
-                                           │
-                                      PostgreSQL
-                                           │
-                              ┌────────────┴────────────┐
-                              │                         │
-                           Redis                  Object Storage
-                          optional                  optional
+## 14. Git workflow
+
+- Work and commit on **`dev`**. **`main`** is what's deployed.
+- Merge `dev` into `main` in a temporary folder, **never** with `git checkout main` in the project folder
+  (switching branches there breaks the running dev servers):
+
+```powershell
+git worktree add ..\tamelite-main main
+git -C ..\tamelite-main merge dev
+git -C ..\tamelite-main push origin main
+git worktree remove ..\tamelite-main
 ```
 
-**Core decision:** Temelite will use a single PostgreSQL database initially, with separate Dashboard and Mobile APIs. The Dashboard and Flutter application will never access the database directly. English and Arabic support, including RTL, will be built into the system from the beginning.
-
----
-
-## 25. API Response Standard
-
-### 25.1 Standard Response Format
-
-All Temelite APIs must follow the same response structure.
-
-This applies to:
-
-- Dashboard API
-- Mobile API
-
-### 25.2 Success Response
-
-**200 — Success**
-
-Used when the request is successfully completed.
-
-```json
-{
-  "success": true,
-  "data": {}
-}
-```
-
-Example:
-
-```json
-{
-  "success": true,
-  "data": {
-    "id": 123,
-    "name": "John Doe"
-  }
-}
-```
-
-For a list:
-
-```json
-{
-  "success": true,
-  "data": [
-    {
-      "id": 1,
-      "name": "Item 1"
-    },
-    {
-      "id": 2,
-      "name": "Item 2"
-    }
-  ]
-}
-```
-
-### 25.3 201 — Created
-
-Use `201` when a new resource has been successfully created.
-
-```json
-{
-  "success": true,
-  "data": {
-    "id": 123
-  }
-}
-```
-
-### 25.4 400 — API/Application Error
-
-Temelite will use HTTP 400 for all normal API-side errors.
-
-This includes:
-
-- Validation errors
-- Invalid request data
-- Business logic errors
-- Resource conflicts
-- Resource not found
-- Invalid parameters
-- Invalid actions
-- Other expected API errors
-
-The response format is:
-
-```json
-{
-  "success": false,
-  "message": "Error message",
-  "code": "ERROR_CODE"
-}
-```
-
-Example:
-
-```json
-{
-  "success": false,
-  "message": "Email already exists",
-  "code": "EMAIL_ALREADY_EXISTS"
-}
-```
-
-Another example:
-
-```json
-{
-  "success": false,
-  "message": "Invalid email address",
-  "code": "INVALID_EMAIL"
-}
-```
-
-The `code` is used by the client to identify the specific error and perform the appropriate action.
-
-**Important**
-
-The HTTP status remains:
-
-```
-400
-```
-
-The `code` changes depending on the specific error.
-
-For example:
-
-```
-400
- ├── INVALID_EMAIL
- ├── EMAIL_ALREADY_EXISTS
- ├── VALIDATION_ERROR
- ├── USER_NOT_FOUND
- ├── INVALID_REQUEST
- └── ACTION_NOT_ALLOWED
-```
-
-The client should use:
-
-```
-HTTP status + code
-```
-
-for application logic rather than relying on the `message`.
-
-### 25.5 401 — Authentication / Token
-
-`401` is reserved for authentication and access-token problems.
-
-Example:
-
-```json
-{
-  "success": false,
-  "message": "Access token expired",
-  "code": "TOKEN_EXPIRED"
-}
-```
-
-The Mobile API uses this to tell the Flutter application that the access token needs to be refreshed.
-
-**Token Flow**
-
-```
-Flutter
-   │
-   │ API Request
-   │ Access Token
-   ▼
-Mobile API
-   │
-   │ 401 TOKEN_EXPIRED
-   ▼
-Flutter
-   │
-   │ Refresh Token
-   ▼
-Mobile API
-   │
-   │ New Access Token
-   ▼
-Flutter
-   │
-   │ Retry Original Request
-   ▼
-Mobile API
-```
-
-If the refresh token is also invalid or expired, the user should be required to log in again.
-
-### 25.6 401 vs 400
-
-The rule is simple:
-
-**Use 400**
-
-For normal API/application errors:
-
-```
-Validation
-Business errors
-Invalid parameters
-Not found
-Duplicate data
-Invalid actions
-```
-
-Example:
-
-```json
-{
-  "success": false,
-  "message": "User not found",
-  "code": "USER_NOT_FOUND"
-}
-```
-
-HTTP status:
-
-```
-400
-```
-
-**Use 401**
-
-Only for authentication/token issues:
-
-```
-Access token expired
-Access token invalid
-Authentication required
-```
-
-Example:
-
-```json
-{
-  "success": false,
-  "message": "Access token expired",
-  "code": "TOKEN_EXPIRED"
-}
-```
-
-HTTP status:
-
-```
-401
-```
-
-### 25.7 Internal Server Errors
-
-Unexpected server errors should still return a safe API response.
-
-```json
-{
-  "success": false,
-  "message": "Internal server error",
-  "code": "INTERNAL_SERVER_ERROR"
-}
-```
-
-The client receives the same error response structure.
-
-Internal details such as:
-
-- Stack traces
-- Database errors
-- SQL queries
-- Server paths
-- Secrets
-- Internal service information
-
-must never be exposed to the client.
-
-The detailed error should instead be recorded in server logs.
-
-### 25.8 Final API Contract
-
-**Success**
-
-```json
-{
-  "success": true,
-  "data": {}
-}
-```
-
-**Error**
-
-```json
-{
-  "success": false,
-  "message": "Error message",
-  "code": "ERROR_CODE"
-}
-```
-
-**HTTP Status Rules**
-
-```
-200 → Successful request
-
-201 → Resource successfully created
-
-400 → All normal API/application errors
-
-401 → Authentication/access-token errors
-```
-
-This response contract must be consistent across both:
-
-```
-Dashboard API
-Mobile API
-```
-
-The `message` is intended to explain the error, while the `code` is intended for application logic and specific client-side handling.
+- Then deploy (section 13).
+- **Database changes are always a new migration** (`database/migrations/082_<name>/up.sql` and
+  `down.sql`). Never edit a migration that has already run on the server.
+
+**Adding a feature, in short:** migration → API module and route (with its permission) → dashboard
+service, page, menu item and texts in both languages → tests. Step-by-step guides are in each app's
+README (section 16).
+
+## 15. Not built yet / known gaps
+
+| Item | State |
+| --- | --- |
+| **Online payments** | Not connected. Paid cards in the app are refused (`PAYMENT_UNAVAILABLE`); paid cards are given by approving card requests. Revenue figures stay empty until payments run |
+| **Coming-soon pages** | Certificates, Campaigns, Payments, Integrations, User Tracking |
+| **Support tickets** | Built, switched off until the app has the screens |
+| **Session timeout setting** | Saved in Settings but not applied: admin sign-in always lasts 8 hours |
+| **Two-step verification for admins** | Not built (members have it) |
+| **Audit log** | Not built (only App Versions and Contact Support keep a change history) |
+| **Automatic checks (CI)** | None yet: run type checks, lint and tests by hand |
+| **Several servers** | Request limits are kept in memory: fine for one server; several would need Redis or the database |
+
+## 16. More documentation
+
+| Document | For |
+| --- | --- |
+| [dashboard/README.md](dashboard/README.md) | Dashboard: structure, permissions, adding a page |
+| [dashboard-api/README.md](dashboard-api/README.md) | Dashboard API: endpoints, adding a module, settings |
+| [mobile-api/README.md](mobile-api/README.md) | Mobile API: endpoints, tokens, device headers, push, for the Flutter developers |
+| [database/README.md](database/README.md) | Migrations and their rules |
+| [deploy/hostinger/README.md](deploy/hostinger/README.md) | Putting it live on the VPS |
+| [docs/api-standard.md](docs/api-standard.md) | The API response and error contract |
+| **TAM Elite — How the Dashboard and the App Work** (Claude Doc) | Users: every page, button and status |
+| **TAM Elite — Developer Guide** (Claude Doc) | Developers: architecture, rules, statuses, modules |

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-// Runs before every /api request: CORS for the dashboard origin(s) and secure headers (root README §16).
+// Runs before every /api request: CORS for the dashboard origin(s) and secure headers (README: Security).
 
 const allowedOrigins = (process.env.CORS_ORIGINS ?? "http://localhost:3000")
   .split(",")
