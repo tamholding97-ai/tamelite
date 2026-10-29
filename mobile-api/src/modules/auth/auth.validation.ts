@@ -54,6 +54,19 @@ export const googleBody = z.object({
   membershipPeriod: cardChoice.membershipPeriod,
 });
 
+export const appleBody = z.object({
+  /** The identity token (JWT) from Sign in with Apple on the iPhone */
+  identityToken: z.string().min(20, "identityToken is required").max(5000),
+  /** The one-time authorization code: exchanged for Apple's refresh token, revoked if the account is deleted */
+  authorizationCode: z.string().min(1, "authorizationCode is required").max(1000),
+  /** Only on the member's first Apple sign-in (Apple sends the name once) */
+  fullName: z.string().trim().max(100).optional(),
+  deviceName,
+  // Optional for a new member (Free card without it); ignored for existing ones
+  cardType: cardChoice.cardType.optional(),
+  membershipPeriod: cardChoice.membershipPeriod,
+});
+
 export const refreshBody = z.object({ refreshToken: z.string().min(20, "refreshToken is required").max(200) });
 
 export const resetPasswordBody = z.object({ ...contact, code: otpCode, newPassword: password });
@@ -73,5 +86,6 @@ export type RegisterBody = z.infer<typeof registerBody>;
 export type VerifyCodeBody = z.infer<typeof verifyCodeBody>;
 export type LoginBody = z.infer<typeof loginBody>;
 export type GoogleBody = z.infer<typeof googleBody>;
+export type AppleBody = z.infer<typeof appleBody>;
 export type ResetPasswordBody = z.infer<typeof resetPasswordBody>;
 export type ChangePasswordBody = z.infer<typeof changePasswordBody>;

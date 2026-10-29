@@ -120,7 +120,7 @@ export async function disableTwoFactor(memberId: string, input: DisableTwoFactor
 }
 
 const methodOf = (context: { method?: string }): SignInMethod =>
-  (["password", "google", "otp"].includes(context.method ?? "") ? context.method : "password") as SignInMethod;
+  (["password", "google", "apple", "otp"].includes(context.method ?? "") ? context.method : "password") as SignInMethod;
 
 /**
  * Sign-in, step 2 when 2FA is on: the challenge from /auth/login, /auth/otp/verify or /auth/google

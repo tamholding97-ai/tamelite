@@ -4,6 +4,7 @@ import { env } from "@/config/env";
 import { isUniqueViolation, withTransaction, type Queryable } from "@/lib/db";
 import type { ClientInfo } from "@/lib/client-info";
 import { AppError, Errors } from "@/lib/errors";
+import { appleKeyConfigured, exchangeAppleCode, verifyAppleIdentityToken } from "@/lib/apple";
 import { verifyGoogleIdToken } from "@/lib/google";
 import { signAccessToken } from "@/lib/jwt";
 import { assertChannelAvailable, deliverOtp, maskDestination, type OtpChannel, type OtpPurpose } from "@/lib/otp-delivery";
@@ -19,6 +20,7 @@ import {
   findDefaultFreeCardType,
   findFamilyDeviceId,
   findMemberByEmail,
+  findMemberByAppleSub,
   findMemberByGoogleSub,
   findMemberById,
   findMemberByPhone,
@@ -27,12 +29,14 @@ import {
   insertOtp,
   insertSession,
   insertSignIn,
+  linkAppleAccount,
   linkGoogleAccount,
   lockLatestOtp,
   lockMemberCredentials,
   lockSessionByHash,
   markContactVerified,
   markOtpChecked,
+  saveAppleRefreshToken,
   setMemberContact,
   markOtpVerified,
   markSignedIn,
@@ -45,11 +49,12 @@ import {
   type OtpRow,
 } from "./auth.repository";
 import type { AuthMember, AuthResult, AuthTokens, MemberCredentials, TwoFactorChallenge } from "./auth.types";
-import { newChallengeToken, sha256 } from "@/lib/totp";
+import { encryptSecret, newChallengeToken, sha256 } from "@/lib/totp";
 import { saveChallenge } from "@/modules/two-factor/two-factor.repository";
 import type {
   ChangePasswordBody,
   ContactInput,
+  AppleBody,
   GoogleBody,
   LoginBody,
   RegisterBody,
@@ -87,6 +92,9 @@ function conflictError(error: unknown) {
   if (index === "members_phone_unique") return phoneTaken();
   if (index === "members_google_sub_unique") {
     return new AppError("GOOGLE_ACCOUNT_MISMATCH", "This Google account is already linked to another member");
+  }
+  if (index === "members_apple_sub_unique") {
+    return new AppError("APPLE_ACCOUNT_MISMATCH", "This Apple ID is already linked to another member");
   }
   return error;
 }
@@ -245,7 +253,7 @@ export interface SignInRequest {
   deviceName?: string;
 }
 
-export type SignInMethod = "password" | "google" | "register" | "otp";
+export type SignInMethod = "password" | "google" | "apple" | "register" | "otp";
 
 /** Records a sign-in attempt in member_sign_ins (device, platform, app version, language). */
 export function recordSignIn(
@@ -533,6 +541,87 @@ export async function googleSignIn(input: GoogleBody, req: SignInRequest, locale
     throw error;
   }
   return { ...(await signIn(member, "google", req, locale)), isNewMember };
+}
+
+// ---------------------------------------------------------------- Apple
+
+/**
+ * Sign in with Apple, the same rules as Google: the member linked to that Apple ID; otherwise the
+ * member with the same email (Apple only shares verified ones, "Hide My Email" relay addresses
+ * included); otherwise a new member. Apple sends the email on the first sign-in but not always
+ * after, and the name only on the first one, so the Apple ID is matched first. The one-time code is
+ * swapped for Apple's refresh token, kept encrypted so access can be revoked if the account is deleted.
+ */
+export async function appleSignIn(input: AppleBody, req: SignInRequest, locale: Locale) {
+  limit(`apple:${req.ip}`, 30, 10);
+  const apple = await verifyAppleIdentityToken(input.identityToken);
+
+  let isNewMember = false;
+  let member: MemberCredentials | null = await findMemberByAppleSub(apple.sub);
+  if (!member) {
+    if (!apple.email) throw new AppError("APPLE_EMAIL_REQUIRED", "Apple didn't share an email for this account");
+    const byEmail = await findMemberByEmail(apple.email);
+    if (byEmail) {
+      if (byEmail.apple_sub && byEmail.apple_sub !== apple.sub) {
+        throw new AppError("APPLE_ACCOUNT_MISMATCH", "This email is linked to a different Apple ID");
+      }
+      await linkAppleAccount(byEmail.id, apple.sub).catch((error) => {
+        throw conflictError(error);
+      });
+      member = { ...byEmail, apple_sub: apple.sub };
+    } else {
+      // A new member starts on the chosen card, or the Free card (then chooses in the app)
+      const card = await chooseCard(input.cardType, input.membershipPeriod);
+      const fallbackName = apple.email.split("@")[0];
+      const name = (input.fullName || fallbackName).trim().slice(0, 100);
+      await withTransaction(async (tx) => {
+        const id = await insertAppMember(
+          {
+            name: name.length >= 2 ? name : fallbackName.padEnd(2, "_"),
+            email: apple.email,
+            phone: null,
+            passwordHash: null,
+            googleSub: null,
+            appleSub: apple.sub,
+            verified: "email",
+            cardType: card.cardType,
+          },
+          tx,
+        );
+        await startAppMembership(id, card.period, tx);
+      }).catch((error) => {
+        throw conflictError(error);
+      });
+      member = (await findMemberByAppleSub(apple.sub))!;
+      isNewMember = true;
+    }
+  }
+  try {
+    assertCanSignIn(member);
+  } catch (error) {
+    await recordSignIn(req, { method: "apple", memberId: member.id, email: member.email, success: false, failureCode: (error as AppError).code });
+    throw error;
+  }
+  await keepAppleRefreshToken(member.id, input.authorizationCode);
+  return { ...(await signIn(member, "apple", req, locale)), isNewMember };
+}
+
+/**
+ * Swaps the one-time code for Apple's refresh token and keeps it (encrypted). Never fails the
+ * sign-in: without the key set up, or if Apple doesn't answer, it's logged and the member is still
+ * signed in (the next sign-in tries again).
+ */
+async function keepAppleRefreshToken(memberId: string, authorizationCode: string) {
+  if (!appleKeyConfigured()) {
+    console.warn("[apple] APPLE_TEAM_ID / APPLE_KEY_ID / APPLE_PRIVATE_KEY_FILE not set: code not exchanged, access can't be revoked later");
+    return;
+  }
+  try {
+    const refreshToken = await exchangeAppleCode(authorizationCode);
+    await saveAppleRefreshToken(memberId, encryptSecret(refreshToken));
+  } catch (error) {
+    console.error(`[apple] code exchange failed for member ${memberId}:`, (error as Error).message);
+  }
 }
 
 // ---------------------------------------------------------------- refresh / logout

@@ -9,6 +9,8 @@
 //   SMS_PROVIDER=brevo BREVO_API_KEY=test BREVO_API_URL=http://127.0.0.1:$TEST_SMS_PORT, or Twilio:
 //   SMS_PROVIDER=twilio TWILIO_API_URL=http://127.0.0.1:$TEST_SMS_PORT TWILIO_ACCOUNT_SID=AC… TWILIO_AUTH_TOKEN=x TWILIO_FROM=TAMElite
 //   GOOGLE_JWKS_URL=http://127.0.0.1:$TEST_GOOGLE_PORT/certs GOOGLE_CLIENT_IDS=test-client-id
+//   APPLE_API_URL=http://127.0.0.1:$TEST_APPLE_PORT APPLE_BUNDLE_ID=com.sayndtech.temelite   (Sign in with Apple stand-in;
+//     with APPLE_TEAM_ID / APPLE_KEY_ID / APPLE_PRIVATE_KEY set to any ES256 key too, TEST_APPLE_REVOKE=on checks the revoke)
 // and pass the same TEST_SMTP_PORT / TEST_SMS_PORT / TEST_GOOGLE_PORT here; without the SMS and Google
 // ones those tests are skipped.
 // The tests change the catalog straight in the database, so run the API with CATALOG_CACHE_SECONDS=0.
@@ -29,6 +31,9 @@ import pg from "pg";
 const API_URL = (process.env.API_URL || "http://localhost:4100").replace(/\/$/, "");
 const SMTP_PORT = Number(process.env.TEST_SMTP_PORT) || 0;
 const GOOGLE_PORT = Number(process.env.TEST_GOOGLE_PORT) || 0;
+const APPLE_PORT = Number(process.env.TEST_APPLE_PORT) || 0;
+const APPLE_BUNDLE_ID = process.env.TEST_APPLE_BUNDLE_ID || "com.sayndtech.temelite";
+const APPLE_REVOKE = process.env.TEST_APPLE_REVOKE === "on";
 const SMS_PORT = Number(process.env.TEST_SMS_PORT) || 0;
 // The API's JWT_SECRET (optional): checks that an expired access token is refused
 const JWT_SECRET = process.env.TEST_JWT_SECRET || "";
@@ -117,6 +122,9 @@ let smtpServer;
 let smsServer;
 let googleServer;
 let googleKey;
+let appleServer;
+let appleKey;
+const appleRevoked = []; // refresh tokens the API revoked at the Apple stand-in
 
 function startSmtp(port) {
   smtpServer = net.createServer((socket) => {
@@ -213,6 +221,42 @@ function googleIdToken({ sub, email, name = "Google Person", verified = true, au
     .sign(googleKey);
 }
 
+/** Apple's keys, token and revoke endpoints. The token endpoint answers "rt-<code>" for a code. */
+async function startApple(port) {
+  const { publicKey, privateKey } = await generateKeyPair("RS256");
+  const jwk = { ...(await exportJWK(publicKey)), kid: "apple-test-key", alg: "RS256", use: "sig" };
+  appleKey = privateKey;
+  appleServer = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (chunk) => (raw += chunk));
+    req.on("end", () => {
+      res.setHeader("Content-Type", "application/json");
+      const form = new URLSearchParams(raw);
+      if (req.url === "/auth/keys") return res.end(JSON.stringify({ keys: [jwk] }));
+      if (req.url === "/auth/token") return res.end(JSON.stringify({ refresh_token: `rt-${form.get("code")}`, token_type: "Bearer" }));
+      if (req.url === "/auth/revoke") {
+        appleRevoked.push(form.get("token"));
+        return res.end("{}");
+      }
+      res.statusCode = 404;
+      res.end("{}");
+    });
+  });
+  return new Promise((resolve) => appleServer.listen(port, "127.0.0.1", resolve));
+}
+
+/** An identity token like Sign in with Apple gives the iPhone (no email: like some later sign-ins). */
+function appleIdentityToken({ sub, email, privateEmail = false, audience = APPLE_BUNDLE_ID, issuer = "https://appleid.apple.com" }) {
+  return new SignJWT(email ? { email, email_verified: "true", is_private_email: String(privateEmail) } : {})
+    .setProtectedHeader({ alg: "RS256", kid: "apple-test-key" })
+    .setSubject(sub)
+    .setIssuer(issuer)
+    .setAudience(audience)
+    .setIssuedAt()
+    .setExpirationTime("10m")
+    .sign(appleKey);
+}
+
 /** The code from the newest email to `email` (after `skip` earlier ones). */
 async function emailCode(email, skip = 0) {
   for (let i = 0; i < 50; i++) {
@@ -255,11 +299,13 @@ before(async () => {
   await startSmtp(SMTP_PORT);
   if (SMS_PORT) await startSms(SMS_PORT);
   if (GOOGLE_PORT) await startGoogle(GOOGLE_PORT);
+  if (APPLE_PORT) await startApple(APPLE_PORT);
 });
 after(() => {
   smtpServer?.close();
   smsServer?.close();
   googleServer?.close();
+  appleServer?.close();
 });
 
 // ---------------------------------------------------------------- tests
@@ -738,6 +784,66 @@ describe("Google sign-in", { skip: !GOOGLE_PORT && "set TEST_GOOGLE_PORT (and GO
     expectError(await google(await googleIdToken({ ...base, issuer: "https://evil.example.com" })), 400, "GOOGLE_TOKEN_INVALID");
     expectError(await google(await googleIdToken({ ...base, verified: false })), 400, "GOOGLE_EMAIL_NOT_VERIFIED");
     expectError(await google("x".repeat(40)), 400, "GOOGLE_TOKEN_INVALID");
+  });
+});
+
+describe("Sign in with Apple", { skip: !APPLE_PORT && "set TEST_APPLE_PORT (and APPLE_API_URL/APPLE_BUNDLE_ID on the API) to run" }, () => {
+  const apple = (body) => call("POST", "/api/v1/auth/apple", { body: { authorizationCode: `code-${unique()}`, ...body } });
+
+  test("creates a member the first time (hidden email, name sent once), then matches by Apple ID", async () => {
+    const sub = `a-${unique()}`;
+    const email = `${unique()}@privaterelay.appleid.com`;
+    const first = await apple({ identityToken: await appleIdentityToken({ sub, email, privateEmail: true }), fullName: "Sara Al-Kuwari" });
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.equal(first.body.data.isNewMember, true);
+    assert.equal(first.body.data.member.name, "Sara Al-Kuwari");
+    assert.equal(first.body.data.member.email, email);
+    assert.equal(first.body.data.member.appleLinked, true);
+    assert.equal(first.body.data.member.hasPassword, false);
+    assert.equal(first.body.data.member.status, "active");
+
+    // Later sign-ins: no email in the token and no name: the same member, the name kept
+    const again = await apple({ identityToken: await appleIdentityToken({ sub }) });
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.equal(again.body.data.isNewMember, false);
+    assert.equal(again.body.data.member.id, first.body.data.member.id);
+    assert.equal(again.body.data.member.name, "Sara Al-Kuwari");
+  });
+
+  test("without a name, a new member is named after the email", async () => {
+    const res = await apple({ identityToken: await appleIdentityToken({ sub: `a-${unique()}`, email: `noor.${unique()}@icloud.com` }) });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.match(res.body.data.member.name, /^noor\./);
+  });
+
+  test("links to an existing member with the same email, and refuses a second Apple ID for it", async () => {
+    const m = await registerMember();
+    const res = await apple({ identityToken: await appleIdentityToken({ sub: `a-${unique()}`, email: m.email }), fullName: "Someone Else" });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.data.isNewMember, false);
+    assert.equal(res.body.data.member.id, m.auth.member.id);
+    assert.equal(res.body.data.member.appleLinked, true);
+    assert.equal(res.body.data.member.hasPassword, true);
+    assert.notEqual(res.body.data.member.name, "Someone Else", "an existing member's name isn't changed");
+    expectError(await apple({ identityToken: await appleIdentityToken({ sub: `a-${unique()}`, email: m.email }) }), 400, "APPLE_ACCOUNT_MISMATCH");
+  });
+
+  test("rejects tokens for other apps, other issuers and garbage; a new Apple ID needs an email", async () => {
+    const base = { sub: `a-${unique()}`, email: `a.${unique()}@icloud.com` };
+    expectError(await apple({ identityToken: await appleIdentityToken({ ...base, audience: "com.someone.else" }) }), 400, "APPLE_TOKEN_INVALID");
+    expectError(await apple({ identityToken: await appleIdentityToken({ ...base, issuer: "https://evil.example.com" }) }), 400, "APPLE_TOKEN_INVALID");
+    expectError(await apple({ identityToken: "x".repeat(40) }), 400, "APPLE_TOKEN_INVALID");
+    expectError(await apple({ identityToken: await appleIdentityToken({ sub: `a-${unique()}` }) }), 400, "APPLE_EMAIL_REQUIRED");
+    expectError(await call("POST", "/api/v1/auth/apple", { body: { identityToken: await appleIdentityToken(base) } }), 400, "VALIDATION_ERROR");
+  });
+
+  test("deleting the account revokes the Apple access", { skip: !APPLE_REVOKE && "set TEST_APPLE_REVOKE=on (and the APPLE_* key on the API)" }, async () => {
+    const code = `code-${unique()}`;
+    const res = await apple({ identityToken: await appleIdentityToken({ sub: `a-${unique()}`, email: `del.${unique()}@icloud.com` }), authorizationCode: code });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const done = await call("DELETE", "/api/v1/profile", { token: res.body.data.accessToken, body: { confirm: true } });
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+    assert.ok(appleRevoked.includes(`rt-${code}`), "the refresh token from the code was revoked at Apple");
   });
 });
 

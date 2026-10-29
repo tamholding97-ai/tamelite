@@ -69,7 +69,7 @@ tamelite/
 │   └── tests/                          end-to-end tests
 ├── mobile-api/           API for the apps (same layout, plus src/docs = Swagger, src/i18n = texts)
 ├── database/
-│   ├── migrations/       001 … 081, each with up.sql and down.sql
+│   ├── migrations/       001 … 082, each with up.sql and down.sql
 │   └── seeds/            roles, permissions, settings, demo data
 ├── deploy/hostinger/     server setup, deploy script, PM2 and nginx config, guide
 ├── docs/                 API standard, PDFs (backend review, test workbook, redeem flow)
@@ -152,6 +152,7 @@ The ones that matter most:
 | `SEED_*` | dashboard-api | The first admins created by `db:seed` |
 | `ACCESS_TOKEN_MINUTES`, `REFRESH_TOKEN_DAYS` | mobile-api | App sign-in: 15 minutes / 7 days |
 | `GOOGLE_CLIENT_IDS` | mobile-api | Google sign-in. Empty = off |
+| `APPLE_BUNDLE_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY_FILE` | mobile-api | Sign in with Apple (required by Apple next to Google). The key (.p8) is a secret: keep it outside the code folder |
 | `SMS_PROVIDER` (+ Brevo / Twilio keys) | mobile-api | Codes by SMS |
 | `TWO_FACTOR_ENCRYPTION_KEY` | mobile-api | Protects members' two-step verification. **Back it up: if lost, every member's 2FA stops working** |
 | `PAYMENTS_ENABLED` | mobile-api | `false` until a payment gateway is connected |
@@ -194,7 +195,7 @@ To run it from outside instead (cron), set `MEMBERSHIP_JOBS=off` and call `POST 
 | Who | Signs in with | How long |
 | --- | --- | --- |
 | **Admins** (dashboard) | Email + password. New admins are invited by email | 8 hours, then sign in again |
-| **Members** (member app) | Email or mobile + password, a one-time code, or Google; optional two-step verification | 15-minute access token, renewed with a 7-day refresh token |
+| **Members** (member app) | Email or mobile + password, a one-time code, Google, or Apple (iPhone); optional two-step verification | 15-minute access token, renewed with a 7-day refresh token |
 | **Partner staff** (partner app) | Email + password (accounts made by admins per partner) | Same as members |
 
 - **Permissions:** each admin has a role (Super Admin, Admin, or custom) and each role has permission keys
@@ -285,7 +286,7 @@ git worktree remove ..\tamelite-main
 ```
 
 - Then deploy (section 13).
-- **Database changes are always a new migration** (`database/migrations/082_<name>/up.sql` and
+- **Database changes are always a new migration** (`database/migrations/083_<name>/up.sql` and
   `down.sql`). Never edit a migration that has already run on the server.
 
 **Adding a feature, in short:** migration → API module and route (with its permission) → dashboard

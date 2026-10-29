@@ -34,6 +34,16 @@ const schema = z.object({
         .filter(Boolean),
     ),
   GOOGLE_JWKS_URL: z.preprocess(blankToUndefined, z.string().url().default("https://www.googleapis.com/oauth2/v3/certs")),
+  // Sign in with Apple. APPLE_BUNDLE_ID (the iOS app's bundle ID) turns it on. The key from Apple
+  // Developer → Keys ("Sign in with Apple", a .p8 file) with its Key ID and the Team ID is needed to
+  // exchange the one-time code and revoke access when a member deletes their account. APPLE_API_URL
+  // only for tests.
+  APPLE_BUNDLE_ID: z.preprocess(blankToUndefined, z.string().trim().optional()),
+  APPLE_TEAM_ID: z.preprocess(blankToUndefined, z.string().trim().optional()),
+  APPLE_KEY_ID: z.preprocess(blankToUndefined, z.string().trim().optional()),
+  APPLE_PRIVATE_KEY_FILE: z.preprocess(blankToUndefined, z.string().trim().optional()),
+  APPLE_PRIVATE_KEY: z.preprocess(blankToUndefined, z.string().optional()),
+  APPLE_API_URL: z.preprocess(blankToUndefined, z.string().url().default("https://appleid.apple.com")),
   // Outgoing email
   SMTP_HOST: z.string().trim().optional(),
   SMTP_PORT: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(65535).default(587)),

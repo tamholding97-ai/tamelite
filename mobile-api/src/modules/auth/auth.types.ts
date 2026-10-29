@@ -21,6 +21,7 @@ export interface MemberCredentials {
   password_hash: string | null;
   must_change_password: boolean;
   google_sub: string | null;
+  apple_sub: string | null;
   two_factor_enabled: boolean;
 }
 

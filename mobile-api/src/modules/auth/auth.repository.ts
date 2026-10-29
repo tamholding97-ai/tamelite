@@ -3,7 +3,7 @@ import type { MembershipPeriod, MemberStatus } from "@/config/constants";
 import type { MemberCredentials } from "./auth.types";
 
 const PHONE_KEY = (column: string) => `regexp_replace(${column}, '[^0-9+]', '', 'g')`;
-const CREDENTIALS = `SELECT id, name, email, phone, status, password_hash, must_change_password, google_sub, two_factor_enabled FROM members`;
+const CREDENTIALS = `SELECT id, name, email, phone, status, password_hash, must_change_password, google_sub, apple_sub, two_factor_enabled FROM members`;
 
 // ---------------------------------------------------------------- members
 
@@ -38,6 +38,11 @@ export function findMemberByGoogleSub(sub: string, q: Queryable = db) {
   return queryOne<MemberCredentials>(`${CREDENTIALS} WHERE google_sub = $1 AND status <> 'deleted'`, [sub], q);
 }
 
+/** The current member linked to this Apple ID (a deleted account no longer holds it). */
+export function findMemberByAppleSub(sub: string, q: Queryable = db) {
+  return queryOne<MemberCredentials>(`${CREDENTIALS} WHERE apple_sub = $1 AND status <> 'deleted'`, [sub], q);
+}
+
 export function lockMemberCredentials(id: string, q: Queryable) {
   return queryOne<MemberCredentials>(`${CREDENTIALS} WHERE id = $1 FOR UPDATE`, [id], q);
 }
@@ -67,18 +72,19 @@ export async function insertAppMember(
     phone: string | null;
     passwordHash: string | null;
     googleSub: string | null;
+    appleSub?: string | null;
     verified: "email" | "phone";
     cardType: string;
   },
   q: Queryable = db,
 ) {
   const row = await queryOne<{ id: string }>(
-    `INSERT INTO members (name, email, phone, status, source, password_hash, must_change_password, google_sub, password_changed_at,
+    `INSERT INTO members (name, email, phone, status, source, password_hash, must_change_password, google_sub, apple_sub, password_changed_at,
                           email_verified_at, phone_verified_at, plan)
-     VALUES ($1, lower($2), $3, 'active', 'mobile_app', $4, false, $5, CASE WHEN $4::text IS NULL THEN NULL ELSE now() END,
+     VALUES ($1, lower($2), $3, 'active', 'mobile_app', $4, false, $5, $8, CASE WHEN $4::text IS NULL THEN NULL ELSE now() END,
              CASE WHEN $6 = 'email' THEN now() END, CASE WHEN $6 = 'phone' THEN now() END, $7)
      RETURNING id`,
-    [input.name, input.email, input.phone, input.passwordHash, input.googleSub, input.verified, input.cardType],
+    [input.name, input.email, input.phone, input.passwordHash, input.googleSub, input.verified, input.cardType, input.appleSub ?? null],
     q,
   );
   return row!.id;
@@ -149,6 +155,19 @@ export async function linkGoogleAccount(memberId: string, googleSub: string, q: 
   await q.query(`UPDATE members SET google_sub = $2, email_verified_at = COALESCE(email_verified_at, now()) WHERE id = $1`, [
     memberId,
     googleSub,
+  ]);
+}
+
+/** Links an Apple ID to the member with the same email (Apple only shares verified emails). */
+export async function linkAppleAccount(memberId: string, appleSub: string, q: Queryable = db) {
+  await q.query(`UPDATE members SET apple_sub = $2, email_verified_at = COALESCE(email_verified_at, now()) WHERE id = $1`, [memberId, appleSub]);
+}
+
+/** Apple's refresh token for the member (encrypted), revoked at Apple if they delete their account. */
+export async function saveAppleRefreshToken(memberId: string, encryptedToken: string, q: Queryable = db) {
+  await q.query(`UPDATE members SET apple_refresh_token = $2, apple_revoke_attempts = 0, apple_revoke_last_error = NULL WHERE id = $1`, [
+    memberId,
+    encryptedToken,
   ]);
 }
 
@@ -287,7 +306,7 @@ export async function insertSignIn(
     memberId: string | null;
     email: string | null;
     phone?: string | null;
-    method: "password" | "google" | "register" | "otp";
+    method: "password" | "google" | "apple" | "register" | "otp";
     success: boolean;
     failureCode?: string | null;
     sessionFamilyId?: string | null;

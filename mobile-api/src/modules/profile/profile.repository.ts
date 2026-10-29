@@ -50,7 +50,7 @@ export function findProfileRow(memberId: string, q: Queryable = db) {
             m.membership_start::text AS membership_start,
             m.membership_end::text AS membership_end, (m.membership_end - CURRENT_DATE) AS days_left,
             m.must_change_password, (m.password_hash IS NOT NULL) AS has_password,
-            (m.google_sub IS NOT NULL) AS google_linked, m.two_factor_enabled, (m.email_verified_at IS NOT NULL) AS email_verified,
+            (m.google_sub IS NOT NULL) AS google_linked, (m.apple_sub IS NOT NULL) AS apple_linked, m.two_factor_enabled, (m.email_verified_at IS NOT NULL) AS email_verified,
             (m.phone_verified_at IS NOT NULL) AS phone_verified, m.last_login_at, m.created_at
      FROM members m
      LEFT JOIN card_types ct ON ct.key = m.plan
