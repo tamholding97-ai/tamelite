@@ -85,6 +85,13 @@ const ERRORS: Record<string, Text> = {
   GOOGLE_TOKEN_INVALID: { en: "Google sign-in failed. Please try again.", ar: "فشل تسجيل الدخول عبر Google. يرجى المحاولة مجددًا." },
   GOOGLE_EMAIL_NOT_VERIFIED: { en: "This Google account's email isn't verified.", ar: "البريد الإلكتروني لحساب Google هذا غير مُوثّق." },
   GOOGLE_ACCOUNT_MISMATCH: { en: "This email is linked to a different Google account.", ar: "هذا البريد الإلكتروني مرتبط بحساب Google آخر." },
+  APPLE_SIGN_IN_DISABLED: { en: "Sign in with Apple isn't available right now.", ar: "تسجيل الدخول عبر Apple غير متاح حاليًا." },
+  APPLE_TOKEN_INVALID: { en: "Sign in with Apple failed. Please try again.", ar: "فشل تسجيل الدخول عبر Apple. يرجى المحاولة مجددًا." },
+  APPLE_ACCOUNT_MISMATCH: { en: "This email is linked to a different Apple ID.", ar: "هذا البريد الإلكتروني مرتبط بحساب Apple آخر." },
+  APPLE_EMAIL_REQUIRED: {
+    en: "Apple didn't share an email. In your iPhone's Settings, remove TAM Elite from Sign in with Apple, then try again.",
+    ar: "لم تشارك Apple بريدًا إلكترونيًا. من إعدادات iPhone أزل TAM Elite من تسجيل الدخول عبر Apple ثم حاول مجددًا.",
+  },
   RESET_CODE_INVALID: { en: "The code is wrong or has expired. Request a new one.", ar: "الرمز غير صحيح أو منتهي الصلاحية. اطلب رمزًا جديدًا." },
   NO_PASSWORD_SET: {
     en: "This account has no password yet. Use \"Forgot password\" to set one.",

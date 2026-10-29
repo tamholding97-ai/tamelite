@@ -81,6 +81,7 @@ npm run dev:mobile                # from the repo root, or `npm run dev` here �
 | POST | `/api/v1/auth/otp/send` | – | Sign in with a code, step 1: sends a code to the email or phone. Same answer when there's no account. | `src/app/api/v1/auth/otp/send/route.ts` |
 | POST | `/api/v1/auth/otp/verify` | – | Sign in with a code, step 2: the code → tokens + profile. | `src/app/api/v1/auth/otp/verify/route.ts` |
 | POST | `/api/v1/auth/google` | – | Google Sign-In ID token; signs in, links to the member with the same email, or creates one (`isNewMember`). | `src/app/api/v1/auth/google/route.ts` |
+| POST | `/api/v1/auth/apple` | – | Sign in with Apple: `identityToken` + `authorizationCode` (+ `fullName` on the first sign-in). Same matching and answer as Google (Apple ID first, then email, else a new member). | `src/app/api/v1/auth/apple/route.ts` |
 | POST | `/api/v1/auth/refresh` | – | Refresh token → new access **and** refresh token (the old one stops working). | `src/app/api/v1/auth/refresh/route.ts` |
 | POST | `/api/v1/auth/logout` | – | Signs this device out (revokes its refresh token). | `src/app/api/v1/auth/logout/route.ts` |
 | POST | `/api/v1/auth/forgot-password` | – | Sends a 6-digit code to the email or phone. Same answer when there's no account. | `src/app/api/v1/auth/forgot-password/route.ts` |
@@ -190,7 +191,7 @@ Accept-Language: en | ar  the app's language: replies use it, and the device kee
 
 ## 4. What is stored
 
-- `members` — the same members the dashboard manages. App sign-ups have `source = 'mobile_app'`, status `waiting` until they get a card; `google_sub` links a Google account; `last_login_at`, `password_changed_at`.
+- `members` — the same members the dashboard manages. App sign-ups have `source = 'mobile_app'`, status `waiting` until they get a card; `google_sub` links a Google account, `apple_sub` an Apple ID (with `apple_refresh_token`, encrypted, revoked at Apple when the account is deleted); `last_login_at`, `password_changed_at`.
 - `member_sessions` — one row per signed-in device; only a SHA-256 hash of the refresh token. Rows are revoked (`revoked_at`, `revoked_reason`), never deleted.
 - `member_otps` — one-time codes (sign-up, code sign-in, forgot password), stored as an HMAC keyed with `JWT_SECRET`; a pending sign-up's name and password hash wait here until the code is entered. Used / replaced codes are marked, never deleted. (`member_password_resets` holds the codes from before this.)
 - `members.email_verified_at` / `phone_verified_at` — when a code sent there was entered. `members.email` is optional: every member has an email or a phone.
@@ -210,6 +211,8 @@ See [`.env.example`](.env.example). Key ones:
 | `JWT_SECRET` | ≥ 32 random characters, **different** from the Dashboard API's |
 | `ACCESS_TOKEN_MINUTES` / `REFRESH_TOKEN_DAYS` | Default 15 / 30 |
 | `GOOGLE_CLIENT_IDS` | Your Android, iOS and/or web OAuth client IDs, comma-separated. Empty = Google sign-in off (`GOOGLE_SIGN_IN_DISABLED`) |
+| `APPLE_BUNDLE_ID` | The iOS bundle ID Apple identity tokens must be for (`com.sayndtech.temelite`). Empty = Sign in with Apple off (`APPLE_SIGN_IN_DISABLED`) |
+| `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY_FILE` (or `APPLE_PRIVATE_KEY`) | The Sign in with Apple key (.p8) from Apple Developer → Keys. Used to exchange the one-time code and to **revoke the member’s Apple access when they delete their account** (an Apple rule; retried every hour if Apple doesn’t answer). Without it, Apple sign-in works but nothing is revoked |
 | `SMTP_*`, `MAIL_FROM` | One-time codes by email; same settings as the Dashboard API. In development without SMTP, codes go to the server log |
 | `SMS_PROVIDER`, `SMS_WEBHOOK_URL`, `SMS_WEBHOOK_TOKEN` | One-time codes by SMS. `twilio` sends through Twilio (below). `webhook` POSTs `{ "to", "message" }` as JSON (Bearer token) to another gateway's adapter. Empty: log in development, unavailable in production |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_MESSAGING_SERVICE_SID` or `TWILIO_FROM` | Twilio (Console → Account info). Sender: a Messaging Service SID `MG…` (recommended) or `TWILIO_FROM` (a Twilio number or an approved alphanumeric sender ID). Qatar must be allowed under Messaging → Settings → Geo permissions |

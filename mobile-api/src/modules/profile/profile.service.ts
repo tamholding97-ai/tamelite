@@ -13,6 +13,7 @@ import { verifyPassword } from "@/lib/password";
 import { hitRateLimit } from "@/lib/rate-limit";
 import { lockMemberCredentials, lockMemberPlan, revokeMemberSessions, setMemberPlan, startAppMembership } from "@/modules/auth/auth.repository";
 import { chooseCard } from "@/modules/auth/auth.service";
+import { revokeAppleAccess } from "@/modules/auth/apple-revoke";
 import type { AuthMember } from "@/modules/auth/auth.types";
 import { deactivateMemberDevices } from "@/modules/devices/devices.repository";
 import { membershipState } from "./membership-change";
@@ -55,6 +56,7 @@ export function presentProfile(row: ProfileRow, locale: Locale): Profile {
     mustChangePassword: row.must_change_password,
     hasPassword: row.has_password,
     googleLinked: row.google_linked,
+    appleLinked: row.apple_linked,
     twoFactorEnabled: row.two_factor_enabled,
     lastLoginAt: toIso(row.last_login_at),
     createdAt: toIso(row.created_at),
@@ -112,5 +114,8 @@ export async function closeAccount(auth: AuthMember, input: CloseAccountBody) {
     await revokeMemberSessions(member.id, "account_closed", tx);
     await deactivateMemberDevices(member.id, "account_closed", tx);
   });
+  // Signed in with Apple: revoke the app's Apple access (an Apple rule). Never fails the deletion;
+  // retried every hour if Apple doesn't answer.
+  await revokeAppleAccess(auth.id);
   return { deleted: true };
 }

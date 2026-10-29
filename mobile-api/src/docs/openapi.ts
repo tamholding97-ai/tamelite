@@ -289,6 +289,7 @@ const profileExample = {
   mustChangePassword: false,
   hasPassword: true,
   googleLinked: false,
+  appleLinked: false,
   twoFactorEnabled: false,
   lastLoginAt: "2026-09-24T10:15:00.000Z",
   createdAt: "2026-09-24T10:14:00.000Z",
@@ -1251,6 +1252,7 @@ export const openApiSpec = {
           mustChangePassword: { type: "boolean" },
           hasPassword: { type: "boolean", description: "False for Google-only accounts" },
           googleLinked: { type: "boolean" },
+          appleLinked: { type: "boolean", description: "Signed in with Apple at least once" },
           twoFactorEnabled: { type: "boolean", description: "Sign-in asks for an authenticator code (the app's Security switch)" },
           lastLoginAt: { type: "string", format: "date-time", nullable: true },
           createdAt: { type: "string", format: "date-time" },
@@ -1433,6 +1435,61 @@ export const openApiSpec = {
             ["GOOGLE_EMAIL_NOT_VERIFIED", "The Google account's email isn't verified"],
             ["GOOGLE_ACCOUNT_MISMATCH", "This email is already linked to a different Google account"],
             ["GOOGLE_SIGN_IN_DISABLED", "Google sign-in isn't set up on the server (GOOGLE_CLIENT_IDS)"],
+            ...CARD_ERRORS,
+            ...NOT_ACTIVE,
+            VALIDATION,
+            TOO_MANY,
+          ]),
+        },
+      },
+    },
+    "/api/v1/auth/apple": {
+      post: {
+        tags: ["Auth"],
+        summary: "Sign in with Apple",
+        description:
+          "Send the **identity token** and the **authorization code** from Sign in with Apple on the iPhone. The server checks Apple's " +
+          "signature, that the token was issued by Apple for the app's bundle ID (`APPLE_BUNDLE_ID`) and that it hasn't expired. It signs in " +
+          "the member linked to that Apple ID; otherwise links it to the member with the same email; otherwise creates a new member " +
+          "(`isNewMember: true`, no phone yet, no password: `hasPassword: false`).\n\n" +
+          "**Apple specifics.** Apple sends the email on the first sign-in but not always after, so the Apple ID is matched first. A " +
+          "\"Hide My Email\" address (`…@privaterelay.appleid.com`) is a normal, verified email. Apple sends the name **only on the first " +
+          "sign-in**: pass it as `fullName` then (it's the new member's name; without it, the part of the email before \"@\"). An existing " +
+          "member's name is never changed. The code is exchanged for Apple's refresh token, which is revoked if the member deletes their account.\n\n" +
+          "**New members start on the Free card** (active right away; `cardType` / `membershipPeriod` are optional), as with Google.\n\n" +
+          "**Two-factor authentication on:** the same as Google: `200` with `code: \"TWO_FACTOR_REQUIRED\"` and a `challengeToken` for " +
+          "`POST /auth/2fa/verify`.",
+        parameters: [{ $ref: "#/components/parameters/AcceptLanguage" }],
+        requestBody: jsonBody(
+          {
+            type: "object",
+            required: ["identityToken", "authorizationCode"],
+            properties: {
+              identityToken: { type: "string", description: "Apple identity token (JWT)" },
+              authorizationCode: { type: "string", description: "Apple's one-time authorization code (valid 5 minutes)" },
+              fullName: { type: "string", maxLength: 100, description: "Only on the member's first Apple sign-in" },
+              ...SIGN_IN_DEVICE,
+              ...CARD_CHOICE,
+            },
+          },
+          { identityToken: "eyJraWQiOiJXNldjT0tCIiwiYWxnIjoiUlMyNTYifQ…", authorizationCode: "c1a2b3…", fullName: "Sara Al-Kuwari", deviceName: "Sara's iPhone" },
+        ),
+        responses: {
+          200: ok(
+            "Signed in",
+            {
+              allOf: [
+                { $ref: "#/components/schemas/AuthResult" },
+                { type: "object", properties: { isNewMember: { type: "boolean", description: "A member was just created for this Apple ID" } } },
+              ],
+            },
+            { ...authResultExample, isNewMember: false, member: { ...profileExample, hasPassword: false, appleLinked: true } },
+          ),
+          400: errors(400, [
+            ["APPLE_TOKEN_INVALID", "The identity token is invalid, expired, or for another app"],
+            ["APPLE_EMAIL_REQUIRED", "A new Apple ID without an email in the token (the member must remove the app in Apple ID settings and try again)"],
+            ["APPLE_ACCOUNT_MISMATCH", "This email is already linked to a different Apple ID"],
+            ["APPLE_SIGN_IN_DISABLED", "Sign in with Apple isn't set up on the server (APPLE_BUNDLE_ID)"],
             ...CARD_ERRORS,
             ...NOT_ACTIVE,
             VALIDATION,

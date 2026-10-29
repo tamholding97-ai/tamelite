@@ -6,6 +6,7 @@ import { parseBody, publicRoute, route } from "@/middleware/route";
 import {
   changePassword,
   forgotPassword,
+  appleSignIn,
   googleSignIn,
   login,
   logout,
@@ -20,6 +21,7 @@ import {
 import {
   changePasswordBody,
   contactBody,
+  appleBody,
   googleBody,
   loginBody,
   refreshBody,
@@ -80,6 +82,12 @@ export const verifyLoginCodeRoute = publicRoute(async (ctx) => {
 export const googleRoute = publicRoute(async (ctx) => {
   const body = await parseBody(ctx.req, googleBody);
   return signInReply(await googleSignIn(body, signInRequest(ctx, body), ctx.locale), ctx.locale);
+});
+
+// POST /api/v1/auth/apple  { identityToken, authorizationCode, fullName?, deviceName? }  -> tokens + profile + isNewMember
+export const appleRoute = publicRoute(async (ctx) => {
+  const body = await parseBody(ctx.req, appleBody);
+  return signInReply(await appleSignIn(body, signInRequest(ctx, body), ctx.locale), ctx.locale);
 });
 
 // POST /api/v1/auth/refresh  { refreshToken }  -> new tokens (the old refresh token stops working)
